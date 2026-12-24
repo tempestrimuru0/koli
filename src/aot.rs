@@ -1,4 +1,5 @@
-//! `koli build`: genera il codice per un `.exe` e lo scrive senza lasciare file a metà.
+//! `koli build`: genera il codice per un eseguibile (`.exe` su Windows, ELF su Linux)
+//! e lo scrive senza lasciare file a metà.
 
 use std::hash::{Hash, Hasher};
 use std::io::{ErrorKind, Write};
@@ -15,11 +16,16 @@ const STUB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/stub.exe"));
 pub fn check_output(source: &str, out: &str) -> Result<(), String> {
     let path = Path::new(out);
     // Così un errore di battitura non può sovrascrivere un sorgente.
-    if !path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-    {
+    let extension = |name: &str| {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(name))
+    };
+    if cfg!(windows) && !extension("exe") {
         return Err(format!("{out}: the output file must end in .exe"));
+    }
+    // Su Linux un eseguibile non ha estensione: si rifiuta solo quella dei sorgenti.
+    if !cfg!(windows) && extension("koli") {
+        return Err(format!("{out}: the output file cannot end in .koli"));
     }
     if path.is_dir() {
         return Err(format!("{out}: is a folder"));
@@ -48,13 +54,17 @@ pub fn executable(
     emit: Option<PathBuf>,
 ) -> Result<Vec<u8>, String> {
     if STUB.is_empty() {
-        return Err("`koli build` exists only for Windows x64".into());
+        return Err("`koli build` exists only for Windows and Linux x86-64".into());
     }
     let object = match llvm {
         Some(engine) => engine.emit(program, emit)?,
         None => crate::codegen::emit(program)?,
     };
-    crate::pe::link(STUB, &object, file, src)
+    if cfg!(windows) {
+        crate::pe::link(STUB, &object, file, src)
+    } else {
+        crate::elfexe::link(STUB, &object, file, src)
+    }
 }
 
 /// Impronta di un eseguibile. Due processi che compilano lo stesso programma devono
@@ -72,7 +82,12 @@ pub fn write(out: &str, bytes: &[u8]) -> Result<(), String> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));
     let temp = path.with_file_name(name);
-    let written = std::fs::File::create_new(&temp).and_then(|mut f| f.write_all(bytes));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // Il file nasce eseguibile, nei limiti della `umask`.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o777);
+    let written = options.open(&temp).and_then(|mut f| f.write_all(bytes));
     if let Err(e) = written {
         // Un file trovato già lì non è nostro e non si tocca.
         if e.kind() != ErrorKind::AlreadyExists {

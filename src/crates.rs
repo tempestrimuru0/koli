@@ -56,6 +56,13 @@ pub fn check_copy(libraries: &[(String, PathBuf)], exe: &str) -> Result<(), Stri
     let dir = Path::new(exe).parent().unwrap_or(Path::new(""));
     for (name, _) in libraries {
         let to = dir.join(file_name(name));
+        // Senza `.exe`, il programma può chiamarsi come la libreria da copiargli
+        // accanto: la copia lo sovrascriverebbe.
+        if to.file_name() == Path::new(exe).file_name() {
+            return Err(format!(
+                "{exe}: is the name of the library `{name}`: choose another name for the program"
+            ));
+        }
         // Ogni funzione per koli è esportata con questo prefisso.
         let foreign =
             to.exists() && !std::fs::read(&to).is_ok_and(|b| b.windows(6).any(|w| w == b"koli1_"));

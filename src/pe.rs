@@ -133,15 +133,31 @@ const CODE: usize = 0x6000_0020;
 const CONSTANTS: usize = 0x4000_0040;
 const DATA: usize = 0xC000_0040;
 
-/// L'eseguibile: il programma base `stub` con il codice di `object`. `file` (il nome,
-/// o l'elenco di `LineMap::listed`) e `src` servono alle posizioni dei trap.
-pub fn link(stub: &[u8], object: &Object, file: &str, src: &str) -> Result<Vec<u8>, String> {
-    let pe = Pe::read(stub)?;
+/// Codice e costanti di un eseguibile con i riferimenti risolti: uguali nel PE e
+/// nell'ELF. Gli indirizzi sono relativi all'origine del programma caricato.
+pub struct Placed {
+    pub text: Vec<u8>,
+    pub constants: Vec<u8>,
+    /// I posti che il programma base riempie all'avvio: quanti byte e dove.
+    pub slots: usize,
+    pub const_rva: usize,
+    pub data_rva: usize,
+}
+
+/// Dispone `object` a partire da `text_rva`, con codice, costanti e posti ciascuno
+/// a un multiplo di `page`. `file` (il nome, o l'elenco di `LineMap::listed`) e
+/// `src` servono alle posizioni dei trap.
+pub fn place(
+    object: &Object,
+    file: &str,
+    src: &str,
+    text_rva: usize,
+    page: usize,
+) -> Result<Placed, String> {
     let symbols = runtime_symbols();
     // Un posto per ogni funzione del runtime, poi quello della tabella dei tipi.
     let slot_count = symbols.len() + 1;
-    let text_rva = align(pe.end, pe.section_alignment);
-    let const_rva = align(text_rva + object.code.len().max(1), pe.section_alignment);
+    let const_rva = align(text_rva + object.code.len().max(1), page);
 
     let mut constants = vec![0; header::WORDS * 8];
     let source = skeleton(src);
@@ -150,8 +166,7 @@ pub fn link(stub: &[u8], object: &Object, file: &str, src: &str) -> Result<Vec<u
     let types_at = append(&mut constants, 8, &object.types);
     let data_at = append(&mut constants, 16, &object.data);
 
-    let data_rva = align(const_rva + constants.len(), pe.section_alignment);
-    let slots = vec![0; slot_count * 8];
+    let data_rva = align(const_rva + constants.len(), page);
 
     // Dove finisce un riferimento che sta nel campo di indirizzo `from`.
     let resolve = |r: &Ref, from: usize| -> Result<[u8; 4], String> {
@@ -201,6 +216,29 @@ pub fn link(stub: &[u8], object: &Object, file: &str, src: &str) -> Result<Vec<u
     for (word, value) in words {
         constants[word * 8..word * 8 + 8].copy_from_slice(&value.to_le_bytes());
     }
+
+    Ok(Placed {
+        text,
+        constants,
+        slots: slot_count * 8,
+        const_rva,
+        data_rva,
+    })
+}
+
+/// L'eseguibile: il programma base `stub` con il codice di `object`. `file` e `src`
+/// servono alle posizioni dei trap.
+pub fn link(stub: &[u8], object: &Object, file: &str, src: &str) -> Result<Vec<u8>, String> {
+    let pe = Pe::read(stub)?;
+    let text_rva = align(pe.end, pe.section_alignment);
+    let Placed {
+        text,
+        constants,
+        slots,
+        const_rva,
+        data_rva,
+    } = place(object, file, src, text_rva, pe.section_alignment)?;
+    let slots = vec![0; slots];
 
     let mut out = stub.to_vec();
     let sections = [

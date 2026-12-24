@@ -24,6 +24,11 @@ extern "C" {
 #[cfg(not(windows))]
 unsafe extern "C" fn __chkstk() {}
 
+/// Solo Windows tocca lo stack con una funzione: altrove nessuno la chiama, ma il
+/// nome resta, così la tabella dei simboli è la stessa.
+#[cfg(not(windows))]
+unsafe extern "C" fn __chkstk() {}
+
 /// Spazio per la ricorsione del compilatore e del programma eseguito.
 pub const STACK: usize = 64 << 20;
 
@@ -49,6 +54,21 @@ pub mod header {
     pub const TYPES_AT: usize = 8;
     pub const TYPES_LEN: usize = 9;
     pub const WORDS: usize = 10;
+}
+
+/// Su Linux codice e costanti non sono sezioni dell'ELF: stanno in coda al programma
+/// base, che se li mappa da sé. Gli ultimi byte del file sono parole di 8 byte che
+/// dicono dove: l'inizio nel file, poi le distanze da lì di costanti, posti e fine.
+pub mod tail {
+    pub const MAGIC: u64 = u64::from_le_bytes(*b"koliend1");
+    /// Ogni blocco comincia a un multiplo della pagina di x86-64.
+    pub const PAGE: usize = 4096;
+    pub const PAYLOAD: usize = 0;
+    pub const CONSTANTS: usize = 1;
+    pub const SLOTS: usize = 2;
+    pub const END: usize = 3;
+    pub const MAGIC_WORD: usize = 4;
+    pub const WORDS: usize = 5;
 }
 
 /// Il simbolo della tabella dei tipi: non è una funzione, e il suo posto in `.kdata`

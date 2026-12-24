@@ -1,5 +1,6 @@
-//! Le funzioni C di LLVM che servono, caricate da `LLVM-C.dll` solo con `--llvm`:
-//! senza LLVM installato il resto di koli funziona lo stesso.
+//! Le funzioni C di LLVM che servono, caricate da `LLVM-C.dll` (su Linux
+//! `libLLVM.so`) solo quando servono: senza LLVM installato il resto di koli
+//! funziona lo stesso.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
@@ -75,27 +76,59 @@ api! {
 /// La versione di cui sono state provate la forma testuale dell'IR e l'API C.
 const MAJOR: u32 = 23;
 
-/// Dove cercare: `KOLI_LLVM`, se c'è, altrimenti l'installazione ufficiale.
-fn library() -> PathBuf {
+/// Dove cercare: `KOLI_LLVM`, se c'è, altrimenti l'installazione ufficiale. Su Linux
+/// un nome senza cartelle lo cerca il caricatore di sistema.
+fn libraries() -> Vec<PathBuf> {
     if let Some(p) = std::env::var_os("KOLI_LLVM") {
-        return PathBuf::from(p);
+        return vec![PathBuf::from(p)];
     }
-    let programs = std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:/Program Files".into());
-    Path::new(&programs).join("LLVM/bin/LLVM-C.dll")
+    if cfg!(windows) {
+        let programs =
+            std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:/Program Files".into());
+        return vec![Path::new(&programs).join("LLVM/bin/LLVM-C.dll")];
+    }
+    vec![
+        format!("/usr/lib/llvm-{MAJOR}/lib/{SHARED}").into(),
+        SHARED.into(),
+    ]
+}
+
+const SHARED: &str = "libLLVM.so.23.1";
+
+/// Come rimediare quando LLVM manca.
+fn help() -> String {
+    if cfg!(windows) {
+        format!(
+            "LLVM {MAJOR} is needed; install it with `winget install LLVM.LLVM`, \
+             or set KOLI_LLVM to the path of `LLVM-C.dll`"
+        )
+    } else {
+        format!(
+            "LLVM {MAJOR} is needed; install the package `libllvm{MAJOR}` from \
+             apt.llvm.org, or set KOLI_LLVM to the path of `{SHARED}`"
+        )
+    }
 }
 
 /// Carica LLVM; l'errore dice cosa manca e come rimediare.
 pub fn load() -> Result<Api, String> {
-    let path = library();
+    let help = help();
+    let paths = libraries();
+    // Un nome senza cartelle non si può controllare prima di caricarlo.
+    let bare = |p: &Path| !cfg!(windows) && p.components().count() == 1;
+    let found = paths
+        .iter()
+        .filter(|p| bare(p) || p.is_file())
+        .find_map(|p| Some((p, system::open(p)?)));
+    let Some((path, module)) = found else {
+        let shown = paths[0].display();
+        return Err(if paths.iter().any(|p| p.is_file()) {
+            format!("{shown} does not load: {help}")
+        } else {
+            format!("LLVM not found in {shown}: {help}")
+        });
+    };
     let shown = path.display();
-    let help = format!(
-        "LLVM {MAJOR} is needed; install it with `winget install LLVM.LLVM`, \
-         or set KOLI_LLVM to the path of `LLVM-C.dll`"
-    );
-    if !path.is_file() {
-        return Err(format!("LLVM not found in {shown}: {help}"));
-    }
-    let module = system::open(&path).ok_or_else(|| format!("{shown} does not load: {help}"))?;
     let api = Api::from(|name| system::find(module, name))
         .map_err(|e| format!("{shown}: {e}: {help}"))?;
     let (mut major, mut minor, mut patch) = (0, 0, 0);
@@ -169,17 +202,46 @@ pub mod system {
 #[cfg(not(windows))]
 pub mod system {
     use super::*;
+    use std::os::unix::ffi::OsStrExt;
 
-    pub fn open(_: &Path) -> Option<Ptr> {
-        None
+    // Le firme di `dlopen` e `dlsym` sono quelle di `foreign`: due diverse per lo
+    // stesso simbolo sono un errore.
+    #[link(name = "dl")]
+    extern "C" {
+        fn dlopen(name: *const u8, flags: c_int) -> *mut c_void;
+        fn dlsym(module: *mut c_void, name: *const u8) -> *const c_void;
     }
-    pub fn find(_: Ptr, _: &CStr) -> Option<Ptr> {
-        None
+    extern "C" {
+        fn clock_gettime(clock: c_int, out: *mut [i64; 2]) -> c_int;
     }
-    pub fn support(_: &CStr) -> Option<Ptr> {
-        None
+
+    const RTLD_NOW: c_int = 2;
+    const CLOCK_PROCESS_CPUTIME_ID: c_int = 2;
+
+    pub fn open(path: &Path) -> Option<Ptr> {
+        let name = CString::new(path.as_os_str().as_bytes()).ok()?;
+        // SAFETY: la stringa termina con zero.
+        let m = unsafe { dlopen(name.as_ptr().cast(), RTLD_NOW) };
+        (!m.is_null()).then_some(m)
     }
+
+    pub fn find(module: Ptr, name: &CStr) -> Option<Ptr> {
+        // SAFETY: `module` viene da `open`, o è nullo per cercare nel processo.
+        let f = unsafe { dlsym(module, name.as_ptr().cast()) };
+        (!f.is_null()).then_some(f.cast_mut())
+    }
+
+    /// Una funzione che LLVM può chiamare di sua iniziativa: sta nella libreria C.
+    pub fn support(name: &CStr) -> Option<Ptr> {
+        // `RTLD_DEFAULT`, con glibc, è il puntatore nullo.
+        find(std::ptr::null_mut(), name)
+    }
+
+    /// Tempo di processore di tutti i thread, in nanosecondi.
     pub fn cycles() -> u64 {
-        0
+        let mut t = [0i64; 2];
+        // SAFETY: `timespec` su x86-64 sono due parole di 64 bit.
+        unsafe { clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &mut t) };
+        t[0] as u64 * 1_000_000_000 + t[1] as u64
     }
 }

@@ -1,10 +1,11 @@
 //! Il secondo motore: dall'albero tipizzato al testo di LLVM IR, poi ottimizzazione,
-//! codice macchina e collegamento nel processo, tutto dentro `LLVM-C.dll`.
+//! codice macchina e collegamento nel processo, tutto dentro la libreria di LLVM.
 //! Semantica, runtime e indirizzi sono gli stessi del motore Cranelift.
 
 mod api;
 mod clif;
 mod coff;
+mod elf;
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
@@ -23,7 +24,23 @@ use api::{Api, Ptr, Str, Symbol};
 
 pub use api::system::cycles;
 
-const TRIPLE: &CStr = c"x86_64-pc-windows-msvc";
+const TRIPLE: &CStr = if cfg!(windows) {
+    c"x86_64-pc-windows-msvc"
+} else {
+    c"x86_64-unknown-linux-gnu"
+};
+
+/// `LLVMRelocMode`. Su Windows quella predefinita è già relativa; su Linux va
+/// chiesta, o il codice avrebbe indirizzi a 32 bit che in memoria non ci stanno.
+const RELOC: i32 = if cfg!(windows) { 0 } else { 2 };
+
+/// Chiamate che LLVM introduce da sé: blocchi di memoria (su Linux anche `bcmp`),
+/// e su Windows le sonde dello stack.
+const SUPPORT: &[&CStr] = if cfg!(windows) {
+    &[c"__chkstk", c"memset", c"memcpy", c"memmove", c"memcmp"]
+} else {
+    &[c"memset", c"memcpy", c"memmove", c"memcmp", c"bcmp"]
+};
 
 pub struct Options {
     /// Con `--no-opt` niente scorciatoie di koli e nessuna ottimizzazione di LLVM.
@@ -367,7 +384,9 @@ fn module(p: &TProgram, opt: bool, exe: bool) -> Result<String, String> {
         out += &format!("declare {ret} @{name}({params}) nounwind {attributes}\n");
     }
     if exe {
-        out += "@koli_types = external global i64\n";
+        // Su Linux, senza `dso_local` la lettura passerebbe da una tabella in più.
+        let local = if cfg!(windows) { "" } else { "dso_local " };
+        out += &format!("@koli_types = external {local}global i64\n");
     }
     Ok(out + &clif::program(p, opt, exe)?)
 }
@@ -474,7 +493,12 @@ impl Exe {
                 (self.api.GetBufferStart)(buffer).cast::<u8>(),
                 (self.api.GetBufferSize)(buffer),
             );
-            coff::object(bytes, codegen::encoded_types(p))?
+            let types = codegen::encoded_types(p);
+            if cfg!(windows) {
+                coff::object(bytes, types)?
+            } else {
+                elf::object(bytes, types)?
+            }
         };
         Ok(object)
     }
@@ -542,7 +566,7 @@ unsafe fn object_code(api: &Api, p: &TProgram, o: &Options, exe: bool) -> Result
         let cpu = CString::new(o.cpu.as_str()).map_err(|e| e.to_string())?;
         (cpu, CString::default())
     };
-    // Livello 3; rilocazioni e modello di codice predefiniti.
+    // Livello 3; modello di codice predefinito.
     let level = if o.opt { 3 } else { 0 };
     let tm = (api.CreateTargetMachine)(
         target,
@@ -550,7 +574,7 @@ unsafe fn object_code(api: &Api, p: &TProgram, o: &Options, exe: bool) -> Result
         cpu.as_ptr(),
         features.as_ptr(),
         level,
-        0,
+        RELOC,
         0,
     );
     let passes = if o.opt {
@@ -591,10 +615,9 @@ unsafe fn link(api: &Api, object: Ptr) -> Result<Jit, String> {
         .into_iter()
         .map(|(name, address, ..)| (CString::new(name).expect("nome"), address))
         .collect();
-    // Chiamate che LLVM introduce da sé: sonde dello stack e blocchi di memoria.
-    for name in [c"__chkstk", c"memset", c"memcpy", c"memmove", c"memcmp"] {
+    for &name in SUPPORT {
         let address = api::system::support(name)
-            .ok_or_else(|| format!("{} is missing in ntdll", name.to_string_lossy()))?;
+            .ok_or_else(|| format!("{} is missing in the system", name.to_string_lossy()))?;
         known.push((name.to_owned(), address.cast_const().cast()));
     }
     let symbols: Vec<Symbol> = known

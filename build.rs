@@ -38,7 +38,9 @@ fn main() {
     libraries(&PathBuf::from(var("OUT_DIR")).join("libs.rs"));
     let out = PathBuf::from(var("OUT_DIR")).join("stub.exe");
     // Altrove non c'è un programma base: `koli build` lo dice.
-    if var("CARGO_CFG_TARGET_OS") != "windows" || var("CARGO_CFG_TARGET_ARCH") != "x86_64" {
+    let os = var("CARGO_CFG_TARGET_OS");
+    let linux = os == "linux" && var("CARGO_CFG_TARGET_ENV") == "gnu";
+    if !(os == "windows" || linux) || var("CARGO_CFG_TARGET_ARCH") != "x86_64" {
         std::fs::write(out, []).expect("scrittura del programma base vuoto");
         return;
     }
@@ -53,10 +55,21 @@ fn main() {
         "-Ccodegen-units=1",
         "-Clto=fat",
         "-Cstrip=symbols",
+    ]);
+    if linux {
+        // Dinamico verso la glibc: `extern` usa `dlopen`, che in un eseguibile
+        // statico non è affidabile. Il resto va dentro: al posto di `libgcc_s.so`
+        // il linker trova questo copione, che prende le versioni statiche.
+        let dir = PathBuf::from(var("OUT_DIR")).join("gcc");
+        std::fs::create_dir_all(&dir).expect("cartella per libgcc");
+        std::fs::write(dir.join("libgcc_s.so"), "GROUP ( -lgcc_eh -lgcc )\n")
+            .expect("copione per libgcc");
+        rustc.arg(format!("-Lnative={}", dir.display()));
+    } else {
         // La libreria C dentro l'eseguibile: niente `vcruntime140.dll`, che non
         // è in ogni Windows.
-        "-Ctarget-feature=+crt-static",
-    ]);
+        rustc.arg("-Ctarget-feature=+crt-static");
+    }
     if let Ok(linker) = std::env::var("RUSTC_LINKER") {
         rustc.arg(format!("-Clinker={linker}"));
     }

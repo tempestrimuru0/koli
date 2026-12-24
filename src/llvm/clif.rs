@@ -58,6 +58,14 @@ impl Ty {
     }
 }
 
+/// Su Linux un riquadro della pila più grande di una pagina va toccato pagina per
+/// pagina, o salterebbe la guardia; su Windows ci pensa LLVM con `__chkstk`.
+const PROBE: &str = if cfg!(windows) {
+    ""
+} else {
+    "\"probe-stack\"=\"inline-asm\" "
+};
+
 /// Parametri e ritorni di una funzione in LLVM.
 struct Sig {
     params: Vec<(Ty, &'static str)>,
@@ -608,7 +616,7 @@ impl<'a> Translation<'a> {
         };
         let _ = writeln!(
             out,
-            "define {linkage} {} @{name}({}) nounwind {attributes}{{",
+            "define {linkage} {} @{name}({}) nounwind {PROBE}{attributes}{{",
             returned(&sig.returns),
             header.join(", ")
         );

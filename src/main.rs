@@ -5,6 +5,7 @@ mod check;
 mod codegen;
 mod crates;
 mod diag;
+mod elfexe;
 mod foreign;
 mod heap;
 mod image;
@@ -27,8 +28,12 @@ use std::time::Instant;
 use diag::{Diag, LineMap};
 use shared::STACK;
 
+#[cfg(windows)]
 const USAGE: &str =
     "usage: koli check [--json] [--lib] FILE...\n       koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE [-- ARG...]\n       koli build [--fast] FILE -o PROGRAM.exe";
+#[cfg(not(windows))]
+const USAGE: &str =
+    "usage: koli check [--json] [--lib] FILE...\n       koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE [-- ARG...]\n       koli build [--fast] FILE -o PROGRAM";
 
 struct Options {
     run: bool,
