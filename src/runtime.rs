@@ -16,6 +16,8 @@ pub const T_CONVERSION: i64 = 5;
 pub const T_SPLIT: i64 = 6;
 pub const T_SHIFT: i64 = 7;
 pub const T_PANIC: i64 = 8;
+/// Una funzione `extern` che non si trova o non risponde come dichiarato.
+pub const T_EXTERN: i64 = 9;
 
 /// Il testo del `panic` che si sta per stampare.
 static PANIC_TEXT: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
@@ -132,7 +134,7 @@ pub fn die(code: i64, pos: i64) -> ! {
         T_LENGTH => "invalid length or out of memory",
         T_CONVERSION => "invalid conversion",
         T_SHIFT => "shift out of range",
-        T_PANIC => "",
+        T_PANIC | T_EXTERN => "",
         _ => "invalid split into parts for `par for`",
     };
     let _ = std::io::stdout().flush();
@@ -141,7 +143,7 @@ pub fn die(code: i64, pos: i64) -> ! {
         None => ("?", (0, 0)),
     };
     let mut text = format!("trap[T{code:02}] {file}:{line}:{col}: {msg}").into_bytes();
-    if code == T_PANIC {
+    if code == T_PANIC || code == T_EXTERN {
         text.extend_from_slice(&PANIC_TEXT.lock().unwrap_or_else(|e| e.into_inner()));
     }
     text.push(b'\n');

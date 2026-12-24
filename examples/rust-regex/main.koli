@@ -1,0 +1,19 @@
+// koli calling the Rust crate `regex`. Run with `koli run main.koli`:
+// koli builds the library in `words/` with cargo the first time.
+extern "words" {
+    fn is_match(pattern: str, text: str) -> bool!
+    fn find_all(pattern: str, text: str) -> [str]!
+}
+
+fn main() {
+    let text = "order 1042 shipped on 2026-12-24, order 1043 is pending"
+    let dated = try is_match("[0-9]{4}-[0-9]{2}-[0-9]{2}", text)
+    print("has a date: ", dated)
+    let orders = try find_all("order [0-9]+", text)
+    for o in orders {
+        print(o)
+    }
+    find_all("(", text) else err {
+        print("bad pattern")
+    }
+}

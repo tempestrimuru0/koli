@@ -306,7 +306,9 @@ pub(super) fn always(f: &TFunc) -> HashMap<(*const TExpr, usize), Free> {
 /// Vero se la funzione non ha cicli né chiamate: integrata, costa poco.
 fn leaf(f: &TFunc) -> bool {
     let mut calls = false;
-    group::exprs(&f.body, &mut |e| calls |= matches!(e.kind, TKind::Call(..)));
+    group::exprs(&f.body, &mut |e| {
+        calls |= matches!(e.kind, TKind::Call(..) | TKind::Extern(_))
+    });
     !calls && !group::has_loop(&f.body)
 }
 

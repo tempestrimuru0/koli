@@ -3,6 +3,7 @@
 use std::ffi::{c_int, c_void};
 
 use crate::builtins::*;
+use crate::foreign::koli_extern;
 use crate::heap::{koli_alloc, koli_copy, koli_free};
 use crate::par::{koli_par, koli_split};
 use crate::runtime::*;
@@ -104,6 +105,7 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         koli_find,
         koli_panic,
         koli_fail,
+        koli_extern,
         // Chiamate che LLVM introduce da sé nel codice di un eseguibile.
         memcpy,
         memmove,

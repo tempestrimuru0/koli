@@ -1,0 +1,35 @@
+42 2.5 false probe
+[] 0 0
+[AB] 2 2
+[EXACTLY 15 BYTE] 15 15
+[A STRING THAT IS LONGER THAN FIFTEEN BYTES] 42 42
+0 6 true 1.75
+[] a||a string that is longer than fifteen bytes
+2 15 4950
+3.0 0
+<>
+<*******>
+<**************>
+<*********************>
+<end>
+1 one
+-1 -1.0 false
+(none)
+list 0 0
+3 1.5 true
+(yyy)
+list 3 3
+true 5
+yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+12
+invalid digit found in string
+-1.0 false
+error: empty
+error: negative
+0 is not positive
+2.5 true
+word: wwwwwwwwwwwwwwwwwwww
+19 word,word,word,word,word,word,word,word,word,word,word,word,word,word,word,word,word,word,word
+a rather long error message
+42
+2111000

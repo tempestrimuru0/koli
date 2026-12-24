@@ -3,7 +3,9 @@ mod ast;
 mod builtins;
 mod check;
 mod codegen;
+mod crates;
 mod diag;
+mod foreign;
 mod heap;
 mod image;
 mod lex;
@@ -129,6 +131,8 @@ struct Frontend {
     lines: LineMap,
     listing: String,
     program: Result<check::TProgram, Vec<Diag>>,
+    /// (nome, cartella) delle librerie dinamiche dichiarate.
+    libraries: Vec<(String, String)>,
 }
 
 fn frontend(file: &str, src: &str, lib: bool) -> Frontend {
@@ -141,6 +145,7 @@ fn frontend(file: &str, src: &str, lib: bool) -> Frontend {
         lines: loaded.lines,
         listing: loaded.listing,
         program,
+        libraries: loaded.libraries,
     }
 }
 
@@ -225,8 +230,33 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
             return 1;
         }
     };
+    // Si costruiscono solo le librerie di cui si chiama qualcosa; `check` nessuna.
+    let mut libraries = front.libraries;
+    let called = program.called_libraries();
+    libraries.retain(|l| called.contains(l.0.as_str()));
+    let libraries = if o.output.is_none() && !o.run {
+        Vec::new()
+    } else {
+        match crates::prepare(&libraries) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("koli: {e}");
+                return 1;
+            }
+        }
+    };
     if let Some(out) = &o.output {
-        return build(o, out, &program, &front.listing, lines.source());
+        let code = build(o, out, &program, &front.listing, lines.source());
+        if code != 0 {
+            return code;
+        }
+        return match crates::copy(&libraries, out) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("koli: {e}");
+                2
+            }
+        };
     }
     if o.refuse {
         eprintln!("koli: {file}: compiles, but an error was expected");
@@ -238,6 +268,7 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
     let frontend_us = start.elapsed().as_micros();
     runtime::set_source(&front.listing, lines.source());
     runtime::set_args(o.args.clone());
+    foreign::set_libraries(libraries);
     par::configure(o.threads, STACK);
     let start = Instant::now();
     let run: Box<dyn FnOnce()> = if o.llvm {

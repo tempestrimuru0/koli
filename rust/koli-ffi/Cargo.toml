@@ -1,0 +1,10 @@
+[package]
+name = "koli-ffi"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+description = "Call Rust from koli: export plain Rust functions to `extern` blocks."
+
+[dependencies]
+
+[workspace]

@@ -298,6 +298,7 @@ struct Runtime {
     sort: FuncId,
     index_of: FuncId,
     print_many: FuncId,
+    external: FuncId,
     is_i64: FuncId,
     is_f64: FuncId,
 }
@@ -705,6 +706,7 @@ fn bodies(
         sort: import("koli_sort", &[PTR, I, I], None),
         index_of: import("koli_index_of", &[PTR, I, I, I, I], Some(I)),
         print_many: import("koli_print_many", &[PTR, I], None),
+        external: import("koli_extern", &[I, I, I, PTR, PTR, I], None),
         is_i64: import("koli_is_i64", &[I; 2], Some(I)),
         is_f64: import("koli_is_f64", &[I; 2], Some(I)),
     };
@@ -1773,6 +1775,7 @@ impl<'a, 'f> Gen<'a, 'f> {
             TKind::Call(f, args) => return self.user_call(e, *f, args),
             TKind::Builtin(b, args) => return self.builtin(*b, args, e),
             TKind::Array(items) => return self.array_literal(items, e),
+            TKind::Extern(k) => return self.external(*k, e),
             TKind::Else(value, other) => return self.or_else(value, other),
             TKind::Try(x) => return self.try_value(x, e.ty),
             TKind::IsNone(x) => {
@@ -1863,6 +1866,28 @@ impl<'a, 'f> Gen<'a, 'f> {
             }
         };
         vec![v]
+    }
+
+    /// I parametri vanno in uno slot, e il runtime scrive la risposta in un altro.
+    fn external(&mut self, k: usize, e: &TExpr) -> Vec<Value> {
+        let x = &self.p.externs[k];
+        let decl = format!("{}\0{}\0{}", x.library, x.name, x.signature);
+        let params: Vec<Value> = (0..self.f.params).flat_map(|p| self.use_var(p)).collect();
+        let args = self.slot(params.len().max(1));
+        self.store_parts(&params, args);
+        let places = e.ty.map_or(1, |t| parts(&self.p.structs, t).len());
+        let out = self.slot(places.max(1));
+        let [word, tail] = self
+            .shared
+            .constants
+            .literal(self.m, &mut self.b, decl.as_bytes());
+        let k = self.int(k as i64);
+        let pos = self.int(i64::from(e.pos));
+        self.call(self.rt.external, &[k, word, tail, args, out, pos]);
+        match e.ty {
+            Some(t) => self.load_parts(t, out),
+            None => Vec::new(),
+        }
     }
 
     /// Gli argomenti sono in prestito. Di un posto `mut` si calcolano gli indici

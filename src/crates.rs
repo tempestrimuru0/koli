@@ -1,0 +1,67 @@
+//! Le librerie dinamiche di `extern`: dove stanno, `cargo build` per quelle che
+//! sono crate Rust, e la copia accanto all'eseguibile.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use crate::aot;
+use crate::foreign::file_name;
+
+/// Il file di ogni libreria, costruita se è una crate. `libraries` sono coppie
+/// (nome, cartella del file che la dichiara). Una libreria che non c'è non è un
+/// errore qui: lo dice la prima chiamata.
+pub fn prepare(libraries: &[(String, String)]) -> Result<Vec<(String, PathBuf)>, String> {
+    libraries
+        .iter()
+        .map(|(name, dir)| {
+            let dir = Path::new(if dir.is_empty() { "." } else { dir });
+            Ok((name.clone(), locate(name, dir)?))
+        })
+        .collect()
+}
+
+fn locate(name: &str, dir: &Path) -> Result<PathBuf, String> {
+    let folder = dir.join(name);
+    let manifest = folder.join("Cargo.toml");
+    if !manifest.is_file() {
+        return Ok(dir.join(file_name(name)));
+    }
+    let target = folder.join("target");
+    let built = target
+        .join("release")
+        .join(file_name(&name.replace('-', "_")));
+    let status = Command::new("cargo")
+        .args(["build", "--release", "--quiet", "--manifest-path"])
+        .arg(&manifest)
+        .arg("--target-dir")
+        .arg(&target)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status();
+    match status {
+        Ok(s) if s.success() => Ok(built),
+        Ok(_) => Err(format!("`cargo build` failed for library `{name}`")),
+        // Senza cargo vale la libreria già costruita.
+        Err(_) if built.is_file() => Ok(built),
+        Err(e) => Err(format!("cannot run `cargo` to build library `{name}`: {e}")),
+    }
+}
+
+/// Copia ogni libreria accanto a `exe`, con il nome che l'eseguibile cerca.
+pub fn copy(libraries: &[(String, PathBuf)], exe: &str) -> Result<(), String> {
+    let dir = Path::new(exe).parent().unwrap_or(Path::new(""));
+    for (name, from) in libraries {
+        let to = dir.join(file_name(name));
+        let same = std::fs::canonicalize(&to)
+            .ok()
+            .zip(std::fs::canonicalize(from).ok())
+            .is_some_and(|(a, b)| a == b);
+        if same {
+            continue;
+        }
+        let bytes = std::fs::read(from)
+            .map_err(|e| format!("library `{name}`: cannot read {}: {e}", from.display()))?;
+        aot::write(&to.to_string_lossy(), &bytes)?;
+    }
+    Ok(())
+}

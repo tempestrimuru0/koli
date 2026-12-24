@@ -59,6 +59,14 @@ pub struct Func {
     /// I nomi delle funzioni che il corpo chiama: per togliere quelle dei moduli
     /// che nessuno raggiunge.
     pub calls: Vec<String>,
+    /// Di una funzione `extern`, che non ha corpo: la libreria.
+    pub external: Option<External>,
+}
+
+pub struct External {
+    pub library: String,
+    /// Il nome della libreria nel sorgente.
+    pub span: Span,
 }
 
 pub struct Param {

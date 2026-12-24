@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use crate::builtins::*;
 use crate::check::TProgram;
 use crate::codegen;
+use crate::foreign::koli_extern;
 use crate::heap::{koli_alloc, koli_copy, koli_free};
 use crate::par::{koli_par, koli_split};
 use crate::pe::Object;
@@ -303,6 +304,13 @@ fn runtime() -> Vec<(
             koli_join as *const u8,
             "void",
             "ptr readonly captures(none), i64, i64, i64, i64, i64, ptr writeonly captures(none)",
+            "",
+        ),
+        (
+            "koli_extern",
+            koli_extern as *const u8,
+            "void",
+            "i64, i64, i64, ptr captures(none), ptr captures(none), i64",
             "",
         ),
         (

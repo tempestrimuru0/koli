@@ -47,6 +47,9 @@ pub fn parse(
             Tok::Eof => return Ok(()),
             Tok::Struct => program.structs.push(p.struct_decl()?),
             Tok::Enum => program.structs.push(p.enum_decl()?),
+            Tok::Ident(n) if n == "extern" && matches!(p.peek_at(1), Tok::Str(_)) => {
+                p.external(&mut program.funcs)?
+            }
             Tok::Ident(n) if n == "use" => {
                 return Err(p
                     .unexpected("a declaration")
@@ -458,7 +461,42 @@ impl Parser<'_> {
         })
     }
 
+    /// `extern "libreria" { fn ... }`: solo le intestazioni, una per riga.
+    fn external(&mut self, funcs: &mut Vec<Func>) -> PResult<()> {
+        self.bump();
+        let span = self.span();
+        let Tok::Str(library) = self.peek().clone() else {
+            return Err(self.unexpected("the name of a library"));
+        };
+        let library = String::from_utf8_lossy(&library).into_owned();
+        self.bump();
+        self.expect(Tok::LBrace, "`{`")?;
+        loop {
+            self.skip_newlines();
+            if self.eat(Tok::RBrace) {
+                return Ok(());
+            }
+            let mut f = self.header()?;
+            f.external = Some(External {
+                library: library.clone(),
+                span,
+            });
+            funcs.push(f);
+            if !matches!(self.peek(), Tok::Newline | Tok::RBrace) {
+                return Err(self.unexpected("end of line: an `extern` function has no body"));
+            }
+        }
+    }
+
     fn func(&mut self) -> PResult<Func> {
+        let mut f = self.header()?;
+        f.body = self.block()?;
+        f.calls = std::mem::take(&mut self.calls);
+        Ok(f)
+    }
+
+    /// `fn nome(parametri) -> tipo`, senza il corpo.
+    fn header(&mut self) -> PResult<Func> {
         self.expect(Tok::Fn, "`fn`")?;
         let name = self.declared()?;
         self.calls.clear();
@@ -504,13 +542,13 @@ impl Parser<'_> {
         } else {
             Some(self.ty()?)
         };
-        let body = self.block()?;
         Ok(Func {
             name,
             params,
             ret,
-            body,
-            calls: std::mem::take(&mut self.calls),
+            body: Vec::new(),
+            calls: Vec::new(),
+            external: None,
         })
     }
 

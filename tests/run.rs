@@ -1944,6 +1944,49 @@ fn module_errors() {
             ],
             "error[E0514] b.koli:4:11: `a` was moved at line 3:",
         ),
+        (
+            "tipo_extern",
+            vec![(
+                "a.koli",
+                used("extern \"x\" {\n    fn f(a: [bool])\n}"),
+            )],
+            "error[E0903] a.koli:2:10:",
+        ),
+        (
+            "ritorno_extern",
+            vec![(
+                "a.koli",
+                used("extern \"x\" {\n    fn f() -> [bool]!\n}"),
+            )],
+            "error[E0903] a.koli:2:8:",
+        ),
+        (
+            "nome_libreria",
+            vec![("a.koli", used("extern \"../x\" {\n    fn f()\n}"))],
+            "error[E0903] a.koli:1:8:",
+        ),
+        (
+            "koli_riservato",
+            vec![("a.koli", used("extern \"koli\" {\n    fn f()\n}"))],
+            "error[E0903] a.koli:1:8:",
+        ),
+        (
+            "due_librerie",
+            vec![
+                ("a.koli", used("use \"d/b.koli\"\nextern \"x\" {\n    fn f()\n}")),
+                ("d/b.koli", "extern \"X\" {\n    fn f()\n}\n".into()),
+            ],
+            "error[E0905] d/b.koli:1:8:",
+        ),
+        (
+            "extern_in_par",
+            vec![(
+                "a.koli",
+                "extern \"x\" {\n    fn f(a: i64)\n}\nfn main() {\n    var a = [0]\n    par for i in 0..1, r in mut a by 1 {\n        f(i)\n    }\n}\n"
+                    .into(),
+            )],
+            "error[E0510] a.koli:7:9: `extern function` is not allowed in a `par for`",
+        ),
     ];
     for (name, files, want) in cases {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("mod_{name}"));

@@ -250,6 +250,16 @@ fn main() {
 
 `use json` uses a library included in koli, `use "shapes.koli"` a file next to the one that says it. Both go before every other declaration. Names are written `module.name`: `shapes.area(c)`, `shapes.Circle(r: 1.0)`. There is no `as`, and no private names. `koli check --lib FILE` checks a file that has no `main`.
 
+## Calling Rust
+
+```koli
+extern "words" {
+    fn find_all(pattern: str, text: str) -> [str]!
+}
+```
+
+`words` is a folder next to the file: a Rust crate of type `cdylib` that uses `koli-ffi` (`rust/koli-ffi` in the koli repository, with `koli_ffi::export! { fn ... }`), or a ready `words.dll` (`libwords.so` on Linux). koli builds the crate with `cargo`, and `koli build` copies the library next to the program. Parameters: `i64 f64 bool str [i64] [f64] [str]`, without `mut` or `own`. Returns: the same, `T?`, `T!`, `-> !` or nothing. `extern` calls are not allowed in a `par for`. See `examples/rust-regex`.
+
 ## Counting without a map
 
 koli has no hash map yet. Sort, then walk equal neighbours: it is fast and always in order.

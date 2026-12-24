@@ -51,6 +51,7 @@ fn pure(e: &TExpr) -> bool {
         | TKind::Payload { take: true, .. }
         | TKind::Array(_)
         | TKind::Move(_)
+        | TKind::Extern(_)
         | TKind::Mut(_) => false,
         TKind::Builtin(b, _) => matches!(b, Builtin::Len | Builtin::ToF64 | Builtin::ToI64),
         _ => true,

@@ -1,0 +1,7 @@
+extern "probe" {
+    fn add(a: i64, b: i64) -> i64
+}
+
+fn twice(n: i64) -> i64 {
+    return add(n, n)
+}

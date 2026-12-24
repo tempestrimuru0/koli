@@ -147,6 +147,45 @@ pub struct TProgram {
     pub structs: Vec<TStruct>,
     pub funcs: Vec<TFunc>,
     pub main: usize,
+    pub externs: Vec<TExtern>,
+}
+
+/// Una funzione `extern`.
+pub struct TExtern {
+    /// La funzione che la avvolge, in `funcs`.
+    pub func: usize,
+    pub library: String,
+    /// Il nome senza il modulo: quello del simbolo.
+    pub name: String,
+    /// `parametri>ritorno`, un codice per tipo, come la legge `foreign`.
+    pub signature: String,
+}
+
+impl TProgram {
+    /// I nomi delle librerie di cui si chiama almeno una funzione.
+    pub fn called_libraries(&self) -> std::collections::HashSet<&str> {
+        fn expr(e: &TExpr, called: &mut Vec<bool>) {
+            if let TKind::Call(f, _) = e.kind {
+                called[f] = true;
+            }
+            e.each_child(&mut |c| expr(c, called));
+        }
+        fn block(stmts: &[TStmt], called: &mut Vec<bool>) {
+            for s in stmts {
+                s.each_expr(&mut |e| expr(e, called));
+                s.each_block(&mut |b| block(b, called));
+            }
+        }
+        let mut called = vec![false; self.funcs.len()];
+        for f in &self.funcs {
+            block(&f.body, &mut called);
+        }
+        self.externs
+            .iter()
+            .filter(|x| called[x.func])
+            .map(|x| x.library.as_str())
+            .collect()
+    }
 }
 
 pub struct TFunc {
@@ -307,6 +346,8 @@ pub enum TKind {
         take: bool,
     },
     Builtin(Builtin, Vec<TExpr>),
+    /// La chiamata `externs[k]`, con i parametri della funzione che la avvolge.
+    Extern(usize),
     /// `[a, b, c]` o `[]`: un array nuovo.
     Array(Vec<TExpr>),
     Neg(Box<TExpr>),
@@ -480,6 +521,7 @@ impl TExpr {
             | TKind::Str(_)
             | TKind::Var(_)
             | TKind::Move(_)
+            | TKind::Extern(_)
             | TKind::Payload { .. } => {}
             TKind::Place(p) | TKind::Mut(p) => p.each_child(f),
             TKind::Call(_, v)

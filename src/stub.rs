@@ -8,6 +8,7 @@
 
 mod builtins;
 mod diag;
+mod foreign;
 mod heap;
 mod par;
 mod runtime;

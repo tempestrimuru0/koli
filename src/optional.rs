@@ -160,6 +160,7 @@ impl Checker<'_> {
                 | TKind::Try(_)
                 | TKind::Payload { .. }
                 | TKind::Builtin(..)
+                | TKind::Extern(_)
                 | TKind::Array(_)
                 | TKind::Neg(_)
                 | TKind::Not(_)

@@ -181,6 +181,7 @@ pub fn check(p: &Program, lines: &LineMap, lib: bool) -> Result<TProgram, Vec<Di
         laid_out: false,
         after: Vec::new(),
         hidden_names: 0,
+        externs: Vec::new(),
     };
     c.calls.resize_with(p.funcs.len(), Calls::default);
     c.declare_structs(&p.structs);
@@ -259,6 +260,7 @@ pub fn check(p: &Program, lines: &LineMap, lib: bool) -> Result<TProgram, Vec<Di
             structs: c.structs,
             funcs,
             main,
+            externs: c.externs,
         }),
         _ => Err(c.errs),
     }
@@ -307,6 +309,24 @@ struct Checker<'s> {
     after: TBlock,
     /// Quanti nomi nascosti si sono dati.
     hidden_names: usize,
+    externs: Vec<TExtern>,
+}
+
+/// Il codice di un tipo nella firma di una funzione `extern`.
+fn ffi_code(t: &TypeName) -> Option<char> {
+    Some(match t {
+        TypeName::Value(ValueName::Scalar(Scalar::I64)) => '1',
+        TypeName::Value(ValueName::Scalar(Scalar::F64)) => '2',
+        TypeName::Value(ValueName::Scalar(Scalar::Bool)) => '3',
+        TypeName::Value(ValueName::Str) => '4',
+        TypeName::Array(elem) => match &**elem {
+            TypeName::Value(ValueName::Scalar(Scalar::I64)) => '5',
+            TypeName::Value(ValueName::Scalar(Scalar::F64)) => '6',
+            TypeName::Value(ValueName::Str) => '7',
+            _ => return None,
+        },
+        _ => return None,
+    })
 }
 
 /// Vero per le istruzioni dopo le quali non si arriva.
@@ -971,6 +991,62 @@ impl Checker<'_> {
         found
     }
 
+    /// Il corpo di una funzione `extern`: passa i parametri alla libreria e rende
+    /// la risposta.
+    fn external(&mut self, f: &Func, x: &External) -> TBlock {
+        let mut signature = String::new();
+        for p in &f.params {
+            match ffi_code(&p.ty) {
+                Some(code) if !p.mutable && !p.own => signature.push(code),
+                _ => self.err_help(
+                    "E0903",
+                    p.name.span,
+                    format!("`{}` cannot be passed to an `extern` function", p.name.name),
+                    "allowed: `i64`, `f64`, `bool`, `str`, `[i64]`, `[f64]`, `[str]`, without `mut` or `own`",
+                ),
+            }
+        }
+        signature.push('>');
+        let (wrap, base) = match &f.ret {
+            None => (None, None),
+            Some(TypeName::Optional(t)) => (Some('?'), Some(&**t)),
+            Some(TypeName::Result(t)) => (Some('!'), t.as_deref()),
+            Some(t) => (None, Some(t)),
+        };
+        signature.extend(wrap);
+        if let Some(t) = base {
+            match ffi_code(t) {
+                Some(code) => signature.push(code),
+                None => self.err_help(
+                    "E0903",
+                    f.name.span,
+                    format!("`{}` returns a type that a library cannot give", f.name.name),
+                    "allowed: `i64`, `f64`, `bool`, `str`, `[i64]`, `[f64]`, `[str]`, also with `?` or `!`",
+                ),
+            }
+        }
+        // Un extern scrive, legge e non è puro: in un `par for` è come `print`.
+        self.calls[self.current].io = Some("extern function");
+        let value = TExpr {
+            kind: TKind::Extern(self.externs.len()),
+            ty: self.ret,
+            pos: f.name.span.start,
+            end: f.name.span.end,
+        };
+        let name = f.name.name.rsplit('.').next().unwrap_or_default();
+        self.externs.push(TExtern {
+            func: self.current,
+            library: x.library.clone(),
+            name: name.to_string(),
+            signature,
+        });
+        vec![if self.ret.is_some() {
+            TStmt::Return(Some(value))
+        } else {
+            TStmt::Call(value)
+        }]
+    }
+
     fn func(&mut self, f: &Func) -> TFunc {
         self.module = f.name.name.contains('.');
         self.vars.clear();
@@ -1007,7 +1083,10 @@ impl Checker<'_> {
                 "collect the values in an array",
             );
         }
-        let (mut body, mut ends) = self.block(&f.body);
+        let (mut body, mut ends) = match &f.external {
+            Some(x) => (self.external(f, x), true),
+            None => self.block(&f.body),
+        };
         // Di `-> !` arrivare in fondo è riuscire.
         let unit = self
             .ret
@@ -1432,6 +1511,7 @@ impl Checker<'_> {
             | TKind::Try(_)
             | TKind::Payload { .. }
             | TKind::Builtin(..)
+            | TKind::Extern(_)
             | TKind::Array(_)
             | TKind::Neg(_)
             | TKind::Not(_)

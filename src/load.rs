@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use crate::ast::Program;
+use crate::ast::{External, Program};
 use crate::check::is_builtin;
 use crate::diag::{Diag, LineMap, Span};
 use crate::lex::{self, Tok, Token};
@@ -18,6 +18,8 @@ pub struct Source {
     /// Il nome di ogni file e dove inizia, per `LineMap::listed`.
     pub listing: String,
     pub program: Result<Program, Diag>,
+    /// Le librerie dinamiche di `extern`: (nome, cartella di chi la dichiara).
+    pub libraries: Vec<(String, String)>,
 }
 
 /// Un file da analizzare.
@@ -42,6 +44,7 @@ struct Loader {
     /// Il file di ogni alias del programma, per chiave: percorso canonico o `koli:nome`.
     loaded: HashMap<String, usize>,
     by_alias: HashMap<String, usize>,
+    libraries: Vec<(String, String)>,
 }
 
 /// Con `lib` il file principale è una libreria: nessuna funzione si toglie.
@@ -51,6 +54,7 @@ pub fn load(file: &str, text: &str, lib: bool) -> Source {
         units: Vec::new(),
         loaded: HashMap::new(),
         by_alias: HashMap::new(),
+        libraries: Vec::new(),
     };
     if let Ok(path) = std::fs::canonicalize(file) {
         loader.loaded.insert(path.to_string_lossy().into_owned(), 0);
@@ -69,6 +73,7 @@ pub fn load(file: &str, text: &str, lib: bool) -> Source {
         lines: LineMap::listed(&loader.src, &listing),
         listing,
         program,
+        libraries: loader.libraries,
     }
 }
 
@@ -146,7 +151,13 @@ impl Loader {
         let mut own = 0;
         for (i, unit) in self.units.iter_mut().enumerate() {
             qualify(&mut unit.tokens, &unit.aliases, &names);
+            let first = program.funcs.len();
             parse::parse(&self.src, &unit.tokens, unit.module.as_ref(), &mut program)?;
+            for f in &program.funcs[first..] {
+                if let Some(x) = &f.external {
+                    declare(&mut self.libraries, x, unit.dir.as_deref())?;
+                }
+            }
             if i == 0 {
                 own = program.funcs.len();
             }
@@ -252,6 +263,57 @@ impl Loader {
         self.units[by].aliases.insert(alias, index);
         Ok(())
     }
+}
+
+/// Controlla il nome di una libreria di `extern` e ne ricorda la cartella;
+/// `dir` manca per una libreria inclusa. Il nome `koli` è il runtime.
+fn declare(
+    libraries: &mut Vec<(String, String)>,
+    x: &External,
+    dir: Option<&str>,
+) -> Result<(), Diag> {
+    let name = x.library.as_str();
+    let error = |code, msg: String| Err(Diag::new(code, x.span, msg));
+    if name == "koli" {
+        // L'ambiente serve ai test: le funzioni native si provano senza librerie.
+        if dir.is_some() && std::env::var_os("KOLI_TEST_NATIVE").is_none() {
+            return error(
+                "E0903",
+                "`extern \"koli\"` is only for the included libraries".into(),
+            );
+        }
+        return Ok(());
+    }
+    let Some(dir) = dir else {
+        return error("E0903", "an included library cannot load a file".into());
+    };
+    let valid = !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    if !valid {
+        return error(
+            "E0903",
+            "the name of a library has only letters, digits, `_` and `-`".into(),
+        );
+    }
+    // I nomi di file di Windows non distinguono le maiuscole.
+    match libraries.iter().find(|l| l.0.eq_ignore_ascii_case(name)) {
+        Some((n, d)) if n == name && same_folder(d, dir) => Ok(()),
+        Some(_) => error(
+            "E0905",
+            format!("two different libraries are named `{name}`"),
+        ),
+        None => {
+            libraries.push((name.to_string(), dir.to_string()));
+            Ok(())
+        }
+    }
+}
+
+fn same_folder(a: &str, b: &str) -> bool {
+    let full = |d: &str| std::fs::canonicalize(if d.is_empty() { "." } else { d }).ok();
+    a == b || full(a).is_some_and(|a| Some(a) == full(b))
 }
 
 enum Used {
