@@ -43,7 +43,7 @@ impl Diag {
     /// `file` è il file principale; l'errore di un altro file porta il suo nome.
     pub fn text(&self, file: &str, lines: &LineMap) -> String {
         let (l, c) = lines.line_col(self.span.start);
-        let file = lines.file(self.span.start).unwrap_or(file);
+        let file = plain(lines.file(self.span.start).unwrap_or(file));
         let msg = plain(&self.msg);
         let mut s = format!("error[{}] {file}:{l}:{c}: {msg}", self.code);
         if let Some(h) = &self.help {

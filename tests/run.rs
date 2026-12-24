@@ -2082,3 +2082,21 @@ fn use_refuses_a_path_relative_to_a_drive() {
     assert_eq!(o.status.code(), Some(1), "{err}");
     assert!(err.contains("the path of a `use` is relative"), "{err}");
 }
+
+/// Anche il nome di un modulo, che viene dal sorgente, esce senza caratteri di
+/// controllo.
+#[cfg(windows)]
+#[test]
+fn module_names_hide_control_characters() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("control\u{9b}dir");
+    std::fs::create_dir_all(&dir).expect("cartella");
+    std::fs::write(dir.join("bad.koli"), "fn f( {\n").expect("modulo");
+    let file = temp(
+        "control_module.koli",
+        "use \"control\u{9b}dir/bad.koli\"\nfn main() {}\n",
+    );
+    let o = koli(&["check"], &file);
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(!err.chars().any(|c| c.is_control() && c != '\n'), "{err:?}");
+}
