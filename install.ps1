@@ -8,6 +8,8 @@
 
     $dir = $env:KOLI_DIR
     if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'Programs\koli' }
+    # A relative folder in PATH would depend on the current one.
+    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dir)
     $url = 'https://github.com/tempestrimuru0/koli/releases/latest/download/koli-windows-x64.zip'
     $zip = Join-Path ([IO.Path]::GetTempPath()) ('koli-' + [guid]::NewGuid() + '.zip')
 
