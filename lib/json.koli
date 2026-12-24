@@ -1,0 +1,518 @@
+// JSON (RFC 8259) for koli, the counterpart of the Rust crate serde_json.
+// A document is an arena: a node is an index into flat arrays.
+
+struct Doc {
+    tags: [i64],
+    vals: [i64],
+    counts: [i64],
+    links: [i64],
+    nums: [f64],
+    strs: [str],
+    open: [i64],
+    pos: i64,
+}
+
+// Returns an empty document.
+fn new() -> Doc {
+    return Doc(tags: [], vals: [], counts: [], links: [], nums: [], strs: [], open: [], pos: 0)
+}
+
+// Parses one JSON value; only white space may follow it.
+fn parse(s: str) -> Doc! {
+    var d = new()
+    let top = try read_value(s, mut d, 0)
+    skip_space(s, mut d)
+    if d.pos < len(s) { fail error_at(s, d.pos, "trailing characters") }
+    return d
+}
+
+fn error_at(s: str, where: i64, what: str) -> str {
+    var line = 1
+    var start = 0
+    for i in 0..where {
+        if s[i] == '\n' {
+            line += 1
+            start = i + 1
+        }
+    }
+    return what + " at line " + to_str(line) + ", column " + to_str(where - start + 1)
+}
+
+fn skip_space(s: str, d: mut Doc) {
+    var i = d.pos
+    while i < len(s) {
+        let c = s[i]
+        if c != ' ' and c != '\n' and c != '\r' and c != '\t' { break }
+        i += 1
+    }
+    d.pos = i
+}
+
+fn new_node(d: mut Doc, tag: i64, v: i64, count: i64) -> i64 {
+    push(mut d.tags, tag)
+    push(mut d.vals, v)
+    push(mut d.counts, count)
+    return len(d.tags) - 1
+}
+
+// Children are stored before their parent, so the root is the last node.
+fn read_value(s: str, d: mut Doc, depth: i64) -> i64! {
+    skip_space(s, mut d)
+    if d.pos >= len(s) { fail error_at(s, d.pos, "unexpected end of input") }
+    let c = s[d.pos]
+    if c == '"' {
+        let text = try read_string(s, mut d)
+        push(mut d.strs, text)
+        return new_node(mut d, 4, len(d.strs) - 1, 0)
+    }
+    if c == '-' or (c >= '0' and c <= '9') { return try read_number(s, mut d) }
+    if c == '[' or c == '{' {
+        if depth >= 512 { fail error_at(s, d.pos, "nesting deeper than 512") }
+        return try read_container(s, mut d, depth + 1, c == '{')
+    }
+    if c == 't' {
+        try read_word(s, mut d, "true")
+        return new_node(mut d, 1, 1, 0)
+    }
+    if c == 'f' {
+        try read_word(s, mut d, "false")
+        return new_node(mut d, 1, 0, 0)
+    }
+    if c == 'n' {
+        try read_word(s, mut d, "null")
+        return new_node(mut d, 0, 0, 0)
+    }
+    fail error_at(s, d.pos, "expected a value")
+}
+
+fn read_word(s: str, d: mut Doc, word: str) -> ! {
+    for c in word {
+        if d.pos >= len(s) or s[d.pos] != c { fail error_at(s, d.pos, "expected " + word) }
+        d.pos += 1
+    }
+}
+
+// Entries of the containers still open wait on the `open` stack, then move to `links`.
+// An object entry is two links: the index of its key in `strs`, then the value node.
+fn read_container(s: str, d: mut Doc, depth: i64, named: bool) -> i64! {
+    var close = ']'
+    if named { close = '}' }
+    let base = len(d.open)
+    var count = 0
+    d.pos += 1
+    skip_space(s, mut d)
+    var more = d.pos >= len(s) or s[d.pos] != close
+    while more {
+        if named {
+            skip_space(s, mut d)
+            if d.pos >= len(s) or s[d.pos] != '"' { fail error_at(s, d.pos, "expected a string key") }
+            let name = try read_string(s, mut d)
+            push(mut d.strs, name)
+            push(mut d.open, len(d.strs) - 1)
+            skip_space(s, mut d)
+            if d.pos >= len(s) or s[d.pos] != ':' { fail error_at(s, d.pos, "expected :") }
+            d.pos += 1
+        }
+        let child = try read_value(s, mut d, depth)
+        push(mut d.open, child)
+        count += 1
+        skip_space(s, mut d)
+        more = d.pos < len(s) and s[d.pos] == ','
+        if more { d.pos += 1 }
+    }
+    if d.pos >= len(s) or s[d.pos] != close { fail error_at(s, d.pos, "expected , or " + chr(close)) }
+    d.pos += 1
+    let first = len(d.links)
+    for i in base..len(d.open) { push(mut d.links, d.open[i]) }
+    while len(d.open) > base { pop(mut d.open) }
+    var tag = 5
+    if named { tag = 6 }
+    return new_node(mut d, tag, first, count)
+}
+
+fn read_hex(s: str, from: i64) -> i64! {
+    if from + 4 > len(s) { fail error_at(s, len(s), "unfinished \\u escape") }
+    var code = 0
+    for i in from..from + 4 {
+        let c = s[i]
+        if c >= '0' and c <= '9' {
+            code = code * 16 + c - '0'
+        } else if c >= 'a' and c <= 'f' {
+            code = code * 16 + c - 'a' + 10
+        } else if c >= 'A' and c <= 'F' {
+            code = code * 16 + c - 'A' + 10
+        } else {
+            fail error_at(s, i, "bad hex digit in \\u escape")
+        }
+    }
+    return code
+}
+
+fn utf8_char(code: i64) -> str {
+    if code < 128 { return chr(code) }
+    if code < 2048 { return chr(192 + code / 64) + chr(128 + code % 64) }
+    if code < 65536 { return chr(224 + code / 4096) + chr(128 + code / 64 % 64) + chr(128 + code % 64) }
+    return chr(240 + code / 262144) + chr(128 + code / 4096 % 64) + chr(128 + code / 64 % 64) + chr(128 + code % 64)
+}
+
+// Length of the UTF-8 sequence that starts at `i`, or 0 if it is not valid.
+fn utf8_length(s: str, i: i64) -> i64 {
+    let c = s[i]
+    var size_of = 2
+    var low = 128
+    var high = 191
+    if c < 194 or c > 244 { return 0 }
+    if c >= 240 {
+        size_of = 4
+        if c == 240 { low = 144 }
+        if c == 244 { high = 143 }
+    } else if c >= 224 {
+        size_of = 3
+        if c == 224 { low = 160 }
+        if c == 237 { high = 159 }
+    }
+    if i + size_of > len(s) { return 0 }
+    if s[i + 1] < low or s[i + 1] > high { return 0 }
+    for k in i + 2..i + size_of {
+        if s[k] < 128 or s[k] > 191 { return 0 }
+    }
+    return size_of
+}
+
+// Reads a string starting at the opening quote; copies plain runs in one piece.
+fn read_string(s: str, d: mut Doc) -> str! {
+    var i = d.pos + 1
+    var from = i
+    var out = ""
+    while i < len(s) {
+        let c = s[i]
+        if c == '"' {
+            d.pos = i + 1
+            if len(out) == 0 { return slice(s, from, i) }
+            out += slice(s, from, i)
+            return out
+        }
+        if c == '\\' {
+            out += slice(s, from, i)
+            if i + 1 >= len(s) { break }
+            let e = s[i + 1]
+            if e == 'u' {
+                var code = try read_hex(s, i + 2)
+                var used = 6
+                if code >= 56320 and code <= 57343 { fail error_at(s, i, "lone low surrogate") }
+                if code >= 55296 and code <= 56319 {
+                    if i + 7 >= len(s) or s[i + 6] != '\\' or s[i + 7] != 'u' { fail error_at(s, i, "lone high surrogate") }
+                    let second = try read_hex(s, i + 8)
+                    if second < 56320 or second > 57343 { fail error_at(s, i, "lone high surrogate") }
+                    code = 65536 + (code - 55296) * 1024 + second - 56320
+                    used = 12
+                }
+                out += utf8_char(code)
+                i += used
+            } else {
+                if e == '"' or e == '\\' or e == '/' {
+                    out += chr(e)
+                } else if e == 'n' {
+                    out += "\n"
+                } else if e == 't' {
+                    out += "\t"
+                } else if e == 'r' {
+                    out += "\r"
+                } else if e == 'b' {
+                    out += chr(8)
+                } else if e == 'f' {
+                    out += chr(12)
+                } else {
+                    fail error_at(s, i, "unknown escape")
+                }
+                i += 2
+            }
+            from = i
+        } else if c < 32 {
+            fail error_at(s, i, "control character in string")
+        } else if c < 128 {
+            i += 1
+        } else {
+            let step = utf8_length(s, i)
+            if step == 0 { fail error_at(s, i, "invalid UTF-8") }
+            i += step
+        }
+    }
+    fail error_at(s, len(s), "unterminated string")
+}
+
+fn skip_digits(s: str, from: i64) -> i64! {
+    var i = from
+    while i < len(s) and s[i] >= '0' and s[i] <= '9' {
+        i += 1
+    }
+    if i == from { fail error_at(s, i, "expected a digit") }
+    return i
+}
+
+// Integers that fit in i64 stay exact; everything else becomes f64.
+fn read_number(s: str, d: mut Doc) -> i64! {
+    let from = d.pos
+    var i = from
+    if s[i] == '-' { i += 1 }
+    let first = i
+    if i < len(s) and s[i] == '0' {
+        i += 1
+    } else {
+        i = try skip_digits(s, i)
+    }
+    var whole = true
+    var exponent = false
+    if i < len(s) and s[i] == '.' {
+        whole = false
+        i = try skip_digits(s, i + 1)
+    }
+    if i < len(s) and (s[i] == 'e' or s[i] == 'E') {
+        whole = false
+        exponent = true
+        i += 1
+        if i < len(s) and (s[i] == '+' or s[i] == '-') { i += 1 }
+        i = try skip_digits(s, i)
+    }
+    d.pos = i
+    if whole {
+        if i - first <= 18 {
+            var total = 0
+            for k in first..i { total = total * 10 + s[k] - '0' }
+            if first > from { total = -total }
+            return new_node(mut d, 2, total, 0)
+        }
+        if let exact = parse_i64(slice(s, from, i)) { return new_node(mut d, 2, exact, 0) }
+    }
+    var digits = slice(s, from, i)
+    // parse_f64 wants a lower case "e" and no "+" in the exponent.
+    if exponent { digits = join(split(join(split(digits, "E"), "e"), "+"), "") }
+    let x = parse_f64(digits) else fail error_at(s, from, "number out of range")
+    push(mut d.nums, x)
+    return new_node(mut d, 3, len(d.nums) - 1, 0)
+}
+
+// Returns the root node: the parsed value or the last node added (-1 if empty).
+fn root(d: Doc) -> i64 {
+    return len(d.tags) - 1
+}
+
+// Returns "null", "bool", "int", "float", "str", "array" or "object".
+fn kind(d: Doc, node: i64) -> str {
+    return match d.tags[node] {
+        0 => "null"
+        1 => "bool"
+        2 => "int"
+        3 => "float"
+        4 => "str"
+        5 => "array"
+        else => "object"
+    }
+}
+
+// Returns the value of an object member; the last duplicate wins. Linear in the object size.
+fn get(d: Doc, node: i64, name: str) -> i64? {
+    if d.tags[node] != 6 { return none }
+    let first = d.vals[node]
+    var i = d.counts[node] - 1
+    while i >= 0 {
+        if d.strs[d.links[first + 2 * i]] == name { return d.links[first + 2 * i + 1] }
+        i -= 1
+    }
+    return none
+}
+
+// Returns the i-th element of an array, or the i-th member value of an object.
+fn at(d: Doc, node: i64, i: i64) -> i64? {
+    if i < 0 or i >= d.counts[node] { return none }
+    if d.tags[node] == 6 { return d.links[d.vals[node] + 2 * i + 1] }
+    return d.links[d.vals[node] + i]
+}
+
+// Returns the number of elements or members (0 for scalars).
+fn size(d: Doc, node: i64) -> i64 {
+    return d.counts[node]
+}
+
+// Returns the i-th key of an object.
+fn key(d: Doc, node: i64, i: i64) -> str? {
+    if d.tags[node] != 6 or i < 0 or i >= d.counts[node] { return none }
+    let name = d.strs[d.links[d.vals[node] + 2 * i]]
+    return slice(name, 0, len(name))
+}
+
+// Returns the value of an int node.
+fn as_i64(d: Doc, node: i64) -> i64? {
+    if d.tags[node] != 2 { return none }
+    return d.vals[node]
+}
+
+// Returns the value of a float or int node as f64.
+fn as_f64(d: Doc, node: i64) -> f64? {
+    if d.tags[node] == 3 { return d.nums[d.vals[node]] }
+    if d.tags[node] == 2 { return to_f64(d.vals[node]) }
+    return none
+}
+
+// Returns the text of a str node.
+fn as_str(d: Doc, node: i64) -> str? {
+    if d.tags[node] != 4 { return none }
+    let text = d.strs[d.vals[node]]
+    return slice(text, 0, len(text))
+}
+
+// Returns the value of a bool node.
+fn as_bool(d: Doc, node: i64) -> bool? {
+    if d.tags[node] != 1 { return none }
+    return d.vals[node] == 1
+}
+
+// Appends `s` to `out` as a quoted JSON string.
+fn escape_into(s: str, out: mut str) {
+    out += "\""
+    var from = 0
+    for i in 0..len(s) {
+        let c = s[i]
+        if c >= 32 and c != '"' and c != '\\' { continue }
+        out += slice(s, from, i)
+        from = i + 1
+        if c == '"' {
+            out += "\\\""
+        } else if c == '\\' {
+            out += "\\\\"
+        } else if c == '\n' {
+            out += "\\n"
+        } else if c == '\t' {
+            out += "\\t"
+        } else if c == '\r' {
+            out += "\\r"
+        } else if c == 8 {
+            out += "\\b"
+        } else if c == 12 {
+            out += "\\f"
+        } else {
+            let hex = "0123456789abcdef"
+            out += "\\u00" + chr(hex[c / 16]) + chr(hex[c % 16])
+        }
+    }
+    if from == 0 {
+        out += s
+    } else {
+        out += slice(s, from, len(s))
+    }
+    out += "\""
+}
+
+// Returns `s` as a quoted and escaped JSON string.
+fn quote(s: str) -> str {
+    var out = ""
+    escape_into(s, mut out)
+    return out
+}
+
+// Returns the compact JSON text of a node. Uses its own stack, so any depth works.
+fn write(d: Doc, node: i64) -> str {
+    var out = ""
+    var parents: [i64] = []
+    var done: [i64] = []
+    var cur = node
+    while true {
+        let tag = d.tags[cur]
+        if tag == 0 {
+            out += "null"
+        } else if tag == 1 {
+            out += to_str(d.vals[cur] == 1)
+        } else if tag == 2 {
+            out += to_str(d.vals[cur])
+        } else if tag == 3 {
+            out += to_str(d.nums[d.vals[cur]])
+        } else if tag == 4 {
+            escape_into(d.strs[d.vals[cur]], mut out)
+        } else {
+            if tag == 5 { out += "[" } else { out += "{" }
+            push(mut parents, cur)
+            push(mut done, 0)
+        }
+        var found = false
+        while len(parents) > 0 and not found {
+            let top = len(parents) - 1
+            let up = parents[top]
+            let i = done[top]
+            if i == d.counts[up] {
+                if d.tags[up] == 5 { out += "]" } else { out += "}" }
+                pop(mut parents)
+                pop(mut done)
+            } else {
+                if i > 0 { out += "," }
+                if d.tags[up] == 5 {
+                    cur = d.links[d.vals[up] + i]
+                } else {
+                    escape_into(d.strs[d.links[d.vals[up] + 2 * i]], mut out)
+                    out += ":"
+                    cur = d.links[d.vals[up] + 2 * i + 1]
+                }
+                done[top] = i + 1
+                found = true
+            }
+        }
+        if not found { break }
+    }
+    return out
+}
+
+// Adds a null node.
+fn add_null(d: mut Doc) -> i64 {
+    return new_node(mut d, 0, 0, 0)
+}
+
+// Adds a bool node.
+fn add_bool(d: mut Doc, v: bool) -> i64 {
+    var bit = 0
+    if v { bit = 1 }
+    return new_node(mut d, 1, bit, 0)
+}
+
+// Adds an int node.
+fn add_i64(d: mut Doc, v: i64) -> i64 {
+    return new_node(mut d, 2, v, 0)
+}
+
+// Adds a float node; NaN and infinities have no JSON form and become null.
+fn add_f64(d: mut Doc, v: f64) -> i64 {
+    if v - v != 0.0 { return add_null(mut d) }
+    push(mut d.nums, v)
+    return new_node(mut d, 3, len(d.nums) - 1, 0)
+}
+
+// Adds a str node.
+fn add_str(d: mut Doc, v: str) -> i64 {
+    push(mut d.strs, slice(v, 0, len(v)))
+    return new_node(mut d, 4, len(d.strs) - 1, 0)
+}
+
+fn check_node(d: Doc, node: i64) {
+    if node < 0 or node >= len(d.tags) { panic("json: no such node " + to_str(node)) }
+}
+
+// Adds an array of existing nodes.
+fn add_array(d: mut Doc, items: [i64]) -> i64 {
+    let first = len(d.links)
+    for child in items {
+        check_node(d, child)
+        push(mut d.links, child)
+    }
+    return new_node(mut d, 5, first, len(items))
+}
+
+// Adds an object; `keys` and `values` must have the same length.
+fn add_object(d: mut Doc, keys: [str], values: [i64]) -> i64 {
+    if len(keys) != len(values) { panic("json: keys and values differ in length") }
+    let first = len(d.links)
+    for i, child in values {
+        check_node(d, child)
+        push(mut d.strs, slice(keys[i], 0, len(keys[i])))
+        push(mut d.links, len(d.strs) - 1)
+        push(mut d.links, child)
+    }
+    return new_node(mut d, 6, first, len(values))
+}

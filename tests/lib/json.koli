@@ -1,0 +1,118 @@
+use json
+
+fn roundtrip(text: str) {
+    let d = json.parse(text) else err {
+        print(err)
+        return
+    }
+    print(json.write(d, json.root(d)))
+}
+
+fn repeat(piece: str, n: i64) -> str {
+    var out = ""
+    for _ in 0..n { out += piece }
+    return out
+}
+
+fn numbers() {
+    let d = json.parse("[0,-0,9223372036854775807,-9223372036854775808,9223372036854775808,1E3,1e+3,-1.5E+2,25e-1,1e-400,100,1234567890123456789]") else err {
+        print(err)
+        return
+    }
+    let top = json.root(d)
+    for i in 0..json.size(d, top) {
+        let n = json.at(d, top, i) else -1
+        print(json.kind(d, n), " ", json.write(d, n))
+    }
+    let big = json.at(d, top, 2) else -1
+    print(json.as_i64(d, big) else 0, " ", json.as_f64(d, json.at(d, top, 10) else -1) else 0.0)
+}
+
+fn escapes() {
+    let d = json.parse("\"\\u0041\\u00e9\\u20AC\\ud83d\\ude00\\\"\\\\\\/\\b\\f\\n\\r\\t\\u001f\\u0000x\"") else err {
+        print(err)
+        return
+    }
+    let text = json.as_str(d, json.root(d)) else "?"
+    print(len(text), " ", slice(text, 0, 10))
+    print(json.write(d, json.root(d)))
+    roundtrip(json.write(d, json.root(d)))
+}
+
+fn access() {
+    let d = json.parse("{\"a\":1,\"list\":[true,\"two\",3.5,null],\"a\":2,\"\":{}}") else err {
+        print(err)
+        return
+    }
+    let top = json.root(d)
+    print(json.kind(d, top), " ", json.size(d, top))
+    let a = json.get(d, top, "a") else -1
+    print(json.as_i64(d, a) else -1)
+    print(json.get(d, top, "zz") == none, " ", json.get(d, a, "a") == none)
+    for i in 0..json.size(d, top) {
+        let member = json.at(d, top, i) else -1
+        print("[", json.key(d, top, i) else "?", "] ", json.write(d, member))
+    }
+    print(json.key(d, top, 4) == none, " ", json.at(d, top, -1) == none, " ", json.at(d, top, 4) == none)
+    let list = json.get(d, top, "list") else -1
+    print(json.kind(d, list), " ", json.size(d, list), " ", json.key(d, list, 0) == none, " ", json.size(d, a))
+    let first = json.at(d, list, 0) else -1
+    let second = json.at(d, list, 1) else -1
+    let third = json.at(d, list, 2) else -1
+    let fourth = json.at(d, list, 3) else -1
+    print(json.kind(d, first), " ", json.as_bool(d, first) else false)
+    print(json.kind(d, second), " ", json.as_str(d, second) else "?")
+    print(json.kind(d, third), " ", json.as_f64(d, third) else 0.0)
+    print(json.kind(d, fourth))
+    print(json.as_i64(d, third) == none, " ", json.as_str(d, a) == none, " ", json.as_bool(d, a) == none, " ", json.as_f64(d, second) == none)
+}
+
+fn errors() {
+    let bad = ["", "[1,]", "{\"a\" 1}", "{1:2}", "{\"a\":1,}", "[1 2]", "{\"a\":1", "1 2", "01", "-", "1.", "1e+", "1e400", "tru", "\"abc", "\"a\tb\"", "\"\\x\"", "\"\\u12G4\"", "\"\\u12", "\"\\ud800\"", "\"\\udc00\"", "\"\\ud800\\u0041\"", "[\n  1,\n  x]", "\"" + chr(192) + "\"", "\"" + chr(237) + chr(160) + chr(128) + "\""]
+    for text in bad {
+        roundtrip(text)
+    }
+}
+
+fn depths() {
+    let ok = json.parse(repeat("[", 512) + repeat("]", 512)) else err {
+        print(err)
+        return
+    }
+    print(len(json.write(ok, json.root(ok))))
+    roundtrip(repeat("[", 513) + repeat("]", 513))
+}
+
+fn building() {
+    var d = json.new()
+    print(json.root(d))
+    let n = json.add_null(mut d)
+    let b = json.add_bool(mut d, true)
+    let i = json.add_i64(mut d, -7)
+    let f = json.add_f64(mut d, 2.0)
+    let nan = json.add_f64(mut d, sqrt(-1.0))
+    let s = json.add_str(mut d, "q\"")
+    let list = json.add_array(mut d, [n, b, i, i])
+    let none_yet = json.add_array(mut d, [])
+    let top = json.add_object(mut d, ["n\n", "f", "nan", "s", "list", "empty"], [n, f, nan, s, list, none_yet])
+    print(json.root(d) == top)
+    print(json.write(d, top))
+    roundtrip(json.write(d, top))
+    print(json.quote("a\"b\\c\n" + chr(1) + "d"))
+    print(json.quote(""))
+    var deep = json.add_array(mut d, [])
+    for _ in 1..100000 {
+        deep = json.add_array(mut d, [deep])
+    }
+    print(len(json.write(d, deep)))
+}
+
+fn main() {
+    roundtrip(" { \"a\" : [ 1 , -2.5 , true,\r\nfalse,\tnull ] , \"b\" : { } , \"c\": [ ] , \"d\":\"x\" } \n")
+    numbers()
+    escapes()
+    access()
+    errors()
+    depths()
+    building()
+}

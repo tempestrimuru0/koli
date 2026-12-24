@@ -1,0 +1,65 @@
+{"a":[1,-2.5,true,false,null],"b":{},"c":[],"d":"x"}
+int 0
+int 0
+int 9223372036854775807
+int -9223372036854775808
+float 9.223372036854776e18
+float 1000.0
+float 1000.0
+float -150.0
+float 2.5
+float 0.0
+int 100
+int 1234567890123456789
+9223372036854775807 100.0
+21 Aé€😀
+"Aé€😀\"\\/\b\f\n\r\t\u001f\u0000x"
+"Aé€😀\"\\/\b\f\n\r\t\u001f\u0000x"
+object 4
+2
+true true
+[a] 1
+[list] [true,"two",3.5,null]
+[a] 2
+[] {}
+true true true
+array 4 true 0
+bool true
+str two
+float 3.5
+null
+true true true true
+unexpected end of input at line 1, column 1
+expected a value at line 1, column 4
+expected : at line 1, column 6
+expected a string key at line 1, column 2
+expected a string key at line 1, column 8
+expected , or ] at line 1, column 4
+expected , or } at line 1, column 7
+trailing characters at line 1, column 3
+trailing characters at line 1, column 2
+expected a digit at line 1, column 2
+expected a digit at line 1, column 3
+expected a digit at line 1, column 4
+number out of range at line 1, column 1
+expected true at line 1, column 4
+unterminated string at line 1, column 5
+control character in string at line 1, column 3
+unknown escape at line 1, column 2
+bad hex digit in \u escape at line 1, column 6
+unfinished \u escape at line 1, column 6
+lone high surrogate at line 1, column 2
+lone low surrogate at line 1, column 2
+lone high surrogate at line 1, column 2
+expected a value at line 3, column 3
+invalid UTF-8 at line 1, column 2
+invalid UTF-8 at line 1, column 2
+1024
+nesting deeper than 512 at line 1, column 513
+-1
+true
+{"n\n":null,"f":2.0,"nan":null,"s":"q\"","list":[null,true,-7,-7],"empty":[]}
+{"n\n":null,"f":2.0,"nan":null,"s":"q\"","list":[null,true,-7,-7],"empty":[]}
+"a\"b\\c\n\u0001d"
+""
+200000
