@@ -48,7 +48,8 @@ jobs:
             target
           key: cranelift-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --release --no-fail-fast
-      - run: cargo build --release
+      - name: Build as for a release
+        run: sh .github/release-build.sh
       - name: Rust example, glibc versions, package and installer
         run: sh .github/linux-checks.sh
 

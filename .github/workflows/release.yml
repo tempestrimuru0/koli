@@ -20,13 +20,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - name: Build without the paths of this machine
-        run: |
-          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=koli --remap-path-prefix=$HOME=home"
-          cargo build --release --locked
-          if grep -a -q -e "$GITHUB_WORKSPACE" -e "$HOME/" target/release/koli; then
-            echo "the program contains paths of the build machine" >&2
-            exit 1
-          fi
+        run: sh .github/release-build.sh
       - run: sh .github/package.sh
       - uses: actions/upload-artifact@v7
         with:
