@@ -24,11 +24,6 @@ extern "C" {
 #[cfg(not(windows))]
 unsafe extern "C" fn __chkstk() {}
 
-/// Solo Windows tocca lo stack con una funzione: altrove nessuno la chiama, ma il
-/// nome resta, così la tabella dei simboli è la stessa.
-#[cfg(not(windows))]
-unsafe extern "C" fn __chkstk() {}
-
 /// Spazio per la ricorsione del compilatore e del programma eseguito.
 pub const STACK: usize = 64 << 20;
 
