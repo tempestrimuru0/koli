@@ -44,9 +44,10 @@ impl Diag {
     pub fn text(&self, file: &str, lines: &LineMap) -> String {
         let (l, c) = lines.line_col(self.span.start);
         let file = lines.file(self.span.start).unwrap_or(file);
-        let mut s = format!("error[{}] {file}:{l}:{c}: {}", self.code, self.msg);
+        let msg = plain(&self.msg);
+        let mut s = format!("error[{}] {file}:{l}:{c}: {msg}", self.code);
         if let Some(h) = &self.help {
-            let _ = write!(s, "\nhelp: {h}");
+            let _ = write!(s, "\nhelp: {}", plain(h));
         }
         s
     }
@@ -64,6 +65,20 @@ impl Diag {
             json_str(&self.msg),
         )
     }
+}
+
+/// Messaggi e suggerimenti citano il sorgente, che può non essere fidato: in un
+/// terminale i caratteri di controllo sarebbero comandi, quindi escono come testo.
+fn plain(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.replace("\r\n", "\n").chars() {
+        if c.is_control() && c != '\n' && c != '\t' {
+            let _ = write!(o, "\\x{:02x}", c as u32);
+        } else {
+            o.push(c);
+        }
+    }
+    o
 }
 
 pub fn json_str(s: &str) -> String {

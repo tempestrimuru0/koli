@@ -2035,5 +2035,24 @@ fn check_a_library_and_json() {
     );
     for line in text(&both.stdout).lines() {
         assert_eq!(line.matches("\"file\":").count(), 1, "{line}");
+
+/// Un sorgente ostile non può scrivere nel terminale di chi fa `koli check`: i
+/// caratteri di controllo citati nelle diagnostiche escono come testo.
+#[test]
+fn diagnostics_hide_control_characters() {
+    let sources = [
+        "fn f(g: [[str]]) -> [str] {\n return g[len(\"\x1b]0;x\x07\")]\n}\nfn main() {}\n",
+        "fn main() {\n f(mut \"\u{9b}2J\")\n}\n",
+        "fn main() {\n \x1b\n}\n",
+    ];
+    for (i, src) in sources.into_iter().enumerate() {
+        let o = koli(&["check"], &temp(&format!("control{i}.koli"), src));
+        assert_eq!(o.status.code(), Some(1), "caso {i}");
+        let err = text(&o.stderr);
+        assert!(err.starts_with("error[E"), "{err:?}");
+        assert!(
+            !err.chars().any(|c| c.is_control() && c != '\n'),
+            "caso {i}: {err:?}"
+        );
     }
 }
