@@ -38,6 +38,8 @@ mod count;
 mod forms;
 #[path = "group.rs"]
 mod group;
+#[path = "grow.rs"]
+mod grow;
 #[path = "line.rs"]
 mod line;
 #[path = "place.rs"]
@@ -755,6 +757,11 @@ fn bodies(
         pending: Vec::new(),
         constants,
     };
+    // Alla fine di `main` un eseguibile esce, e il sistema si riprende la memoria:
+    // liberarla pezzo per pezzo è lavoro inutile. In `koli run` si fa, perché le
+    // prove contano i blocchi rimasti.
+    let leaves = matches!(shared.constants, Constants::Module { .. })
+        && !p.funcs.iter().any(|f| calls(&f.body, p.main));
     let mut hints = Vec::new();
     let again: Vec<usize> = shared.twins.keys().copied().collect();
     // Prima le funzioni, poi le gemelle di alcune: come `ids`.
@@ -772,15 +779,18 @@ fn bodies(
         }
         // Il puntatore nascosto per il ritorno è l'ultimo parametro.
         g.out = params.next();
+        g.leaves = leaves && n == p.main;
         // I parametri `own` si liberano a ogni uscita, come le variabili locali.
         for i in (0..f.params).filter(|&i| f.owns[i]) {
             if g.needs_free(f.locals[i]) {
                 g.owned.push(i);
             }
         }
-        if g.block(&f.body) {
+        if g.body(&f.body) {
             // Solo le funzioni senza ritorno arrivano in fondo.
-            g.free_from(0, None);
+            if !g.leaves {
+                g.free_from(0, None);
+            }
             g.ret(Vec::new());
         }
         g.finish();
@@ -881,6 +891,21 @@ pub(crate) fn abi(p: &TProgram, f: &TFunc) -> Abi {
     (params, returns)
 }
 
+/// Vero se in `stmts` si chiama la funzione `i`.
+fn calls(stmts: &[TStmt], i: usize) -> bool {
+    fn inside(e: &TExpr, i: usize) -> bool {
+        let mut yes = matches!(e.kind, TKind::Call(g, _) if g == i);
+        e.each_child(&mut |c| yes |= inside(c, i));
+        yes
+    }
+    stmts.iter().any(|s| {
+        let mut yes = false;
+        s.each_expr(&mut |e| yes |= inside(e, i));
+        s.each_block(&mut |b| yes |= calls(b, i));
+        yes
+    })
+}
+
 /// Quante chiamate a sé stessa fa una funzione di soli scalari e senza cicli:
 /// zero per le altre, dove il costo della chiamata non si vede. LLVM da solo non
 /// integra una funzione in sé stessa (Cranelift sì, con `Inliner`).
@@ -958,6 +983,8 @@ struct Gen<'a, 'f> {
     /// che esce a metà li libera.
     held: Vec<(Vec<Value>, Type)>,
     loops: Vec<Loop>,
+    /// `main` di un eseguibile: quando ritorna, il programma finisce.
+    leaves: bool,
     /// Intervalli noti dei parametri nel punto che si sta generando.
     facts: range::Facts,
     /// Indici con il limite già provato e conti che non possono andare in
@@ -1043,6 +1070,7 @@ impl<'a, 'f> Gen<'a, 'f> {
             temps: Vec::new(),
             held: Vec::new(),
             loops: Vec::new(),
+            leaves: false,
             facts: range::Facts::default(),
             line: line::Line::default(),
             proven: HashSet::new(),
@@ -1300,6 +1328,15 @@ impl<'a, 'f> Gen<'a, 'f> {
 
     /// Ritorna `false` se il controllo non arriva in fondo: il blocco Cranelift è chiuso.
     fn block(&mut self, stmts: &'a [TStmt]) -> bool {
+        self.scope(stmts, true)
+    }
+
+    /// Il corpo di una funzione: quello di `main` può lasciare tutto al sistema.
+    fn body(&mut self, stmts: &'a [TStmt]) -> bool {
+        self.scope(stmts, !self.leaves)
+    }
+
+    fn scope(&mut self, stmts: &'a [TStmt], frees: bool) -> bool {
         let mark = self.owned.len();
         let known = self.facts.mark();
         let mut falls = true;
@@ -1309,7 +1346,7 @@ impl<'a, 'f> Gen<'a, 'f> {
                 break;
             }
         }
-        if falls {
+        if falls && frees {
             self.free_from(mark, None);
         }
         self.owned.truncate(mark);
@@ -1431,10 +1468,13 @@ impl<'a, 'f> Gen<'a, 'f> {
                 let end = self.header(end);
                 // Vero se il grosso dei giri lo fa già un ciclo vettoriale o il runtime.
                 let mut handled = false;
-                if self.shared.opt && !self.shared.llvm {
+                if self.shared.opt {
                     // Il ciclo vettoriale, o il conteggio, fa una parte dei giri o nessuno.
-                    if let Some(resume) = self.vector_for(*var, a, end, body) {
-                        (a, handled) = (resume, true);
+                    // Di cicli vettoriali LLVM ne scrive di suoi.
+                    if !self.shared.llvm {
+                        if let Some(resume) = self.vector_for(*var, a, end, body) {
+                            (a, handled) = (resume, true);
+                        }
                     }
                     if let Some(resume) = self.count_for(*var, a, end, body) {
                         (a, handled) = (resume, true);
@@ -1549,7 +1589,9 @@ impl<'a, 'f> Gen<'a, 'f> {
                     None => Vec::new(),
                 };
                 self.release_temps(mark);
-                self.free_from(0, moved);
+                if !self.leaves {
+                    self.free_from(0, moved);
+                }
                 self.ret(v);
                 return false;
             }
@@ -1605,12 +1647,9 @@ impl<'a, 'f> Gen<'a, 'f> {
         let (root, indices) = self.indices(place);
         // Il primo controllo che può fallire è quello della lettura a destra.
         let loc = self.locate(read, root, &indices);
-        let words: Vec<Value> = rest.iter().flat_map(|r| self.text(&r.2)).collect();
-        let list = self.spill(&words);
+        let words: Vec<Text> = rest.iter().map(|r| self.text(&r.2)).collect();
         let current = self.read(&loc, Type::Str);
-        let n = self.int(rest.len() as i64);
-        let pos = self.int(i64::from(rest[0].1));
-        let new = self.call_text(self.rt.append, &[current[0], current[1], list, n, pos]);
+        let new = self.extended([current[0], current[1]], &words, rest[0].1);
         // La stringa di prima l'ha consumata `append`: non va rilasciata.
         self.write(&loc, Type::Str, &new);
     }
@@ -1628,12 +1667,9 @@ impl<'a, 'f> Gen<'a, 'f> {
             return true;
         }
         // Prima tutti gli operandi: il conteggio di `s` si guarda dopo.
-        let words: Vec<Value> = rest.iter().flat_map(|r| self.text(&r.2)).collect();
-        let list = self.spill(&words);
+        let words: Vec<Text> = rest.iter().map(|r| self.text(&r.2)).collect();
         let current = self.use_var(var);
-        let n = self.int(rest.len() as i64);
-        let pos = self.int(i64::from(rest[0].1));
-        let new = self.call_text(self.rt.append, &[current[0], current[1], list, n, pos]);
+        let new = self.extended([current[0], current[1]], &words, rest[0].1);
         self.def_var(var, &new);
         true
     }
@@ -1647,6 +1683,7 @@ impl<'a, 'f> Gen<'a, 'f> {
         let TKind::Builtin(Builtin::Slice, args) = &slice.kind else {
             return false;
         };
+        let single = grow::one_byte(&args[1], &args[2]);
         let source = self.text(&args[0]);
         let a = self.scalar(&args[1]);
         let b = self.scalar(&args[2]);
@@ -1654,7 +1691,11 @@ impl<'a, 'f> Gen<'a, 'f> {
         // Due posizioni: dell'indice della fetta e della memoria dell'accodamento.
         let pos = self.int((u64::from(*plus) << 32 | u64::from(slice.pos)) as i64);
         let args = [current[0], current[1], source[0], source[1], a, b, pos];
-        let new = self.call_text(self.rt.append_slice, &args);
+        let new = if single {
+            self.with_byte(source, a, slice.pos, &args)
+        } else {
+            self.call_text(self.rt.append_slice, &args)
+        };
         self.def_var(var, &new);
         true
     }

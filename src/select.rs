@@ -327,6 +327,13 @@ impl<'a> Gen<'a, '_> {
             Some(e) => self.speculate(e, None),
             None => (old, None),
         };
+        // Con un solo valore in dubbio, un primo confronto più semplice.
+        let first = match (bad_a, bad_b) {
+            (Some(_), None) => range::of_variable(yes),
+            (None, Some(_)) => no.and_then(range::of_variable),
+            _ => None,
+        }
+        .and_then(|l| l.beyond(self));
         // Prudente: basta che uno dei due sia in dubbio.
         let bad = match (bad_a, bad_b) {
             (Some(x), Some(y)) => Some(self.b.ins().bor(x, y)),
@@ -343,6 +350,14 @@ impl<'a> Gen<'a, '_> {
         let fine = self.b.create_block();
         let done = self.b.create_block();
         self.b.set_cold_block(slow);
+        if let Some(beyond) = first {
+            // I numeri non negativi passano con un confronto solo; gli altri, per i
+            // quali la strada veloce resta la stessa, con due.
+            let below = self.b.create_block();
+            self.b.set_cold_block(below);
+            self.branch(beyond, below, fine);
+            self.b.switch_to_block(below);
+        }
         self.branch(bad, slow, fine);
         // Il codice normale: calcola solo il ramo preso, con i suoi trap, e prosegue.
         self.b.switch_to_block(slow);

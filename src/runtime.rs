@@ -1,12 +1,13 @@
 //! Funzioni chiamate dal codice generato. Nessuna di queste può andare in panic.
 
-use std::alloc::{alloc, alloc_zeroed, dealloc, Layout};
+use std::alloc::Layout;
 use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::diag::LineMap;
+use crate::pages;
 
 pub const T_OVERFLOW: i64 = 1;
 pub const T_DIV_ZERO: i64 = 2;
@@ -78,7 +79,7 @@ const QUARANTINE_BYTES: usize = 16 << 20;
 /// `p` viene da `alloc` con `layout` e non è già stato liberato.
 unsafe fn discard(p: *mut u8, layout: Layout) {
     if !checking() {
-        dealloc(p, layout);
+        pages::dealloc(p, layout);
         return;
     }
     p.write_bytes(POISON, layout.size());
@@ -90,7 +91,7 @@ unsafe fn discard(p: *mut u8, layout: Layout) {
             break;
         };
         q.1 -= l.size();
-        dealloc(old as *mut u8, l);
+        pages::dealloc(old as *mut u8, l);
     }
 }
 
@@ -100,7 +101,7 @@ pub fn alloc_counted(size: usize, pos: i64) -> *mut u8 {
         koli_trap(T_LENGTH, pos)
     };
     // SAFETY: il layout non è vuoto.
-    let p = unsafe { alloc(layout) };
+    let p = unsafe { pages::alloc(layout, false) };
     if p.is_null() {
         koli_trap(T_LENGTH, pos);
     }
@@ -183,7 +184,7 @@ fn block(capacity: i64, size: i64, zeroed: bool, pos: i64) -> *mut u8 {
     };
     // SAFETY: il layout comprende sempre l'intestazione, quindi non è vuoto.
     unsafe {
-        let p = if zeroed { alloc_zeroed(l) } else { alloc(l) };
+        let p = pages::alloc(l, zeroed);
         if p.is_null() {
             koli_trap(T_LENGTH, pos);
         }
@@ -288,6 +289,39 @@ pub extern "C" fn koli_new(len: i64, size: i64, pos: i64) -> *mut u8 {
     data
 }
 
+/// Un blocco di capacità doppia con gli stessi `len` elementi, al posto di `data`.
+///
+/// # Safety
+/// Come `koli_push`.
+#[cold]
+unsafe fn larger(data: *mut u8, len: i64, size: i64, pos: i64) -> *mut u8 {
+    let p = data.sub(HEADER);
+    let old = p.cast::<Header>().read().capacity;
+    let capacity = old.saturating_mul(2).max(4);
+    if checking() {
+        // Il vecchio blocco va in quarantena, quindi serve una copia.
+        let new = block(capacity, size, false, pos);
+        std::ptr::copy_nonoverlapping(data, new, (len * size) as usize);
+        release(data, size);
+        return new;
+    }
+    let Some(to) = layout(capacity, size) else {
+        koli_trap(T_LENGTH, pos)
+    };
+    let Some(from) = layout(old, size) else {
+        corrupted()
+    };
+    let new = pages::grow(p, from, to);
+    if new.is_null() {
+        koli_trap(T_LENGTH, pos);
+    }
+    new.cast::<Header>().write(Header {
+        check: MAGIC ^ capacity as u64,
+        capacity,
+    });
+    new.add(HEADER)
+}
+
 /// Accoda l'elemento in `value` e ritorna il puntatore, nuovo se l'array è cresciuto.
 ///
 /// # Safety
@@ -303,11 +337,8 @@ pub unsafe extern "C" fn koli_push(
     let data = if len < capacity {
         data
     } else {
-        let larger = block(capacity.saturating_mul(2).max(4), size, false, pos);
         ALLOCS.fetch_add(1, Relaxed);
-        std::ptr::copy_nonoverlapping(data, larger, (len * size) as usize);
-        release(data, size);
-        larger
+        larger(data, len, size, pos)
     };
     std::ptr::copy_nonoverlapping(value, data.add((len * size) as usize), size as usize);
     data

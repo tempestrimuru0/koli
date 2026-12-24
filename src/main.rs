@@ -13,6 +13,7 @@ mod lex;
 mod llvm;
 mod load;
 mod native;
+mod pages;
 mod par;
 mod parse;
 mod pe;

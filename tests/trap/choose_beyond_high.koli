@@ -1,0 +1,18 @@
+// T01 7:15
+fn step(n: i64) -> i64 {
+    var m = n
+    if m % 2 == 0 {
+        m = m / 2
+    } else {
+        m = 3 * m + 1
+    }
+    return m
+}
+
+fn main() {
+    var last = 0
+    for n in [5, -5, 3074457345618258601, 3074457345618258603] {
+        last = step(n)
+        print(last)
+    }
+}

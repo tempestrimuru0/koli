@@ -921,8 +921,11 @@ impl<'a> Translation<'a> {
                 let t = self.ty(args[0]);
                 let v = self.get(args[0], t);
                 let p = self.at(args[1], offset.into());
+                // Un testo corto si accoda a un indirizzo qualunque.
+                let aligned = data.memflags_data(&self.f.dfg).is_some_and(|m| m.aligned());
+                let align = if aligned { "" } else { ", align 1" };
                 let alias = self.alias(args[1]);
-                self.line(format!("store {} {v}, ptr {p}{alias}", t.ir()));
+                self.line(format!("store {} {v}, ptr {p}{align}{alias}", t.ir()));
             }
             InstructionData::StackAddr {
                 stack_slot, offset, ..

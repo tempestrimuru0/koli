@@ -8,7 +8,7 @@ use std::process::Command;
 fn main() {
     let sources = [
         "stub", "shared", "runtime", "strings", "heap", "builtins", "par", "diag", "foreign",
-        "native",
+        "native", "pages",
     ];
     for name in sources {
         println!("cargo:rerun-if-changed=src/{name}.rs");

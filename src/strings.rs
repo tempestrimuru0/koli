@@ -404,7 +404,23 @@ pub unsafe extern "C" fn koli_slice(word: i64, tail: i64, a: i64, b: i64, pos: i
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_i64(v: i64, pos: i64, out: *mut Str) {
-    out.write(from_parts(&[v.to_string().as_bytes()], pos));
+    // Le cifre dall'ultima, senza passare da un testo di Rust.
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    let mut rest = v.unsigned_abs();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    if v < 0 {
+        at -= 1;
+        digits[at] = b'-';
+    }
+    out.write(from_parts(&[&digits[at..]], pos));
 }
 
 /// # Safety

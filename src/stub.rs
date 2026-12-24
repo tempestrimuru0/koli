@@ -12,6 +12,7 @@ mod diag;
 mod foreign;
 mod heap;
 mod native;
+mod pages;
 mod par;
 mod runtime;
 mod shared;

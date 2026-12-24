@@ -1,0 +1,28 @@
+// Quanti `true`: intervalli interi, in parte, vuoti, e un contatore già alto.
+fn count(a: [bool], from: i64, to: i64) -> i64 {
+    var c = 100
+    for i in from..to {
+        if a[i] {
+            c = c + 1
+        }
+    }
+    return c
+}
+
+fn main() {
+    var a = array(1000, false)
+    for i in 0..len(a) {
+        a[i] = i % 3 == 0 or i > 900
+    }
+    print(count(a, 0, 1000))
+    print(count(a, 1, 999))
+    print(count(a, 500, 500))
+    print(count(a, 700, 20))
+    var c = 0
+    for i in 0..len(a) {
+        if a[i] {
+            c = c + 1
+        }
+    }
+    print(c)
+}

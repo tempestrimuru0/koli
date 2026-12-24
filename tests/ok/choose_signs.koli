@@ -1,0 +1,35 @@
+// Una scelta fra due conti: numeri positivi, negativi e vicini ai limiti.
+fn step(n: i64) -> i64 {
+    var m = n
+    if m % 2 == 0 {
+        m = m / 2
+    } else {
+        m = 3 * m + 1
+    }
+    return m
+}
+
+fn clamp(n: i64) -> i64 {
+    var m = n
+    if m < 100 {
+        m = m * 5 - 3
+    }
+    return m
+}
+
+fn main() {
+    let edge = 3074457345618258601
+    let tries = [0, 1, -1, 2, -2, 7, -7, edge, edge - 2, -edge, -edge - 1, edge + 1,
+        9223372036854775806, -9223372036854775806, -9223372036854775807 - 1]
+    for n in tries {
+        print(step(n))
+    }
+    for n in [99, 100, 101, -100, -1844674407370955160, 1844674407370955162, 9223372036854775807] {
+        print(clamp(n))
+    }
+    var total = 0
+    for i in -5000..5000 {
+        total = total + step(i * 7919) + clamp(i)
+    }
+    print(total)
+}

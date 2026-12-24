@@ -93,6 +93,20 @@ impl Linear {
     }
 }
 
+impl Linear {
+    /// Un confronto solo, senza somme, al posto dei due di `outside`: falso se la
+    /// variabile è fra zero e il massimo. Vero non vuol dire ancora fuori: può
+    /// essere un numero negativo ammesso.
+    pub(super) fn beyond(&self, g: &mut Gen) -> Option<Value> {
+        if self.lo <= MIN || self.lo > 0 || self.hi < 0 || self.hi >= MAX {
+            return None;
+        }
+        let v = g.use_var(self.var())[0];
+        let hi = self.hi as i64;
+        Some(g.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, v, hi))
+    }
+}
+
 /// `e` come funzione lineare di al più una variabile `i64`. L'intervallo è
 /// l'intersezione di quelli di ogni risultato intermedio, come scritto nel
 /// sorgente: `n * 3 - n * 2` va in overflow già in `n * 3`.

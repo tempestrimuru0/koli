@@ -1,0 +1,79 @@
+// Accodare in linea: testo condiviso, spazio al limite, il testo stesso come pezzo.
+struct Page { body: str, n: i64 }
+
+fn sum(s: str) -> i64 {
+    var h = 7
+    for i in 0..len(s) {
+        h = (h * 31 + s[i]) % 1000000007
+    }
+    return h
+}
+
+fn grown(n: i64) -> str {
+    var s = "0123456789abcdef"
+    for i in 0..n {
+        s = s + "x"
+    }
+    return s
+}
+
+fn main() {
+    // Una copia non vede ciò che si accoda dopo, a nessuna lunghezza.
+    for n in 0..70 {
+        var s = grown(n)
+        let kept = s
+        let before = sum(kept)
+        s = s + "y"
+        s = s + chr(65 + n % 26)
+        let again = s
+        s = s + slice(s, n, n + 1)
+        s = s + slice("ACGT", 3, 4)
+        if sum(kept) != before or len(kept) != n + 16 or len(again) != n + 18 or len(s) != n + 20 {
+            print(n)
+        }
+    }
+
+    // Pezzi corti di ogni lunghezza, da uno a cinque alla volta.
+    var all = "abcdefghijklmnop"
+    let fifteen = "123456789012345"
+    for i in 0..40 {
+        let p = slice(fifteen, 0, i % 16)
+        all = all + p
+        all = all + p + ";"
+        all = all + "" + p + "" + to_str(i)
+        all = all + p + p + p + p + p
+    }
+    print(len(all))
+    print(sum(all))
+
+    // Il testo stesso fra i pezzi, corto e lungo.
+    var twice = "ab"
+    for i in 0..6 {
+        twice = twice + twice + "-"
+    }
+    print(twice)
+
+    // Campi ed elementi.
+    var p = Page(body: "", n: 0)
+    var lines = ["", "una riga abbastanza lunga"]
+    let first = lines[1]
+    for i in 0..100 {
+        p.body = p.body + "ab" + to_str(i)
+        lines[i % 2] = lines[i % 2] + chr(97 + i % 26)
+    }
+    print(sum(p.body))
+    print(lines[0])
+    print(lines[1])
+    print(first)
+
+    // Numeri di ogni lunghezza.
+    var numbers = "numeri lunghi: "
+    var v = 1
+    for i in 0..19 {
+        numbers = numbers + to_str(v) + " " + to_str(-v) + " "
+        if i < 18 {
+            v = v * 10
+        }
+    }
+    print(numbers + to_str(0) + " " + to_str(-9223372036854775807 - 1) + " " + to_str(9223372036854775807))
+}

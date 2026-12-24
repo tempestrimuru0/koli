@@ -94,6 +94,13 @@ fn runtime() -> Vec<(
             "",
         ),
         (
+            "koli_count_true",
+            koli_count_true as *const u8,
+            "i64",
+            "ptr readonly captures(none), i64",
+            "willreturn memory(argmem: read)",
+        ),
+        (
             "koli_push",
             koli_push as *const u8,
             "nonnull ptr",
@@ -483,7 +490,7 @@ impl Exe {
     pub fn emit(&self, p: &TProgram, emit: Option<PathBuf>) -> Result<Object, String> {
         let o = Options {
             opt: true,
-            cpu: "x86-64".into(),
+            cpu: std::env::var("KOLI_CPU").unwrap_or("x86-64".into()),
             emit,
         };
         // SAFETY: il buffer viene da `object_code` e resta vivo mentre lo si legge.
