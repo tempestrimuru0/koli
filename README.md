@@ -18,7 +18,7 @@ fn main() {
 
 - **Safe by default.** Memory is safe without a garbage collector and without lifetimes to write. Overflow, bad indexes and division by zero always stop the program with a position, also in release builds.
 - **Parallel without races.** `par for` gives the same result on every run.
-- **Two engines.** `koli run` starts in milliseconds; `koli build` makes a standalone, optimized Windows program of about 400 KB.
+- **Two engines.** `koli run` starts in milliseconds; `koli build` makes a standalone, optimized program for Windows or Linux, of about 400 KB.
 - **Libraries included.** JSON, CSV, maps, hashes, random numbers, files and more: `use json` and nothing to download.
 - **Rust crates.** Call any Rust crate through a few lines of Rust.
 - **Errors for machines.** Stable codes, exact positions, `--json`, and often the text to paste.
@@ -27,13 +27,34 @@ fn main() {
 
 ## Install
 
-On Windows, paste this in PowerShell:
+| | Windows x64 | Linux x64 (glibc 2.35 or newer) |
+|---|---|---|
+| `koli run` | yes | yes |
+| `koli run --llvm`, optimized `koli build` | with LLVM 23 | with LLVM 23 |
+| `koli build` | yes | yes |
+| `extern` (Rust crates) | yes | yes |
+
+### Windows
+
+Paste this in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/tempestrimuru0/koli/main/install.ps1 | iex
 ```
 
-It needs no administrator rights and nothing else on the computer. It puts koli in `%LOCALAPPDATA%\Programs\koli` and adds that folder to your `PATH`; open a new terminal afterwards. Or download the zip from [Releases](https://github.com/tempestrimuru0/koli/releases/latest) and run `koli.exe` from any folder. The program is not signed, so Windows may ask for confirmation.
+It needs no administrator rights and nothing else on the computer. It puts koli in `%LOCALAPPDATA%\Programs\koli` and adds that folder to your `PATH`; open a new terminal afterwards. Or download the zip from [Releases](https://github.com/tempestrimuru0/koli/releases/latest) and run `koli.exe` from any folder. The program is not signed, so Windows may ask for confirmation. For the fastest programs also install LLVM 23 (`winget install LLVM.LLVM`). Without it `koli build` uses the quick engine.
+
+### Linux
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tempestrimuru0/koli/main/install.sh | sh
+```
+
+It needs no `sudo`. It puts koli in `~/.local/share/koli` with a link in `~/.local/bin`, and says so if that folder is not in your `PATH`. `KOLI_DIR` changes the folder, `KOLI_NO_PATH=1` makes no link. The Linux package is part of the releases from the first one that has Linux support; before that, build from source.
+
+For the fastest programs also install LLVM 23: the package `libllvm23` from [apt.llvm.org](https://apt.llvm.org). Without it `koli build` uses the quick engine.
+
+### First program
 
 Write a file `hello.koli`:
 
@@ -46,10 +67,8 @@ fn main() {
 ```
 koli run hello.koli                   run it
 koli check hello.koli                 only look for errors
-koli build hello.koli -o hello.exe    make a program to give to others
+koli build hello.koli -o hello.exe    make a program to give to others (Linux: -o hello)
 ```
-
-For the fastest programs also install LLVM 23 (`winget install LLVM.LLVM`). Without it `koli build` uses the quick engine.
 
 ## Teach it to an AI
 
@@ -81,14 +100,15 @@ To use a crate written in Rust see [Calling Rust crates](docs/AI-GUIDE.md#callin
 
 With [Rust](https://rustup.rs) (tested with 1.100.1): `cargo build --release`, then `target/release/koli`.
 
-| | Windows x64 | Linux x64 |
-|---|---|---|
-| `koli run` | yes | yes, from source |
-| `koli run --llvm`, `koli build` | yes | not yet |
-
 ## What is missing
 
-Not there yet: types that contain themselves, functions as values, generics (so `map` holds `i64` values), network libraries, a package manager, optimized builds on Linux, macOS, ARM. Calling Rust on Linux is written but not tested. Comments in the source code are in Italian for now.
+Not there yet: types that contain themselves, functions as values, generics (so `map` holds `i64` values), network libraries, a package manager, macOS, ARM, Linux without glibc (musl). Comments in the source code are in Italian for now.
+
+## Limits on Linux
+
+- A program made by `koli build` needs glibc, nothing else; it is built against the glibc of the computer that built koli (the released package: 2.35).
+- The compiled code is kept at the end of the file: `strip` removes it. A stripped or truncated program says so and stops.
+- With `extern`, give the program together with its `.so` files.
 
 ## Tests
 

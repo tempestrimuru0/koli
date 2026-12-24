@@ -19,7 +19,7 @@ koli check FILE              check only (add --json for machine-readable errors)
 koli run FILE                compile in memory and run, starts in milliseconds
 koli run --llvm FILE         same, with the optimizing engine
 koli run FILE -- ARG...      arguments for the program
-koli build FILE -o OUT.exe   standalone optimized program (Windows x64)
+koli build FILE -o OUT.exe   standalone optimized program (Linux: -o OUT, no .exe)
 ```
 
 Error codes such as `E0401` are stable. The `help` line often contains the exact code to paste.
@@ -349,7 +349,7 @@ fn main() {
 }
 ```
 
-`koli run main.koli` builds the crate and runs the program. `koli build` puts `words.dll` next to the program: give both files.
+`koli run main.koli` builds the crate and runs the program. `koli build` puts `words.dll` (Linux: `libwords.so`) next to the program: give both files.
 
 | koli | Rust parameter | Rust return |
 |---|---|---|
