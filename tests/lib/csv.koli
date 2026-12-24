@@ -1,0 +1,143 @@
+use csv
+
+// Makes control bytes visible.
+fn visible(s: str) -> str {
+    var out = ""
+    for c in s {
+        if c == '\n' {
+            out += "\\n"
+        } else if c == '\r' {
+            out += "\\r"
+        } else if c == '\t' {
+            out += "\\t"
+        } else {
+            out += chr(c)
+        }
+    }
+    return out
+}
+
+fn show(rows: [[str]]) {
+    print("rows=", len(rows))
+    for row in rows {
+        var text = ""
+        for field in row { text += "[" + visible(field) + "]" }
+        print(text)
+    }
+}
+
+fn check(s: str) {
+    print("> ", visible(s))
+    let rows = csv.parse(s) else err {
+        print("error: ", err)
+        return
+    }
+    show(rows)
+}
+
+fn same(a: [[str]], b: [[str]]) -> bool {
+    if len(a) != len(b) { return false }
+    for i, row in a {
+        if len(row) != len(b[i]) { return false }
+        for j, field in row {
+            if field != b[i][j] { return false }
+        }
+    }
+    return true
+}
+
+fn main() {
+    check("a,b,c\n1,2,3\n")
+    check("a,b\r\n1,2\r\n")
+    check("a,b\n1,2")
+    check("")
+    check("\n\r\n\n")
+    check("a\n\n\r\nb\n\n")
+    check(",\n")
+    check("a,,\n,b,\n")
+    check("\"\"\n")
+    check("\"a,b\",\"say \"\"hi\"\"\",\"\"\"\"\n")
+    check("\"line1\nline2\",\"x\r\ny\"\r\nz,w\r\n")
+    check("a\"b,c\"\n")
+    check("a\rb,c\r")
+    check(" \"a\" ,b\n")
+    check("\"a\",")
+    check("a,b\n\"open,1\n2,3\n")
+    check("a\n\"x\ny\"z,1\n")
+    check("\"a\" ,b\n")
+    check("\"a\"\r")
+    check("a\n\n\"\"\"")
+
+    let semi = csv.parse_with("a;b,c;\"d;e\"\n", ';') else err {
+        print("error: ", err)
+        return
+    }
+    show(semi)
+    let tabs = csv.parse_with("a\t\"b\tc\"\t\n", '\t') else err {
+        print("error: ", err)
+        return
+    }
+    show(tabs)
+    csv.parse_with("a", '"') else err {
+        print("error: ", err)
+    }
+    csv.parse_with("a", '\n') else err {
+        print("error: ", err)
+    }
+    csv.parse_with("a", 300) else err {
+        print("error: ", err)
+    }
+
+    let head: [[str]] = [["id", "name", "name"], ["1", "ann", "x"]]
+    print(csv.column(head, "id") else -1, " ", csv.column(head, "name") else -1, " ", csv.column(head, "ann") else -1)
+    let nothing: [[str]] = []
+    print(csv.column(nothing, "id") else -1)
+
+    let tricky: [[str]] = [["a", "b c", ""], ["x,y", "say \"hi\"", "\""], ["1\n2", "3\r\n4", "5\r"], [""], ["", ""], ["p;q"]]
+    let text = csv.write(tricky)
+    print(visible(text))
+    let back = csv.parse(text) else err {
+        print("error: ", err)
+        return
+    }
+    print(same(tricky, back))
+    let other = csv.write_with(tricky, ';')
+    print(visible(other))
+    let again = csv.parse_with(other, ';') else err {
+        print("error: ", err)
+        return
+    }
+    print(same(tricky, again))
+    print("[", visible(csv.write(nothing)), "]")
+
+    // A few megabytes built on the fly.
+    var big: [[str]] = []
+    for i in 0..60000 {
+        push(mut big, [to_str(i), "plain text field number " + to_str(i), "with, comma", "a \"quoted\" word", "two\nlines"])
+    }
+    let doc = csv.write(big)
+    print(len(doc))
+    let read = csv.parse(doc) else err {
+        print("error: ", err)
+        return
+    }
+    print(len(read), " ", same(big, read))
+
+    // One very long quoted field full of doubled quotes, and one very wide row.
+    var piece = "ab\"cd,"
+    var parts: [str] = []
+    for i in 0..200000 { push(mut parts, piece) }
+    let long: [[str]] = [[join(parts, "")]]
+    let packed = csv.write(long)
+    print(len(packed))
+    let unpacked = csv.parse(packed) else err {
+        print("error: ", err)
+        return
+    }
+    print(same(long, unpacked))
+    let wide = csv.parse(join(array(500000, "v"), ",")) else err {
+        print("error: ", err)
+        return
+    }
+    print(len(wide), " ", len(wide[0]))
+}

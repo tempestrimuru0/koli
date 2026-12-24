@@ -1,0 +1,78 @@
+> a,b,c\n1,2,3\n
+rows=2
+[a][b][c]
+[1][2][3]
+> a,b\r\n1,2\r\n
+rows=2
+[a][b]
+[1][2]
+> a,b\n1,2
+rows=2
+[a][b]
+[1][2]
+> 
+rows=0
+> \n\r\n\n
+rows=0
+> a\n\n\r\nb\n\n
+rows=2
+[a]
+[b]
+> ,\n
+rows=1
+[][]
+> a,,\n,b,\n
+rows=2
+[a][][]
+[][b][]
+> ""\n
+rows=1
+[]
+> "a,b","say ""hi""",""""\n
+rows=1
+[a,b][say "hi"]["]
+> "line1\nline2","x\r\ny"\r\nz,w\r\n
+rows=2
+[line1\nline2][x\r\ny]
+[z][w]
+> a"b,c"\n
+rows=1
+[a"b][c"]
+> a\rb,c\r
+rows=1
+[a\rb][c\r]
+>  "a" ,b\n
+rows=1
+[ "a" ][b]
+> "a",
+rows=1
+[a][]
+> a,b\n"open,1\n2,3\n
+error: line 2: quoted field is not closed
+> a\n"x\ny"z,1\n
+error: line 3: unexpected text after closing quote
+> "a" ,b\n
+error: line 1: unexpected text after closing quote
+> "a"\r
+error: line 1: unexpected text after closing quote
+> a\n\n"""
+error: line 3: quoted field is not closed
+rows=1
+[a][b,c][d;e]
+rows=1
+[a][b\tc][]
+error: invalid separator: 34
+error: invalid separator: 10
+error: invalid separator: 300
+0 1 -1
+-1
+a,b c,\n"x,y","say ""hi""",""""\n"1\n2","3\r\n4","5\r"\n""\n,\np;q\n
+true
+a;b c;\nx,y;"say ""hi""";""""\n"1\n2";"3\r\n4";"5\r"\n""\n;\n"p;q"\n
+true
+[]
+4897780
+60000 true
+1400003
+true
+1 500000

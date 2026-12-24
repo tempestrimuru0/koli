@@ -1,0 +1,130 @@
+// koli counterpart of the Rust crate `csv`: RFC 4180 reading and writing.
+
+// True if the byte cannot be used as a field separator.
+fn bad_separator(sep: i64) -> bool {
+    return sep < 0 or sep > 255 or sep == '"' or sep == '\n' or sep == '\r'
+}
+
+// Parses comma separated text into rows of fields; empty lines are skipped.
+fn parse(s: str) -> [[str]]! {
+    return try parse_with(s, ',')
+}
+
+// Like parse, with the byte `sep` between fields.
+fn parse_with(s: str, sep: i64) -> [[str]]! {
+    if bad_separator(sep) { fail "invalid separator: " + to_str(sep) }
+    let n = len(s)
+    var rows: [[str]] = []
+    var i = 0
+    var line = 1
+    while i < n {
+        if s[i] == '\n' {
+            i += 1
+            line += 1
+            continue
+        }
+        if s[i] == '\r' and i + 1 < n and s[i + 1] == '\n' {
+            i += 2
+            line += 1
+            continue
+        }
+        var row: [str] = []
+        while true {
+            if i < n and s[i] == '"' {
+                let opened = line
+                var parts: [str] = []
+                i += 1
+                var from = i
+                while true {
+                    if i >= n { fail "line " + to_str(opened) + ": quoted field is not closed" }
+                    if s[i] == '"' {
+                        if i + 1 >= n or s[i + 1] != '"' { break }
+                        push(mut parts, slice(s, from, i + 1))
+                        i += 2
+                        from = i
+                        continue
+                    }
+                    if s[i] == '\n' { line += 1 }
+                    i += 1
+                }
+                if len(parts) == 0 {
+                    push(mut row, slice(s, from, i))
+                } else {
+                    push(mut parts, slice(s, from, i))
+                    push(mut row, join(parts, ""))
+                }
+                i += 1
+                if i < n and s[i] != sep and s[i] != '\n' {
+                    if s[i] != '\r' or i + 1 >= n or s[i + 1] != '\n' {
+                        fail "line " + to_str(line) + ": unexpected text after closing quote"
+                    }
+                }
+            } else {
+                let start = i
+                while i < n and s[i] != sep and s[i] != '\n' {
+                    if s[i] == '\r' and i + 1 < n and s[i + 1] == '\n' { break }
+                    i += 1
+                }
+                push(mut row, slice(s, start, i))
+            }
+            if i < n and s[i] == sep {
+                i += 1
+                continue
+            }
+            if i < n {
+                if s[i] == '\r' { i += 1 }
+                i += 1
+                line += 1
+            }
+            break
+        }
+        push(mut rows, row)
+    }
+    return rows
+}
+
+// Position of the column called `name` in the first row, or none.
+fn column(rows: [[str]], name: str) -> i64? {
+    if len(rows) == 0 { return none }
+    return index_of(rows[0], name)
+}
+
+// Writes rows as comma separated text, one "\n" after each row.
+fn write(rows: [[str]]) -> str {
+    return write_with(rows, ',')
+}
+
+// Like write, with the byte `sep` between fields.
+fn write_with(rows: [[str]], sep: i64) -> str {
+    if bad_separator(sep) { panic("invalid separator: " + to_str(sep)) }
+    let mark = chr(sep)
+    var out = ""
+    for row in rows {
+        for k, field in row {
+            if k > 0 { out += mark }
+            var quoted = len(row) == 1 and len(field) == 0
+            for c in field {
+                if c == sep or c == '"' or c == '\n' or c == '\r' {
+                    quoted = true
+                    break
+                }
+            }
+            if not quoted {
+                out += field
+                continue
+            }
+            out += "\""
+            var from = 0
+            for j, c in field {
+                if c == '"' {
+                    out += slice(field, from, j + 1)
+                    from = j
+                }
+            }
+            out += slice(field, from, len(field))
+            out += "\""
+        }
+        out += "\n"
+    }
+    return out
+}
