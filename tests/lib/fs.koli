@@ -1,0 +1,76 @@
+use fs
+use time
+
+fn show_extension(path: str) {
+    if let e = fs.extension(path) {
+        print("[", path, "] name [", fs.file_name(path), "] extension [", e, "]")
+    } else {
+        print("[", path, "] name [", fs.file_name(path), "] no extension")
+    }
+}
+
+fn files(path: str) -> ! {
+    print(fs.exists(path))
+    try fs.write_file(path, "one\n")
+    print(fs.exists(path), " ", len(try fs.read_file(path)))
+    try fs.append_file(path, "two\n")
+    print(try fs.read_file(path) == "one\ntwo\n")
+    try fs.write_file(path, "")
+    print(len(try fs.read_file(path)))
+    try fs.append_file(path, chr(0) + chr(255) + "\r\n")
+    let data = try fs.read_file(path)
+    print(len(data), " ", data[0], " ", data[1], " ", data[2], " ", data[3])
+    let names = try fs.list_dir(".")
+    var found = false
+    var ordered = true
+    for i, name in names {
+        if name == path { found = true }
+        if i > 0 and name < names[i - 1] { ordered = false }
+    }
+    print(found, " ", ordered)
+    // A directory that is already there is not an error.
+    try fs.make_dir(".")
+    // A file cannot hold a directory.
+    fs.make_dir(fs.join_path(path, "inside")) else err {
+        print(starts_with(err, "cannot create "))
+    }
+    fs.list_dir(path) else err {
+        print(starts_with(err, "cannot list "))
+        return
+    }
+}
+
+fn missing(path: str) {
+    fs.read_file(path) else err {
+        print(starts_with(err, "cannot read "))
+    }
+    fs.remove_file(path) else err {
+        print(starts_with(err, "cannot remove "))
+    }
+    fs.write_file(fs.join_path(path, "x"), "") else err {
+        print(starts_with(err, "cannot write "))
+    }
+}
+
+fn paths() {
+    print(fs.join_path("a", "b"), " ", fs.join_path("a/", "b"), " ", fs.join_path("a\\", "b"))
+    print(fs.join_path("", "b"), " ", fs.join_path("a", ""), " [", fs.join_path("", ""), "]")
+    print(fs.join_path("a", "/b"), " ", fs.join_path("a", "\\b"), " ", fs.join_path("a", "D:x"))
+    print(fs.join_path("C:", "x"), " ", fs.join_path("C:/", "x"), " ", fs.join_path("a/b", "c/d"))
+    for path in ["a/b/c.txt", "a\\b\\c.tar.gz", ".profile", "a/.hidden.cfg", "dir.d/file", "end.", "a/b/", "a/b/.", "a/b\\\\", "a/..", "..", ".", "", "/", "C:", "C:\\", "C:notes.md", "..x", "a..b"] {
+        show_extension(path)
+    }
+}
+
+fn main() {
+    let path = "koli-fs-test-" + to_str(time.now_ms()) + "-" + to_str(time.ticks_ns()) + ".tmp"
+    files(path) else err {
+        print("unexpected: ", err)
+    }
+    fs.remove_file(path) else err {
+        print("unexpected: ", err)
+    }
+    print(fs.exists(path))
+    missing(path)
+    paths()
+}

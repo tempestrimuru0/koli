@@ -1,0 +1,30 @@
+use time
+
+fn show(ms: i64) {
+    let d = time.date(ms)
+    print(ms, " ", time.iso(ms), " ", d.year, " ", d.month, " ", d.day, " ", d.hour, " ", d.minute, " ", d.second)
+}
+
+fn main() {
+    for ms in [0, 1, 999, 1000, -1, -999, -1000, -1001, 86399999, 86400000, -86400000, -86400001] {
+        show(ms)
+    }
+    // Leap days and century rules.
+    for ms in [951782400000, 951868799999, -2203977600000, -2203891200001, 4107456000000, 4107542400000, 1709164800000] {
+        show(ms)
+    }
+    show(1798146300000)
+    show(-14182940000)
+    show(2147483648000)
+    // The limits of four-digit years and of i64.
+    for ms in [-62135596800000, -62167219200000, -62167219200001, 253402300799999, 253402300800000] {
+        show(ms)
+    }
+    show(9223372036854775807)
+    show(-9223372036854775807 - 1)
+    let before = time.ticks_ns()
+    time.sleep_ms(20)
+    time.sleep_ms(0)
+    time.sleep_ms(-5)
+    print(time.ticks_ns() - before >= 15_000_000, " ", time.now_ms() > 1_700_000_000_000)
+}

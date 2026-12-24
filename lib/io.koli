@@ -1,0 +1,7 @@
+// koli "io": the counterpart of Rust's std::io::stdin().read_line and eprintln!.
+extern "koli" {
+    // The next line of standard input without its line ending, or none at the end.
+    fn read_line() -> str?
+    // Writes the text and a new line to standard error.
+    fn eprint(text: str)
+}

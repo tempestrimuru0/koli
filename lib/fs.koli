@@ -1,0 +1,68 @@
+// koli "fs": the counterpart of Rust's std::fs, with the parts of std::path that work on text.
+extern "koli" {
+    // The whole file, byte for byte.
+    fn read_file(path: str) -> str!
+    // Creates or replaces the file.
+    fn write_file(path: str, data: str) -> !
+    // Adds to the end of the file, creating it if missing.
+    fn append_file(path: str, data: str) -> !
+    // True for a file or a directory.
+    fn exists(path: str) -> bool
+    // Removes a file, not a directory.
+    fn remove_file(path: str) -> !
+    // Creates a directory and every missing parent; succeeds if it is already there.
+    fn make_dir(path: str) -> !
+    // The names (not the paths) in a directory, sorted.
+    fn list_dir(path: str) -> [str]!
+}
+
+// `a` followed by `b`, with a `/` between them if needed; an absolute `b` replaces `a`.
+fn join_path(a: str, b: str) -> str {
+    if len(a) == 0 { return b + "" }
+    if len(b) == 0 { return a + "" }
+    if b[0] == '/' or b[0] == '\\' or drive_length(b) == 2 { return b + "" }
+    let last = a[len(a) - 1]
+    if last == '/' or last == '\\' or (len(a) == 2 and drive_length(a) == 2) { return a + b }
+    return a + "/" + b
+}
+
+// The last component of a path, or "" if it has none (empty path, root, drive, `.` or `..`).
+fn file_name(path: str) -> str {
+    let low = drive_length(path)
+    var end = len(path)
+    // Trailing separators and `.` components do not count.
+    while end > low {
+        let c = path[end - 1]
+        if c == '/' or c == '\\' {
+            end -= 1
+        } else if c == '.' and (end - 1 == low or (end - 2 >= low and (path[end - 2] == '/' or path[end - 2] == '\\'))) {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    var from = end
+    while from > low and path[from - 1] != '/' and path[from - 1] != '\\' {
+        from -= 1
+    }
+    let name = slice(path, from, end)
+    if name == ".." { return "" }
+    return name
+}
+
+// The text after the last `.` of the file name; none without a dot or when the only dot is first (".profile").
+fn extension(path: str) -> str? {
+    let name = file_name(path)
+    var i = len(name) - 1
+    while i > 0 {
+        if name[i] == '.' { return slice(name, i + 1, len(name)) }
+        i -= 1
+    }
+    return none
+}
+
+// Internal: 2 if the path starts with a drive such as `C:`, else 0.
+fn drive_length(path: str) -> i64 {
+    if len(path) >= 2 and path[1] == ':' and all_in(path[0], "A-Za-z") { return 2 }
+    return 0
+}

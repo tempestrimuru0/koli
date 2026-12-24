@@ -1,0 +1,14 @@
+use io
+
+// The test runs with an empty standard input.
+fn main() {
+    print(io.read_line() == none)
+    print(io.read_line() == none)
+    var n = 0
+    while let line = io.read_line() {
+        n += len(line) + 1
+    }
+    print(n)
+    io.eprint("io test: this line goes to standard error")
+    print("done")
+}

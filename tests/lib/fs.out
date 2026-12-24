@@ -1,0 +1,35 @@
+false
+true 4
+true
+0
+4 0 255 13 10
+true true
+true
+true
+false
+true
+true
+true
+a/b a/b a\b
+b a []
+/b \b D:x
+C:x C:/x a/b/c/d
+[a/b/c.txt] name [c.txt] extension [txt]
+[a\b\c.tar.gz] name [c.tar.gz] extension [gz]
+[.profile] name [.profile] no extension
+[a/.hidden.cfg] name [.hidden.cfg] extension [cfg]
+[dir.d/file] name [file] no extension
+[end.] name [end.] extension []
+[a/b/] name [b] no extension
+[a/b/.] name [b] no extension
+[a/b\\] name [b] no extension
+[a/..] name [] no extension
+[..] name [] no extension
+[.] name [] no extension
+[] name [] no extension
+[/] name [] no extension
+[C:] name [] no extension
+[C:\] name [] no extension
+[C:notes.md] name [notes.md] extension [md]
+[..x] name [..x] extension [x]
+[a..b] name [a..b] extension [b]
