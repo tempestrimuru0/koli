@@ -1,0 +1,121 @@
+// koli library for Base64 (RFC 4648), the counterpart of the Rust crate `base64`.
+
+// Byte of the alphabet for a value in 0..64.
+fn symbol(v: i64, url: bool) -> i64 {
+    if v < 26 { return 'A' + v }
+    if v < 52 { return 'a' + v - 26 }
+    if v < 62 { return '0' + v - 52 }
+    if v == 62 {
+        if url { return '-' }
+        return '+'
+    }
+    if url { return '_' }
+    return '/'
+}
+
+// Value of an alphabet byte, or -1 if the byte is not in the alphabet.
+fn sextet(c: i64, url: bool) -> i64 {
+    if c >= 'A' and c <= 'Z' { return c - 'A' }
+    if c >= 'a' and c <= 'z' { return c - 'a' + 26 }
+    if c >= '0' and c <= '9' { return c - '0' + 52 }
+    if url {
+        if c == '-' { return 62 }
+        if c == '_' { return 63 }
+    } else {
+        if c == '+' { return 62 }
+        if c == '/' { return 63 }
+    }
+    return -1
+}
+
+// Encoder shared by both alphabets; only the standard one is padded.
+fn pack(s: str, url: bool) -> str {
+    var out = ""
+    var acc = 0
+    var count = 0
+    for c in s {
+        acc = acc * 256 + c
+        count += 1
+        if count == 3 {
+            out += chr(symbol(acc / 262144, url))
+            out += chr(symbol(acc / 4096 % 64, url))
+            out += chr(symbol(acc / 64 % 64, url))
+            out += chr(symbol(acc % 64, url))
+            acc = 0
+            count = 0
+        }
+    }
+    if count == 1 {
+        out += chr(symbol(acc / 4, url))
+        out += chr(symbol(acc % 4 * 16, url))
+        if not url { out += "==" }
+    } else if count == 2 {
+        out += chr(symbol(acc / 1024, url))
+        out += chr(symbol(acc / 16 % 64, url))
+        out += chr(symbol(acc % 16 * 4, url))
+        if not url { out += "=" }
+    }
+    return out
+}
+
+// Strict decoder shared by both alphabets.
+fn unpack(s: str, url: bool) -> str! {
+    var n = len(s)
+    if url {
+        if n % 4 == 1 { fail "invalid length " + to_str(n) }
+    } else {
+        if n % 4 != 0 { fail "invalid length " + to_str(n) }
+        if n > 0 and s[n - 1] == '=' {
+            n -= 1
+            if s[n - 1] == '=' { n -= 1 }
+        }
+    }
+    var out = ""
+    var acc = 0
+    var count = 0
+    for i in 0..n {
+        let v = sextet(s[i], url)
+        if v < 0 {
+            if s[i] == '=' { fail "invalid padding at byte " + to_str(i) }
+            fail "invalid character at byte " + to_str(i)
+        }
+        acc = acc * 64 + v
+        count += 1
+        if count == 4 {
+            out += chr(acc / 65536)
+            out += chr(acc / 256 % 256)
+            out += chr(acc % 256)
+            acc = 0
+            count = 0
+        }
+    }
+    if count == 2 {
+        if acc % 16 != 0 { fail "non-zero trailing bits at byte " + to_str(n - 1) }
+        out += chr(acc / 16)
+    } else if count == 3 {
+        if acc % 4 != 0 { fail "non-zero trailing bits at byte " + to_str(n - 1) }
+        out += chr(acc / 1024)
+        out += chr(acc / 4 % 256)
+    }
+    return out
+}
+
+// Encodes bytes with the standard alphabet, with padding.
+fn encode(s: str) -> str {
+    return pack(s, false)
+}
+
+// Decodes standard Base64; padding is required.
+fn decode(s: str) -> str! {
+    return try unpack(s, false)
+}
+
+// Encodes bytes with the URL-safe alphabet, without padding.
+fn encode_url(s: str) -> str {
+    return pack(s, true)
+}
+
+// Decodes URL-safe Base64 without padding.
+fn decode_url(s: str) -> str! {
+    return try unpack(s, true)
+}

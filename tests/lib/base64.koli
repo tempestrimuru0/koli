@@ -1,0 +1,56 @@
+use base64
+
+// Byte values as numbers, so that any byte can be checked in the output.
+fn bytes(s: str) -> str {
+    var out = ""
+    for c in s {
+        out += to_str(c) + " "
+    }
+    return trim(out)
+}
+
+fn std(s: str) {
+    let d = base64.decode(s) else err {
+        print("std [", s, "] error: ", err)
+        return
+    }
+    print("std [", s, "] ok: ", bytes(d))
+}
+
+fn safe(s: str) {
+    let d = base64.decode_url(s) else err {
+        print("url [", s, "] error: ", err)
+        return
+    }
+    print("url [", s, "] ok: ", bytes(d))
+}
+
+fn main() {
+    for v in ["", "f", "fo", "foo", "foob", "fooba", "foobar"] {
+        let e = base64.encode(v)
+        let u = base64.encode_url(v)
+        print("[", v, "] ", e, " ", u)
+        std(e)
+        safe(u)
+    }
+    let high = chr(251) + chr(255) + chr(191) + chr(0)
+    print(base64.encode(high), " ", base64.encode_url(high))
+    std(base64.encode(high))
+    safe(base64.encode_url(high))
+    for s in ["Zg", "Zg=", "Zm9vY", "Z===", "====", "Zg=A", "=Zg=", "Zm=vYg==", "Zm9!", "Zm 9", "-_8=", "Zh==", "Zm9=", "AA==Zg=="] {
+        std(s)
+    }
+    for s in ["Z", "Zm9vY", "Zg==", "+/8", "Zm9!", "Zh", "Zm9", "Zm8", "-_8"] {
+        safe(s)
+    }
+    var data = ""
+    for i in 0..3000001 {
+        data += chr((i * 7 + i / 256) % 256)
+    }
+    let e = base64.encode(data)
+    let u = base64.encode_url(data)
+    print(len(e), " ", len(u))
+    let a = base64.decode(e) else ""
+    let b = base64.decode_url(u) else ""
+    print(a == data, " ", b == data)
+}

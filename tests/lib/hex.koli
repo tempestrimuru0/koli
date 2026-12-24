@@ -1,0 +1,37 @@
+use hex
+
+// Byte values as numbers, so that any byte can be checked in the output.
+fn bytes(s: str) -> str {
+    var out = ""
+    for c in s {
+        out += to_str(c) + " "
+    }
+    return trim(out)
+}
+
+fn show(s: str) {
+    let d = hex.decode(s) else err {
+        print("[", s, "] error: ", err)
+        return
+    }
+    print("[", s, "] ok: ", bytes(d))
+}
+
+fn main() {
+    print("[", hex.encode(""), "]")
+    print(hex.encode("foobar"))
+    print(hex.encode("kiwi"))
+    let edge = chr(0) + chr(1) + chr(15) + chr(16) + chr(127) + chr(128) + chr(254) + chr(255)
+    print(hex.encode(edge))
+    for s in ["", "666f6f626172", "00010f107f80feff", "DeadBEEF", "0", "abc", "g0", "0g", "00 0", "0x12", "12:4", "@A", "`a"] {
+        show(s)
+    }
+    var data = ""
+    for i in 0..3000000 {
+        data += chr((i * 7 + i / 256) % 256)
+    }
+    let e = hex.encode(data)
+    print(len(e))
+    let d = hex.decode(e) else ""
+    print(d == data)
+}

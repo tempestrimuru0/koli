@@ -1,0 +1,49 @@
+[]  
+std [] ok: 
+url [] ok: 
+[f] Zg== Zg
+std [Zg==] ok: 102
+url [Zg] ok: 102
+[fo] Zm8= Zm8
+std [Zm8=] ok: 102 111
+url [Zm8] ok: 102 111
+[foo] Zm9v Zm9v
+std [Zm9v] ok: 102 111 111
+url [Zm9v] ok: 102 111 111
+[foob] Zm9vYg== Zm9vYg
+std [Zm9vYg==] ok: 102 111 111 98
+url [Zm9vYg] ok: 102 111 111 98
+[fooba] Zm9vYmE= Zm9vYmE
+std [Zm9vYmE=] ok: 102 111 111 98 97
+url [Zm9vYmE] ok: 102 111 111 98 97
+[foobar] Zm9vYmFy Zm9vYmFy
+std [Zm9vYmFy] ok: 102 111 111 98 97 114
+url [Zm9vYmFy] ok: 102 111 111 98 97 114
++/+/AA== -_-_AA
+std [+/+/AA==] ok: 251 255 191 0
+url [-_-_AA] ok: 251 255 191 0
+std [Zg] error: invalid length 2
+std [Zg=] error: invalid length 3
+std [Zm9vY] error: invalid length 5
+std [Z===] error: invalid padding at byte 1
+std [====] error: invalid padding at byte 0
+std [Zg=A] error: invalid padding at byte 2
+std [=Zg=] error: invalid padding at byte 0
+std [Zm=vYg==] error: invalid padding at byte 2
+std [Zm9!] error: invalid character at byte 3
+std [Zm 9] error: invalid character at byte 2
+std [-_8=] error: invalid character at byte 0
+std [Zh==] error: non-zero trailing bits at byte 1
+std [Zm9=] error: non-zero trailing bits at byte 2
+std [AA==Zg==] error: invalid padding at byte 2
+url [Z] error: invalid length 1
+url [Zm9vY] error: invalid length 5
+url [Zg==] error: invalid padding at byte 2
+url [+/8] error: invalid character at byte 0
+url [Zm9!] error: invalid character at byte 3
+url [Zh] error: non-zero trailing bits at byte 1
+url [Zm9] error: non-zero trailing bits at byte 2
+url [Zm8] ok: 102 111
+url [-_8] ok: 251 255
+4000004 4000002
+true true

@@ -1,0 +1,19 @@
+[]
+666f6f626172
+6b697769
+00010f107f80feff
+[] ok: 
+[666f6f626172] ok: 102 111 111 98 97 114
+[00010f107f80feff] ok: 0 1 15 16 127 128 254 255
+[DeadBEEF] ok: 222 173 190 239
+[0] error: odd length 1
+[abc] error: odd length 3
+[g0] error: invalid character at byte 0
+[0g] error: invalid character at byte 1
+[00 0] error: invalid character at byte 2
+[0x12] error: invalid character at byte 1
+[12:4] error: invalid character at byte 2
+[@A] error: invalid character at byte 0
+[`a] error: invalid character at byte 0
+6000000
+true
