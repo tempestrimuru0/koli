@@ -2056,3 +2056,15 @@ fn diagnostics_hide_control_characters() {
         );
     }
 }
+
+/// `koli check` su una lunga catena di prestiti di prestiti non ha un costo cubico.
+#[test]
+fn long_borrow_chains_are_checked_quickly() {
+    let mut src = String::from("fn main() {\nvar g = [[1]]\nlet r0 = g[0]\n");
+    for i in 1..6000 {
+        src += &format!("let r{i} = r{}\n", i - 1);
+    }
+    src += "print(len(r5999))\n}\n";
+    let o = koli(&["check"], &temp("borrow_chain.koli", &src));
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+}

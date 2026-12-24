@@ -23,6 +23,7 @@ pub(super) fn check(
         lines,
         names,
         sources,
+        roots: roots(sources),
         errs,
         loops: Vec::new(),
         cessions: 0,
@@ -78,22 +79,33 @@ struct Memory<'a> {
     src: &'a str,
     lines: &'a LineMap,
     names: &'a [&'a str],
-    sources: &'a [Option<usize>],
+    /// Vedi `roots`.
+    roots: Vec<usize>,
     errs: &'a mut Vec<Diag>,
+    sources: &'a [Option<usize>],
     loops: Vec<Loop>,
     /// Quante cessioni si sono viste finora.
     cessions: u32,
 }
 
-/// La variabile da cui, in ultima analisi, è preso il prestito.
-fn root(sources: &[Option<usize>], mut var: usize) -> usize {
-    while let Some(source) = sources[var] {
-        if source == var {
-            break;
+/// Di ogni variabile, quella da cui in ultima analisi è preso il prestito. Si
+/// calcola una volta: risalire ogni volta una catena di prestiti di prestiti
+/// costerebbe un tempo cubico nella sua lunghezza.
+fn roots(sources: &[Option<usize>]) -> Vec<usize> {
+    let mut roots: Vec<usize> = (0..sources.len()).collect();
+    for var in 0..sources.len() {
+        let mut at = var;
+        // Di solito l'origine è dichiarata prima, e la sua radice è già nota.
+        while let Some(source) = sources[at].filter(|&s| s != at) {
+            at = source;
+            if at < var {
+                at = roots[at];
+                break;
+            }
         }
-        var = source;
+        roots[var] = at;
     }
-    var
+    roots
 }
 
 /// Le variabili nominate da un'istruzione, blocchi annidati compresi.
@@ -250,7 +262,7 @@ impl Memory<'_> {
             for b in &ends {
                 if b.declared < k && k <= b.end {
                     locks.push(Lock {
-                        root: root(self.sources, b.var),
+                        root: self.roots[b.var],
                         holder: b.var,
                         place: Some(b.place),
                         borrow: true,
@@ -269,7 +281,7 @@ impl Memory<'_> {
                 });
                 let (var, place) = lent.unwrap_or((each.source, None));
                 locks.push(Lock {
-                    root: root(self.sources, var),
+                    root: self.roots[var],
                     holder: each.var,
                     place,
                     borrow: false,
@@ -290,7 +302,7 @@ impl Memory<'_> {
             }
         });
         for (v, access, span) in changes {
-            let target = root(self.sources, v);
+            let target = self.roots[v];
             let Some(lock) = locks
                 .iter()
                 .find(|l| l.root == target && !(l.assigning && access == Access::Write))
