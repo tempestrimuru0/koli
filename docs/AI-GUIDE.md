@@ -320,7 +320,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 regex = "1"
-koli-ffi = { git = "https://github.com/tempestrimuru0/koli" }
+koli-ffi = { git = "https://github.com/tempestrimuru0/koli-ffi" }
 ```
 
 ```rust

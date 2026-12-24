@@ -50,7 +50,7 @@ It needs no administrator rights and nothing else on the computer. It puts koli 
 curl -fsSL https://raw.githubusercontent.com/tempestrimuru0/koli/main/install.sh | sh
 ```
 
-It needs no `sudo`. It puts koli in `~/.local/share/koli` with a link in `~/.local/bin`, and says so if that folder is not in your `PATH`. `KOLI_DIR` changes the folder, `KOLI_NO_PATH=1` makes no link. The Linux package is part of the releases from the first one that has Linux support; before that, build from source.
+It needs no `sudo`. It puts koli in `~/.local/share/koli` with a link in `~/.local/bin`, and says so if that folder is not in your `PATH`. `KOLI_DIR` changes the folder, `KOLI_NO_PATH=1` makes no link.
 
 For the fastest programs also install LLVM 23: the package `libllvm23` from [apt.llvm.org](https://apt.llvm.org). Without it `koli build` uses the quick engine.
 
@@ -81,7 +81,7 @@ To make a project always use koli, copy the guide into it and name it in `AGENTS
 
 ## Libraries
 
-`text` `map` `heap` `json` `csv` `base64` `hex` `hash` `rand` `math` `fs` `env` `time` `io` are inside koli. Each has a page in [docs/lib](docs/lib).
+[`text`](https://github.com/tempestrimuru0/koli-text) [`map`](https://github.com/tempestrimuru0/koli-map) [`heap`](https://github.com/tempestrimuru0/koli-heap) [`json`](https://github.com/tempestrimuru0/koli-json) [`csv`](https://github.com/tempestrimuru0/koli-csv) [`base64`](https://github.com/tempestrimuru0/koli-base64) [`hex`](https://github.com/tempestrimuru0/koli-hex) [`hash`](https://github.com/tempestrimuru0/koli-hash) [`rand`](https://github.com/tempestrimuru0/koli-rand) [`math`](https://github.com/tempestrimuru0/koli-math) [`fs`](https://github.com/tempestrimuru0/koli-fs) [`env`](https://github.com/tempestrimuru0/koli-env) [`time`](https://github.com/tempestrimuru0/koli-time) [`io`](https://github.com/tempestrimuru0/koli-io) are inside koli: `use json` and nothing to download. The links go to the repository of each one.
 
 ```koli
 use fs
@@ -94,7 +94,7 @@ fn main() {
 }
 ```
 
-To use a crate written in Rust see [Calling Rust crates](docs/AI-GUIDE.md#calling-rust-crates) and the example with `regex` in [examples/rust-regex](examples/rust-regex).
+To use a crate written in Rust see [Calling Rust crates](docs/AI-GUIDE.md#calling-rust-crates) the crate [koli-ffi](https://github.com/tempestrimuru0/koli-ffi) and the example [koli-regex](https://github.com/tempestrimuru0/koli-regex).
 
 ## Build from source
 
