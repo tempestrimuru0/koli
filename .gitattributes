@@ -1,0 +1,2 @@
+# Tests depend on exact bytes: never convert line endings.
+* -text
