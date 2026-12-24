@@ -1,0 +1,83 @@
+// koli rand library: the counterpart of Rust's `rand` crate, with the generator xoshiro256** (seeded by splitmix64,
+// as `rand_xoshiro::Xoshiro256StarStar::seed_from_u64` does). Not for passwords or keys.
+
+struct Rng {
+    a: i64,
+    b: i64,
+    c: i64,
+    d: i64,
+}
+
+// A generator whose whole sequence is fixed by `seed`.
+fn new(seed: i64) -> Rng {
+    var x = seed
+    var state = array(4, 0)
+    for i in 0..4 {
+        x = wrapping_add(x, -7046029254386353131)
+        var z = wrapping_mul(bit_xor(x, shr(x, 30)), -4658895280553007687)
+        z = wrapping_mul(bit_xor(z, shr(z, 27)), -7723592293110705685)
+        state[i] = bit_xor(z, shr(z, 31))
+    }
+    return Rng(a: state[0], b: state[1], c: state[2], d: state[3])
+}
+
+fn rotate(x: i64, k: i64) -> i64 {
+    return bit_or(shl(x, k), shr(x, 64 - k))
+}
+
+// The next 64 random bits, as any `i64`.
+fn next(r: mut Rng) -> i64 {
+    let out = wrapping_mul(rotate(wrapping_mul(r.b, 5), 7), 9)
+    let t = shl(r.b, 17)
+    r.c = bit_xor(r.c, r.a)
+    r.d = bit_xor(r.d, r.b)
+    r.b = bit_xor(r.b, r.c)
+    r.a = bit_xor(r.a, r.d)
+    r.c = bit_xor(r.c, t)
+    r.d = rotate(r.d, 45)
+    return out
+}
+
+// A whole number in 0..n, every value equally likely; `n` must be positive.
+fn below(r: mut Rng, n: i64) -> i64 {
+    if n <= 0 { panic("rand: below needs a positive limit") }
+    while true {
+        let x = shr(next(mut r), 1)
+        let v = x % n
+        // Draws from the last, incomplete block of `n` values are thrown away.
+        if x - v <= 9223372036854775807 - (n - 1) { return v }
+    }
+    return 0
+}
+
+// A whole number with `from` <= x < `to`; the range must not be empty.
+fn between(r: mut Rng, from: i64, to: i64) -> i64 {
+    if to <= from { panic("rand: between needs from < to") }
+    if from < 0 and to > 9223372036854775807 + from {
+        // The width does not fit in an i64, and more than half of all draws are inside the range.
+        while true {
+            let x = next(mut r)
+            if x >= from and x < to { return x }
+        }
+    }
+    return from + below(mut r, to - from)
+}
+
+// A number in [0, 1) with 53 random bits.
+fn unit(r: mut Rng) -> f64 {
+    return to_f64(shr(next(mut r), 11)) * 1.1102230246251565e-16
+}
+
+// True with probability `p`: never for `p` <= 0, always for `p` >= 1.
+fn chance(r: mut Rng, p: f64) -> bool {
+    return unit(mut r) < p
+}
+
+// Puts the elements of `a` in a random order (Fisher-Yates).
+fn shuffle(r: mut Rng, a: mut [i64]) {
+    var i = len(a) - 1
+    while i > 0 {
+        swap(mut a, i, below(mut r, i + 1))
+        i -= 1
+    }
+}

@@ -1,0 +1,92 @@
+use rand
+
+fn first(seed: i64) {
+    var r = rand.new(seed)
+    var line = ""
+    for _ in 0..5 {
+        line += to_str(rand.next(mut r)) + " "
+    }
+    print(line)
+}
+
+fn limited(n: i64) {
+    var r = rand.new(2024)
+    var line = to_str(n) + ":"
+    for _ in 0..8 {
+        line += " " + to_str(rand.below(mut r, n))
+    }
+    print(line)
+}
+
+fn ranged(from: i64, to: i64) {
+    var r = rand.new(99)
+    var line = ""
+    for _ in 0..8 {
+        line += to_str(rand.between(mut r, from, to)) + " "
+    }
+    print(line)
+}
+
+fn mixed(n: i64) {
+    var a = array(n, 0)
+    for i in 0..n {
+        a[i] = i
+    }
+    var r = rand.new(5)
+    rand.shuffle(mut r, mut a)
+    var line = to_str(n) + ":"
+    for x in a {
+        line += " " + to_str(x)
+    }
+    print(line)
+}
+
+fn main() {
+    // The reference state 1, 2, 3, 4.
+    var fixed: rand.Rng = rand.Rng(a: 1, b: 2, c: 3, d: 4)
+    for _ in 0..6 {
+        print(rand.next(mut fixed))
+    }
+    let low = -9223372036854775807 - 1
+    let high = 9223372036854775807
+    first(0)
+    first(1)
+    first(-1)
+    first(42)
+    first(low)
+    limited(1)
+    limited(6)
+    limited(1000)
+    limited(4611686018427387905)
+    limited(high)
+    ranged(-5, 5)
+    ranged(10, 11)
+    ranged(low, high)
+    ranged(low, 0)
+    ranged(-1, high)
+    ranged(low, low + 3)
+    ranged(high - 3, high)
+    var r = rand.new(7)
+    for _ in 0..5 {
+        // unit() times 2^53 is a whole number.
+        print(to_i64(rand.unit(mut r) * 9007199254740992.0))
+    }
+    var faces = array(6, 0)
+    for _ in 0..60000 {
+        faces[rand.below(mut r, 6)] += 1
+    }
+    print(faces[0], " ", faces[1], " ", faces[2], " ", faces[3], " ", faces[4], " ", faces[5])
+    var hits = 0
+    var never = 0
+    var always = 0
+    for _ in 0..10000 {
+        if rand.chance(mut r, 0.25) { hits += 1 }
+        if rand.chance(mut r, 0.0) { never += 1 }
+        if rand.chance(mut r, 1.0) { always += 1 }
+    }
+    print(hits, " ", never, " ", always)
+    mixed(0)
+    mixed(1)
+    mixed(10)
+    mixed(52)
+}
