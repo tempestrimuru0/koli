@@ -1,6 +1,6 @@
 # koli
 
-A small compiled programming language made to be **written by AI models**: one obvious way to write each thing, errors a model can fix, and native code that keeps up with Rust.
+A small compiled programming language made to be **written by AI models**: one obvious way to write each thing, errors a model can fix, and fast native code.
 
 ```koli
 fn first(words: [str], start: str) -> str? {
@@ -23,72 +23,58 @@ fn main() {
 
 > Version 0.1 is a young language built in a few days. Use it for experiments, not for production.
 
-## Teach it to an AI
-
-Give the model [docs/AI-GUIDE.md](docs/AI-GUIDE.md): it covers the whole language and every example in it is tested. Coding agents find the instructions through [AGENTS.md](AGENTS.md).
-
 ## Install
 
-You need [Rust](https://rustup.rs) (tested with 1.100.1). For optimized builds also install LLVM 23 (`winget install LLVM.LLVM` on Windows).
+On Windows, paste this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/tempestrimuru0/koli/main/install.ps1 | iex
+```
+
+It needs no administrator rights and nothing else on the computer. It puts koli in `%LOCALAPPDATA%\Programs\koli` and adds that folder to your `PATH`; open a new terminal afterwards. Or download the zip from [Releases](https://github.com/tempestrimuru0/koli/releases/latest) and run `koli.exe` from any folder. The program is not signed, so Windows may ask for confirmation.
+
+Write a file `hello.koli`:
+
+```koli
+fn main() {
+    print("hello")
+}
+```
 
 ```
-cargo build --release
-target/release/koli run examples/sudoku.koli
-target/release/koli build examples/sudoku.koli -o sudoku.exe
+koli run hello.koli                   run it
+koli check hello.koli                 only look for errors
+koli build hello.koli -o hello.exe    make a program to give to others
 ```
+
+For the fastest programs also install LLVM 23 (`winget install LLVM.LLVM`). Without it `koli build` uses the quick engine.
+
+## Teach it to an AI
+
+No model knows koli yet: give it the guide, [AI-GUIDE.md](docs/AI-GUIDE.md), which covers the whole language. The installer also puts a copy next to `koli.exe`.
+
+- **Agents that can run commands** (Claude Code, Cursor, Codex and others): install koli, then say *"Read https://raw.githubusercontent.com/tempestrimuru0/koli/main/docs/AI-GUIDE.md and write a koli program that ... Check it with `koli check --json` and run it."* The agent fixes its own errors from the compiler messages.
+- **Chats**: attach `AI-GUIDE.md`, ask for the program, save the answer in a `.koli` file and run it yourself.
+
+To make a project always use koli, copy the guide into it and name it in `AGENTS.md` or `CLAUDE.md`.
+
+## Build from source
+
+With [Rust](https://rustup.rs) (tested with 1.100.1): `cargo build --release`, then `target/release/koli`.
 
 | | Windows x64 | Linux x64 |
 |---|---|---|
-| `koli run` | yes | yes |
+| `koli run` | yes | yes, from source |
 | `koli run --llvm`, `koli build` | yes | not yet |
-
-## Speed
-
-On 20 small programs koli is **slightly faster than Rust on average**: 1.05x on a cloud server and 1.03x on a laptop, measured on 24 December 2026. Some programs are slower.
-
-| Average of 20 programs, 1.00 = Rust `-C opt-level=3` | Intel Xeon 2.2 GHz (Google Colab) | Intel i5-1235U |
-|---|---|---|
-| **koli** | **1.05** | **1.03** |
-| Rust with the extra LLVM option that koli uses | 1.05 | 0.98 |
-
-That option (`-x86-branches-within-32B-boundaries`) is on by default in koli and off in Rust. With it, Rust is as fast as koli on that server. Hand-tuned Rust can be faster than both.
-
-<details><summary>Program by program</summary>
-
-| Program | Xeon | i5 |
-|---|---|---|
-| fib | 1.57 | 1.47 |
-| dijkstra | 1.39 | 1.34 |
-| quicksort | 1.21 | 1.00 |
-| particles | 1.18 | 1.12 |
-| words | 1.18 | 1.32 |
-| sudoku | 1.17 | 1.06 |
-| spectral | 1.16 | 1.02 |
-| fannkuch | 1.05 | 1.08 |
-| mandel_par | 1.03 | 0.98 |
-| vm | 1.03 | 1.01 |
-| nbody | 1.02 | 1.01 |
-| nqueens | 1.01 | 0.94 |
-| matmul | 0.99 | 1.01 |
-| lu | 0.97 | 0.95 |
-| sieve | 0.95 | 0.92 |
-| hashtable | 0.94 | 0.98 |
-| levenshtein | 0.93 | 0.85 |
-| ntt | 0.85 | 1.04 |
-| collatz | 0.80 | 0.91 |
-| kmer | 0.79 | 0.86 |
-
-Differences under 10% are close to the noise of the measurement.
-</details>
-
-How it is measured: the same algorithm in both languages, sizes read from standard input, processor time of the whole process, best of 9 rounds on the server and 7 on the laptop, random order, results compared. Rust does not check integer overflow in this mode; koli always does. The server runs Linux, so there both Windows programs run under Wine; Rust compiled for Linux gives the same average.
-
-Run it yourself on Windows: `python bench/race.py target/release/koli.exe`. The programs are in [bench/gara](bench/gara).
 
 ## What is missing
 
-koli does not do everything Rust does. Not there yet: hash maps, types that contain themselves, files and program arguments, functions as values, generics, modules, calls to C libraries, optimized builds on Linux, macOS, ARM. Compiler messages and code comments are in Italian for now.
+Not there yet: hash maps, types that contain themselves, files and program arguments, functions as values, generics, modules, calls to C libraries, optimized builds on Linux, macOS, ARM. Compiler messages and code comments are in Italian for now.
 
 ## Tests
 
 `cargo test --release` runs about 700 small programs, plus random programs whose results must be the same with and without optimizations. Set `KOLI_ENGINE=llvm` to run them on the optimizing engine.
+
+## License
+
+[MIT](LICENSE)

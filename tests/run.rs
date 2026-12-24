@@ -999,7 +999,7 @@ fn parallel_compilation() {
     });
 }
 
-/// `particles` è il benchmark di M4a: stesso risultato di `bench/rust/particles.rs`.
+/// `particles` è il programma di M4a: tutte le modalità finiscono bene.
 #[test]
 fn particles() {
     let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench/koli/particles.koli");
@@ -1094,7 +1094,7 @@ fn string_allocations() {
     }
 }
 
-/// `words` è il benchmark di M4b: stesso risultato di `bench/rust/words.rs`.
+/// `words` è il programma di M4b: stesso risultato in tutte le modalità.
 #[test]
 fn words() {
     let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench/koli/words.koli");

@@ -1,6 +1,6 @@
 # Writing koli: a guide for AI models
 
-This page is all you need to write correct koli. Every example here is compiled and run by the test script `docs/check_guide.py`. Give this file to a model as context before asking it for koli code.
+This page is all you need to write correct koli. Every example here is compiled and run by the test `tests/guide.rs`. Give this file to a model as context before asking it for koli code.
 
 ## The rules that matter most
 

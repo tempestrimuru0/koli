@@ -1,2 +1,5 @@
 # Tests depend on exact bytes: never convert line endings.
 * -text
+# GitHub does not know koli yet: borrow the colors of a similar syntax, without
+# counting the files as that language.
+*.koli linguist-language=Rust -linguist-detectable
