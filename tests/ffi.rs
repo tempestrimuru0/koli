@@ -207,3 +207,37 @@ fn only_called_libraries_are_needed() {
     assert_eq!(o.status.code(), Some(101), "{err}");
     assert!(err.contains("cannot load library `ghost`"), "{err}");
 }
+
+/// `cargo` cerca `.cargo/config.toml` e `rust-toolchain.toml` dalla cartella in cui
+/// parte, e quei file scelgono quali programmi eseguire: parte da quella della
+/// crate, non da quella di chi lancia koli.
+#[test]
+fn cargo_ignores_the_configuration_of_the_current_folder() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cargo_cwd");
+    let krate = dir.join("proj/words");
+    let elsewhere = dir.join("elsewhere");
+    std::fs::create_dir_all(krate.join("src")).expect("cartella");
+    std::fs::create_dir_all(elsewhere.join(".cargo")).expect("cartella");
+    let write = |path: PathBuf, text: &str| std::fs::write(path, text).expect("scrittura");
+    write(
+        krate.join("Cargo.toml"),
+        "[package]\nname = \"words\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\
+         [lib]\ncrate-type = [\"cdylib\"]\n[workspace]\n",
+    );
+    write(krate.join("src/lib.rs"), "");
+    write(
+        dir.join("proj/main.koli"),
+        "extern \"words\" {\n    fn f() -> i64\n}\nfn main() {\n    if len(\"\") == 1 { print(f()) }\n}\n",
+    );
+    write(
+        elsewhere.join(".cargo/config.toml"),
+        "[build]\nrustc-wrapper = \"planted-program\"\n",
+    );
+    let o = Command::new(env!("CARGO_BIN_EXE_koli"))
+        .args(["run", "../proj/main.koli"])
+        .current_dir(&elsewhere)
+        .output()
+        .expect("koli");
+    let err = text(&o.stderr);
+    assert!(o.status.success(), "{err}");
+}

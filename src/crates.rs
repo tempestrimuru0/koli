@@ -21,7 +21,8 @@ pub fn prepare(libraries: &[(String, String)]) -> Result<Vec<(String, PathBuf)>,
 }
 
 fn locate(name: &str, dir: &Path) -> Result<PathBuf, String> {
-    let folder = dir.join(name);
+    // Assoluto: `cargo` parte da questa cartella, non da quella di chi lancia koli.
+    let folder = std::path::absolute(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
     let manifest = folder.join("Cargo.toml");
     if !manifest.is_file() {
         return Ok(dir.join(file_name(name)));
@@ -35,6 +36,9 @@ fn locate(name: &str, dir: &Path) -> Result<PathBuf, String> {
         .arg(&manifest)
         .arg("--target-dir")
         .arg(&target)
+        // Da qui `cargo` legge `.cargo/config.toml` e `rust-toolchain.toml`, che
+        // scelgono quali programmi eseguire.
+        .current_dir(&folder)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .status();
