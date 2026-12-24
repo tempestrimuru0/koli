@@ -1,0 +1,75 @@
+use hash
+
+// Deterministic bytes of every value.
+fn data(n: i64) -> str {
+    var out = ""
+    for i in 0..n {
+        out += chr((i * 7 + i / 256 + 3) % 256)
+    }
+    return out
+}
+
+fn repeat(byte: i64, n: i64) -> str {
+    var out = ""
+    for _ in 0..n {
+        out += chr(byte)
+    }
+    return out
+}
+
+fn counting(from: i64, to: i64) -> str {
+    var out = ""
+    for i in from..to + 1 {
+        out += chr(i)
+    }
+    return out
+}
+
+fn bytes(s: str) -> str {
+    var out = ""
+    for c in s {
+        out += to_str(c) + " "
+    }
+    return trim(out)
+}
+
+fn show(s: str) {
+    print(hash.sha256(s), " ", hash.crc32(s), " ", hash.fnv1a(s))
+}
+
+fn main() {
+    show("")
+    show("abc")
+    show("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+    show("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu")
+    show("a")
+    show("foobar")
+    show("123456789")
+    show(data(1))
+    show(data(55))
+    show(data(56))
+    show(data(57))
+    show(data(63))
+    show(data(64))
+    show(data(65))
+    show(data(119))
+    show(data(120))
+    show(data(127))
+    show(data(128))
+    show(data(129))
+    show(data(1000))
+    show(repeat(97, 1000000))
+    print(bytes(hash.sha256_bytes("abc")))
+    print(len(hash.sha256_bytes("")))
+    print(hash.hmac_sha256(repeat(11, 20), "Hi There"))
+    print(hash.hmac_sha256("Jefe", "what do ya want for nothing?"))
+    print(hash.hmac_sha256(repeat(170, 20), repeat(221, 50)))
+    print(hash.hmac_sha256(counting(1, 25), repeat(205, 50)))
+    print(slice(hash.hmac_sha256(repeat(12, 20), "Test With Truncation"), 0, 32))
+    print(hash.hmac_sha256(repeat(170, 131), "Test Using Larger Than Block-Size Key - Hash Key First"))
+    print(hash.hmac_sha256(repeat(170, 131), "This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm."))
+    print(hash.hmac_sha256(data(0), data(3)))
+    print(hash.hmac_sha256(data(63), data(66)))
+    print(hash.hmac_sha256(data(64), data(67)))
+    print(hash.hmac_sha256(data(65), data(68)))
+}
