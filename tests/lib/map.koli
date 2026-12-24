@@ -1,0 +1,195 @@
+use map
+
+fn show(v: i64?) {
+    print(v else -1)
+}
+
+fn words() {
+    var m: map.Text = map.text()
+    let absent = map.remove(mut m, "a")
+    print(map.size(m), " ", map.has(m, "a"), " ", absent, " ", len(map.keys(m)))
+    for w in fields("the cat and the dog and the bird") {
+        map.add(mut m, w, 1)
+    }
+    for k in map.keys(m) {
+        print(k, "=", map.get(m, k) else 0)
+    }
+    map.set(mut m, "cat", 10)
+    map.set(mut m, "", 5)
+    let once = map.remove(mut m, "and")
+    let twice = map.remove(mut m, "and")
+    print(once, " ", twice, " ", map.has(m, "and"), " ", map.size(m))
+    map.add(mut m, "and", -3)
+    show(map.get(m, "cat"))
+    show(map.get(m, ""))
+    show(map.get(m, "Cat"))
+    show(map.get(m, "and"))
+    print(join(map.keys(m), ","))
+    for k in map.keys(m) {
+        let gone = map.remove(mut m, k)
+    }
+    print(map.size(m), " ", len(map.keys(m)))
+    map.add(mut m, "again", 2)
+    print(map.size(m), " ", join(map.keys(m), ","))
+}
+
+fn numbers() {
+    var m: map.Int = map.int()
+    let low = -9223372036854775807 - 1
+    map.set_int(mut m, 0, 1)
+    map.set_int(mut m, -1, 2)
+    map.set_int(mut m, low, 3)
+    map.set_int(mut m, 9223372036854775807, 4)
+    map.add_int(mut m, 0, 100)
+    map.add_int(mut m, 7, 7)
+    for k in map.keys_int(m) {
+        print(k, " ", map.get_int(m, k) else 0)
+    }
+    let once = map.remove_int(mut m, -1)
+    let twice = map.remove_int(mut m, -1)
+    print(once, " ", twice, " ", map.has_int(m, -1), " ", map.has_int(m, low), " ", map.size_int(m))
+    show(map.get_int(m, 8))
+}
+
+fn next_random(seed: i64) -> i64 {
+    return (seed * 1103515245 + 12345) % 2147483648
+}
+
+// Mixed operations against a model: one slot per possible key, with the moment it was inserted.
+fn random_int(steps: i64, distinct: i64, stride: i64) {
+    var m = map.int()
+    var there = array(distinct, false)
+    var held = array(distinct, 0)
+    var born = array(distinct, 0)
+    var count = 0
+    var seed = 1
+    var check = 0
+    var wrong = 0
+    for step in 0..steps {
+        seed = next_random(seed)
+        let k = seed / 65536 % distinct
+        seed = next_random(seed)
+        var op = seed / 65536 % 10
+        seed = next_random(seed)
+        let v = seed / 65536 % 1000
+        // Every other stretch removes much more than it inserts.
+        if step / 20000 % 2 == 1 and op < 5 { op = 9 }
+        let key = (k - distinct / 2) * stride
+        if op < 2 {
+            map.set_int(mut m, key, v)
+            if not there[k] {
+                there[k] = true
+                born[k] = step
+                count += 1
+            }
+            held[k] = v
+        } else if op < 4 {
+            map.add_int(mut m, key, v)
+            if not there[k] {
+                there[k] = true
+                born[k] = step
+                count += 1
+                held[k] = 0
+            }
+            held[k] += v
+        } else if op < 7 {
+            let got = map.get_int(m, key) else -1
+            var expected = -1
+            if there[k] { expected = held[k] }
+            if got != expected or map.has_int(m, key) != there[k] { wrong += 1 }
+            check = (check * 31 + got + 1) % 1000000007
+        } else {
+            if map.remove_int(mut m, key) != there[k] { wrong += 1 }
+            if there[k] {
+                there[k] = false
+                count -= 1
+            }
+        }
+        if map.size_int(m) != count { wrong += 1 }
+        if step % 10000 == 9999 {
+            var last = -1
+            let all = map.keys_int(m)
+            if len(all) != count { wrong += 1 }
+            for x in all {
+                let j = x / stride + distinct / 2
+                if not there[j] or born[j] <= last { wrong += 1 }
+                last = born[j]
+                check = (check * 31 + j) % 1000000007
+            }
+            print(step + 1, " ", count, " ", check, " ", wrong)
+        }
+    }
+}
+
+fn random_text(steps: i64, distinct: i64) {
+    var m = map.text()
+    var there = array(distinct, false)
+    var held = array(distinct, 0)
+    var count = 0
+    var seed = 7
+    var check = 0
+    var wrong = 0
+    for step in 0..steps {
+        seed = next_random(seed)
+        let k = seed / 65536 % distinct
+        seed = next_random(seed)
+        var op = seed / 65536 % 10
+        if step / 15000 % 2 == 1 and op < 5 { op = 9 }
+        let key = "key-" + to_str(k)
+        if op < 4 {
+            map.add(mut m, key, k)
+            if not there[k] {
+                there[k] = true
+                count += 1
+                held[k] = 0
+            }
+            held[k] += k
+        } else if op < 7 {
+            let got = map.get(m, key) else -1
+            var expected = -1
+            if there[k] { expected = held[k] }
+            if got != expected or map.has(m, key) != there[k] { wrong += 1 }
+            check = (check * 31 + got + 1) % 1000000007
+        } else {
+            if map.remove(mut m, key) != there[k] { wrong += 1 }
+            if there[k] {
+                there[k] = false
+                count -= 1
+            }
+        }
+        if map.size(m) != count { wrong += 1 }
+    }
+    for name in map.keys(m) {
+        check = (check * 31 + (map.get(m, name) else -1)) % 1000000007
+    }
+    print(count, " ", check, " ", wrong)
+}
+
+fn big(n: i64, stride: i64) {
+    var m = map.int()
+    for i in 0..n {
+        map.set_int(mut m, i * stride, i)
+    }
+    for i in 0..n {
+        if i % 3 != 0 and not map.remove_int(mut m, i * stride) { print("missing") }
+    }
+    var total = 0
+    var found = 0
+    for i in 0..n {
+        if let v = map.get_int(m, i * stride) {
+            total += v
+            found += 1
+        }
+    }
+    print(map.size_int(m), " ", found, " ", total)
+}
+
+fn main() {
+    words()
+    numbers()
+    random_int(200000, 3000, 65536)
+    random_int(100000, 50, 1)
+    random_text(150000, 2000)
+    big(200000, 1)
+    big(100000, 1099511627776)
+}

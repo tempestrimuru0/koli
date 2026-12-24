@@ -1,0 +1,297 @@
+// koli map library: the counterpart of Rust's std::collections::HashMap, for `str` or `i64` keys and `i64` values.
+// Open addressing with linear probing; entries are kept in insertion order.
+
+// The index of a map: `slots` holds entry number + 1 (0 = free), its length is a power of two.
+struct Table {
+    slots: [i64],
+    hashes: [i64],
+    live: [bool],
+    used: i64,
+}
+
+struct Text {
+    table: Table,
+    names: [str],
+    values: [i64],
+}
+
+struct Int {
+    table: Table,
+    ids: [i64],
+    values: [i64],
+}
+
+fn empty_table() -> Table {
+    return Table(slots: array(8, 0), hashes: [], live: [], used: 0)
+}
+
+// The finalizer of splitmix64: every bit of the input changes about half of the output.
+fn mix(x: i64) -> i64 {
+    var z = bit_xor(x, shr(x, 30))
+    z = wrapping_mul(z, -4658895280553007687)
+    z = bit_xor(z, shr(z, 27))
+    z = wrapping_mul(z, -7723592293110705685)
+    return bit_xor(z, shr(z, 31))
+}
+
+// FNV-1a over the bytes, then mixed: the slot comes from the low bits.
+fn hash_text(key: str) -> i64 {
+    var h = -3750763034362895579
+    for c in key {
+        h = wrapping_mul(bit_xor(h, c), 1099511628211)
+    }
+    return mix(h)
+}
+
+fn place(slots: mut [i64], h: i64, entry: i64) {
+    let mask = len(slots) - 1
+    var i = bit_and(h, mask)
+    while slots[i] != 0 {
+        i = bit_and(i + 1, mask)
+    }
+    slots[i] = entry + 1
+}
+
+fn rebuild(t: mut Table, capacity: i64) {
+    t.slots = array(capacity, 0)
+    for e in 0..len(t.hashes) {
+        if t.live[e] {
+            let h = t.hashes[e]
+            place(mut t.slots, h, e)
+        }
+    }
+}
+
+// Registers the next entry; at most three slots in four are taken.
+fn enter(t: mut Table, h: i64) {
+    if (t.used + 1) * 4 > len(t.slots) * 3 {
+        rebuild(mut t, len(t.slots) * 2)
+    }
+    let e = len(t.hashes)
+    push(mut t.hashes, h)
+    push(mut t.live, true)
+    t.used += 1
+    place(mut t.slots, h, e)
+}
+
+// Frees a slot and moves back the entries that follow it, so no tombstones are needed.
+fn vacate(t: mut Table, slot: i64) {
+    let mask = len(t.slots) - 1
+    t.live[t.slots[slot] - 1] = false
+    t.used -= 1
+    var hole = slot
+    var i = bit_and(slot + 1, mask)
+    while t.slots[i] != 0 {
+        let home = bit_and(t.hashes[t.slots[i] - 1], mask)
+        if bit_and(i - home, mask) >= bit_and(i - hole, mask) {
+            t.slots[hole] = t.slots[i]
+            hole = i
+        }
+        i = bit_and(i + 1, mask)
+    }
+    t.slots[hole] = 0
+}
+
+// True when the removed entries outnumber the live ones.
+fn sparse(t: Table) -> bool {
+    return len(t.live) >= 8 and len(t.live) - t.used > t.used
+}
+
+fn pack_table(t: mut Table) {
+    var hashes: [i64] = []
+    for e, h in t.hashes {
+        if t.live[e] { push(mut hashes, h) }
+    }
+    t.hashes = hashes
+    t.live = array(t.used, true)
+    rebuild(mut t, len(t.slots))
+}
+
+// An empty map with `str` keys.
+fn text() -> Text {
+    return Text(table: empty_table(), names: [], values: [])
+}
+
+// The slot of `key`, or -1.
+fn seek_text(m: Text, key: str, h: i64) -> i64 {
+    let mask = len(m.table.slots) - 1
+    var i = bit_and(h, mask)
+    while m.table.slots[i] != 0 {
+        let e = m.table.slots[i] - 1
+        if m.table.hashes[e] == h and m.names[e] == key { return i }
+        i = bit_and(i + 1, mask)
+    }
+    return -1
+}
+
+fn append_text(m: mut Text, key: str, h: i64, value: i64) {
+    enter(mut m.table, h)
+    push(mut m.names, key)
+    push(mut m.values, value)
+}
+
+// Sets the value of `key`; a key that is already there keeps its position.
+fn set(m: mut Text, key: str, value: i64) {
+    let h = hash_text(key)
+    let slot = seek_text(m, key, h)
+    if slot < 0 {
+        append_text(mut m, key, h, value)
+    } else {
+        m.values[m.table.slots[slot] - 1] = value
+    }
+}
+
+// The value of `key`.
+fn get(m: Text, key: str) -> i64? {
+    let slot = seek_text(m, key, hash_text(key))
+    if slot < 0 { return none }
+    return m.values[m.table.slots[slot] - 1]
+}
+
+// True if `key` is in the map.
+fn has(m: Text, key: str) -> bool {
+    return seek_text(m, key, hash_text(key)) >= 0
+}
+
+// Adds `amount` to the value of `key`, or creates it with `amount`.
+fn add(m: mut Text, key: str, amount: i64) {
+    let h = hash_text(key)
+    let slot = seek_text(m, key, h)
+    if slot < 0 {
+        append_text(mut m, key, h, amount)
+    } else {
+        m.values[m.table.slots[slot] - 1] += amount
+    }
+}
+
+// Removes `key`; false if it was not there.
+fn remove(m: mut Text, key: str) -> bool {
+    let slot = seek_text(m, key, hash_text(key))
+    if slot < 0 { return false }
+    let e = m.table.slots[slot] - 1
+    vacate(mut m.table, slot)
+    m.names[e] = ""
+    if sparse(m.table) { pack_text(mut m) }
+    return true
+}
+
+fn pack_text(m: mut Text) {
+    var names: [str] = []
+    var values: [i64] = []
+    for e, name in m.names {
+        if m.table.live[e] {
+            push(mut names, name)
+            push(mut values, m.values[e])
+        }
+    }
+    m.names = names
+    m.values = values
+    pack_table(mut m.table)
+}
+
+// How many keys the map holds.
+fn size(m: Text) -> i64 {
+    return m.table.used
+}
+
+// The keys in insertion order.
+fn keys(m: Text) -> [str] {
+    var out: [str] = []
+    for e, name in m.names {
+        if m.table.live[e] { push(mut out, name) }
+    }
+    return out
+}
+
+// An empty map with `i64` keys.
+fn int() -> Int {
+    return Int(table: empty_table(), ids: [], values: [])
+}
+
+// The slot of `key`, or -1.
+fn seek_int(m: Int, key: i64, h: i64) -> i64 {
+    let mask = len(m.table.slots) - 1
+    var i = bit_and(h, mask)
+    while m.table.slots[i] != 0 {
+        if m.ids[m.table.slots[i] - 1] == key { return i }
+        i = bit_and(i + 1, mask)
+    }
+    return -1
+}
+
+fn append_int(m: mut Int, key: i64, h: i64, value: i64) {
+    enter(mut m.table, h)
+    push(mut m.ids, key)
+    push(mut m.values, value)
+}
+
+// Sets the value of `key`; a key that is already there keeps its position.
+fn set_int(m: mut Int, key: i64, value: i64) {
+    let h = mix(key)
+    let slot = seek_int(m, key, h)
+    if slot < 0 {
+        append_int(mut m, key, h, value)
+    } else {
+        m.values[m.table.slots[slot] - 1] = value
+    }
+}
+
+// The value of `key`.
+fn get_int(m: Int, key: i64) -> i64? {
+    let slot = seek_int(m, key, mix(key))
+    if slot < 0 { return none }
+    return m.values[m.table.slots[slot] - 1]
+}
+
+// True if `key` is in the map.
+fn has_int(m: Int, key: i64) -> bool {
+    return seek_int(m, key, mix(key)) >= 0
+}
+
+// Adds `amount` to the value of `key`, or creates it with `amount`.
+fn add_int(m: mut Int, key: i64, amount: i64) {
+    let h = mix(key)
+    let slot = seek_int(m, key, h)
+    if slot < 0 {
+        append_int(mut m, key, h, amount)
+    } else {
+        m.values[m.table.slots[slot] - 1] += amount
+    }
+}
+
+// Removes `key`; false if it was not there.
+fn remove_int(m: mut Int, key: i64) -> bool {
+    let slot = seek_int(m, key, mix(key))
+    if slot < 0 { return false }
+    vacate(mut m.table, slot)
+    if sparse(m.table) { pack_int(mut m) }
+    return true
+}
+
+fn pack_int(m: mut Int) {
+    var ids: [i64] = []
+    var values: [i64] = []
+    for e, id in m.ids {
+        if m.table.live[e] {
+            push(mut ids, id)
+            push(mut values, m.values[e])
+        }
+    }
+    m.ids = ids
+    m.values = values
+    pack_table(mut m.table)
+}
+
+// How many keys the map holds.
+fn size_int(m: Int) -> i64 {
+    return m.table.used
+}
+
+// The keys in insertion order.
+fn keys_int(m: Int) -> [i64] {
+    var out: [i64] = []
+    for e, id in m.ids {
+        if m.table.live[e] { push(mut out, id) }
+    }
+    return out
+}
