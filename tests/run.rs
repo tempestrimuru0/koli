@@ -1856,6 +1856,14 @@ fn module_errors() {
             "error[E0902] a.koli:1:1: cannot read",
         ),
         (
+            "altro_file",
+            vec![
+                ("a.koli", used("use \"segreto.txt\"")),
+                ("segreto.txt", "password\n".into()),
+            ],
+            "error[E0902] a.koli:1:1: the file of a `use` ends in `.koli`",
+        ),
+        (
             "libreria",
             vec![("a.koli", used("use nothing"))],
             "error[E0902] a.koli:1:1: unknown library `nothing`\nhelp: included libraries: ",

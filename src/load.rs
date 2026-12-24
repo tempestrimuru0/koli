@@ -204,6 +204,10 @@ impl Loader {
                 if Path::new(&written).has_root() || drive || written.contains('\0') {
                     return Err(refused("the path of a `use` is relative"));
                 }
+                // Così un errore non può citare il contenuto di un altro file.
+                if Path::new(&written).extension() != Some("koli".as_ref()) {
+                    return Err(refused("the file of a `use` ends in `.koli`"));
+                }
                 let shown = if dir.is_empty() {
                     written.clone()
                 } else {

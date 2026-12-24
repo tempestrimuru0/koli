@@ -51,6 +51,24 @@ fn locate(name: &str, dir: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// Errore se `copy` coprirebbe un file che non è una libreria per koli.
+pub fn check_copy(libraries: &[(String, PathBuf)], exe: &str) -> Result<(), String> {
+    let dir = Path::new(exe).parent().unwrap_or(Path::new(""));
+    for (name, _) in libraries {
+        let to = dir.join(file_name(name));
+        // Ogni funzione per koli è esportata con questo prefisso.
+        let foreign =
+            to.exists() && !std::fs::read(&to).is_ok_and(|b| b.windows(6).any(|w| w == b"koli1_"));
+        if foreign {
+            return Err(format!(
+                "{}: already exists and is not a koli library: choose another folder for the program",
+                to.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Copia ogni libreria accanto a `exe`, con il nome che l'eseguibile cerca.
 pub fn copy(libraries: &[(String, PathBuf)], exe: &str) -> Result<(), String> {
     let dir = Path::new(exe).parent().unwrap_or(Path::new(""));

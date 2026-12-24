@@ -111,6 +111,13 @@ fn executables_load_the_library_next_to_them() {
         }
         let dll = out.join("probe.dll");
         assert!(dll.is_file());
+        // Un file di altri con lo stesso nome non si copre.
+        let ours = std::fs::read(&dll).expect("libreria");
+        std::fs::write(&dll, "di altri").expect("scrittura");
+        let o = koli(&args);
+        assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+        assert_eq!(std::fs::read(&dll).expect("libreria"), b"di altri");
+        std::fs::write(&dll, ours).expect("scrittura");
         let o = bare(&exe);
         assert!(o.status.success(), "{}", text(&o.stderr));
         assert_eq!(text(&o.stdout), expected());

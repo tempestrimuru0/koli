@@ -247,6 +247,10 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
         }
     };
     if let Some(out) = &o.output {
+        if let Err(e) = crates::check_copy(&libraries, out) {
+            eprintln!("koli: {e}");
+            return 2;
+        }
         let code = build(o, out, &program, &front.listing, lines.source());
         if code != 0 {
             return code;
