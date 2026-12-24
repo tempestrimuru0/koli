@@ -19,9 +19,11 @@ fn main() {
 - **Safe by default.** Memory is safe without a garbage collector and without lifetimes to write. Overflow, bad indexes and division by zero always stop the program with a position, also in release builds.
 - **Parallel without races.** `par for` gives the same result on every run.
 - **Two engines.** `koli run` starts in milliseconds; `koli build` makes a standalone, optimized Windows program of about 400 KB.
+- **Libraries included.** JSON, CSV, maps, hashes, random numbers, files and more: `use json` and nothing to download.
+- **Rust crates.** Call any Rust crate through a few lines of Rust.
 - **Errors for machines.** Stable codes, exact positions, `--json`, and often the text to paste.
 
-> Version 0.1 is a young language built in a few days. Use it for experiments, not for production.
+> Version 0.2 is a young language built in a few days. Use it for experiments, not for production.
 
 ## Install
 
@@ -58,6 +60,23 @@ No model knows koli yet: give it the guide, [AI-GUIDE.md](docs/AI-GUIDE.md), whi
 
 To make a project always use koli, copy the guide into it and name it in `AGENTS.md` or `CLAUDE.md`.
 
+## Libraries
+
+`text` `map` `heap` `json` `csv` `base64` `hex` `hash` `rand` `math` `fs` `env` `time` `io` are inside koli. Each has a page in [docs/lib](docs/lib).
+
+```koli
+use fs
+use json
+
+fn main() {
+    let d = try json.parse(try fs.read_file("package.json"))
+    let name = json.get(d, json.root(d), "name") else return
+    print(json.as_str(d, name) else "?")
+}
+```
+
+To use a crate written in Rust see [Calling Rust crates](docs/AI-GUIDE.md#calling-rust-crates) and the example with `regex` in [examples/rust-regex](examples/rust-regex).
+
 ## Build from source
 
 With [Rust](https://rustup.rs) (tested with 1.100.1): `cargo build --release`, then `target/release/koli`.
@@ -69,7 +88,7 @@ With [Rust](https://rustup.rs) (tested with 1.100.1): `cargo build --release`, t
 
 ## What is missing
 
-Not there yet: hash maps, types that contain themselves, files and program arguments, functions as values, generics, modules, calls to C libraries, optimized builds on Linux, macOS, ARM. Comments in the source code are in Italian for now.
+Not there yet: types that contain themselves, functions as values, generics (so `map` holds `i64` values), network libraries, a package manager, optimized builds on Linux, macOS, ARM. Calling Rust on Linux is written but not tested. Comments in the source code are in Italian for now.
 
 ## Tests
 

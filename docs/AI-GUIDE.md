@@ -5,7 +5,7 @@ This page is all you need to write correct koli. Every example here is compiled 
 ## The rules that matter most
 
 1. One statement per line, no `;`. A block with a single statement may stay on one line: `if x < 0 { return 0 }`.
-2. A program starts at `fn main() { }`. There are no methods, macros, generics, closures or exceptions.
+2. A program starts at `fn main() { }`. Libraries come with `use NAME`. There are no methods, macros, generics, closures or exceptions.
 3. No shadowing: a name that is visible cannot be declared again.
 4. No implicit conversions: use `to_f64(i)`, `to_i64(x)`, `to_str(x)`.
 5. Overflow, bad indexes and division by zero stop the program with the position of the error. They never give a wrong result silently.
@@ -246,49 +246,124 @@ fn main() {
 
 `par for` splits the array into parts of the given size, one per iteration. `len(out)` must be `n * 2`. The result is always the same as with a normal loop.
 
-## Using other files
+## Libraries
 
-`use json` uses a library included in koli, `use "shapes.koli"` a file next to the one that says it. Both go before every other declaration. Names are written `module.name`: `shapes.area(c)`, `shapes.Circle(r: 1.0)`. There is no `as`, and no private names. `koli check --lib FILE` checks a file that has no `main`.
+`use NAME` goes before every other declaration and gives a library included in koli; call it as `NAME.function(...)`. The program needs no download and no extra file.
 
-## Calling Rust
+```koli
+use json
+use map
+use text
+
+fn main() {
+    var count = map.text()
+    for w in fields("the cat and the dog and the bird") {
+        map.add(mut count, w, 1)
+    }
+    for w in map.keys(count) {
+        print(text.pad_right(w, 5, "."), map.get(count, w) else 0)
+    }
+    let d = json.parse("{\"name\": \"pen\", \"tags\": [1, 2]}") else err {
+        print(err)
+        return
+    }
+    let root = json.root(d)
+    let name = json.get(d, root, "name") else return
+    print(json.as_str(d, name) else "no name")
+}
+```
+
+```output
+the..3
+cat..1
+and..2
+dog..1
+bird.1
+pen
+```
+
+| Library | Main functions |
+|---|---|
+| `text` | `replace(s, from, to)` `upper` `lower` `repeat(s, n)` `pad_left(s, width, fill)` `pad_right` `lines(s)` `contains(s, part)` `count(s, part)` `last_index_of` `reverse` `strip_prefix` `strip_suffix` (a `str?`) `split_once(s, sep)` (a `text.Split?` with `left`, `right`) |
+| `map` | keys `str`, values `i64`: `text()` makes an empty `map.Text`, `set(mut m, k, v)` `get(m, k)` (an `i64?`) `has` `add(mut m, k, amount)` `remove(mut m, k)` (a `bool`) `size` `keys(m)` in insertion order. Keys `i64`: `int()`, `set_int`, `get_int` and so on. For other values store an index into an array |
+| `heap` | priority queue, smallest key first: `new()` `add(mut h, key, value)` `take(mut h)` and `peek(h)` (a `heap.Entry?` with `key`, `value`) `size` |
+| `json` | `parse(s)` (a `json.Doc!`), then nodes are `i64`: `root(d)` `kind(d, n)` `get(d, n, name)` `at(d, n, i)` `size` `key(d, n, i)` `as_i64` `as_f64` `as_str` `as_bool` `write(d, n)`. To build: `new()`, `add_i64(mut d, v)`, `add_str`, `add_array(mut d, nodes)`, `add_object(mut d, keys, nodes)` |
+| `csv` | `parse(s)` (a `[[str]]!`) `write(rows)` `column(rows, name)` `parse_with(s, sep)` |
+| `base64`, `hex` | `encode(s)` `decode(s)` (a `str!`); `base64.encode_url`, `base64.decode_url` |
+| `hash` | `sha256(s)` and `hmac_sha256(key, s)` in hex, `sha256_bytes` `crc32` `fnv1a` |
+| `rand` | `new(seed)` makes a `rand.Rng`: `next(mut r)` `below(mut r, n)` `between(mut r, from, to)` `unit(mut r)` in [0, 1) `chance(mut r, p)` `shuffle(mut r, mut a)`. Not for passwords or keys |
+| `math` | `sin` `cos` `tan` `atan2` `exp` `ln` `log10` `pow` `floor` `ceil` `round` `trunc` `pi()` on `f64`; `gcd` `lcm` `powi` `pow_mod` `isqrt` `clamp` `sign` `is_prime` on `i64` |
+| `fs` | `read_file(path)` (a `str!`) `write_file(path, data)` `append_file` `remove_file` `make_dir` `list_dir` (a `[str]!`) `exists` `join_path` `file_name` `extension` |
+| `env` | `args()` (a `[str]`; `koli run FILE -- a b`) `env_var(name)` (a `str?`) `exit(code)` |
+| `time` | `now_ms()` `ticks_ns()` `sleep_ms(ms)` `iso(ms)` `date(ms)` |
+| `io` | `read_line()` (a `str?`, `none` at the end) `eprint(s)` |
+
+Each one has a page in [docs/lib](https://github.com/tempestrimuru0/koli/tree/main/docs/lib).
+
+## Using your own files
+
+`use "shapes.koli"` uses a file next to the one that says it. Names are written `module.name`: `shapes.area(c)`, `shapes.Circle(r: 1.0)`. There is no `as`, and there are no private names. `koli check --lib FILE` checks a file that has no `main`.
+
+## Calling Rust crates
+
+Any Rust crate can be used through a small Rust library that says which functions to show. It needs Rust installed to build, not to run. Next to `main.koli` make a folder, here `words`:
+
+```toml
+# words/Cargo.toml
+[package]
+name = "words"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+regex = "1"
+koli-ffi = { git = "https://github.com/tempestrimuru0/koli" }
+```
+
+```rust
+// words/src/lib.rs
+use regex::Regex;
+
+koli_ffi::export! {
+    fn find_all(pattern: &str, text: &str) -> Result<Vec<String>, regex::Error> {
+        let found = Regex::new(pattern)?;
+        Ok(found.find_iter(text).map(|m| m.as_str().to_string()).collect())
+    }
+}
+```
+
+and declare the same functions in koli, in a block with the name of the folder:
 
 ```koli
 extern "words" {
     fn find_all(pattern: str, text: str) -> [str]!
 }
-```
 
-`words` is a folder next to the file: a Rust crate of type `cdylib` that uses `koli-ffi` (`rust/koli-ffi` in the koli repository, with `koli_ffi::export! { fn ... }`), or a ready `words.dll` (`libwords.so` on Linux). koli builds the crate with `cargo`, and `koli build` copies the library next to the program. Parameters: `i64 f64 bool str [i64] [f64] [str]`, without `mut` or `own`. Returns: the same, `T?`, `T!`, `-> !` or nothing. `extern` calls are not allowed in a `par for`. See `examples/rust-regex`.
-
-## Counting without a map
-
-koli has no hash map yet. Sort, then walk equal neighbours: it is fast and always in order.
-
-```koli
 fn main() {
-    var words = fields("the cat and the dog and the bird")
-    sort(mut words)
-    var i = 0
-    while i < len(words) {
-        var j = i
-        while j < len(words) and words[j] == words[i] {
-            j += 1
-        }
-        print(words[i], " ", j - i)
-        i = j
+    for w in try find_all("[0-9]+", "a1 b22") {
+        print(w)
     }
 }
 ```
 
-```output
-and 2
-bird 1
-cat 1
-dog 1
-the 3
-```
+`koli run main.koli` builds the crate and runs the program. `koli build` puts `words.dll` next to the program: give both files.
 
-For small whole numbers use an array as a table: `count[x] += 1`. To sort by something else, sort an array of `str` or `i64` keys built for the purpose.
+| koli | Rust parameter | Rust return |
+|---|---|---|
+| `i64`, `f64`, `bool` | the same | the same |
+| `str` | `&str`, `&[u8]` | `String`, `Vec<u8>` |
+| `[i64]`, `[f64]`, `[str]` | `&[i64]`, `&[f64]`, `Vec<&str>` | `Vec<i64>`, `Vec<f64>`, `Vec<String>` |
+| `T?` | | `Option<T>` |
+| `T!`, `-> !` | | `Result<T, E>`, `Result<(), E>` |
+
+Other types do not cross: send a struct as its fields or as JSON. Parameters have no `mut` and no `own`. A call costs some tens of nanoseconds, so give Rust whole jobs, not single steps of a loop. `extern` calls are not allowed in a `par for`.
+
+## Counting and sorting
+
+To count things use `map`, as above; for small whole numbers use an array as a table: `count[x] += 1`. For results in order sort the keys: `var k = map.keys(m)`, then `sort(mut k)`. To sort by something else, sort an array of `str` or `i64` keys built for the purpose, or use `heap`.
 
 ## Mistakes models make
 
@@ -303,6 +378,8 @@ For small whole numbers use an array as a table: `count[x] += 1`. To sort by som
 | `let row = g[i]` then `push(mut out, row)` | `push(mut out, copy(g[i]))` |
 | `parse_i64(s) + 1` | `(parse_i64(s) else 0) + 1` |
 | declaring `i` again in an inner loop | a different name |
+| `import json`, `use "json"` | `use json` |
+| `m.get(k)` on a map | `map.get(m, k)` |
 
 ## Making it fast
 
