@@ -109,8 +109,8 @@ fn clean(dirs: &[&Path]) {
     }
 }
 
-/// L'eseguibile da una cartella vuota e con un ambiente nudo: su Windows resta il
-/// solo necessario al sistema.
+/// L'eseguibile da una cartella vuota e con un ambiente nudo: resta il solo
+/// necessario al sistema.
 fn bare(exe: &Path, empty: &Path) -> Command {
     let mut command = Command::new(exe);
     command.current_dir(empty).env_clear();
@@ -119,6 +119,8 @@ fn bare(exe: &Path, empty: &Path) -> Command {
         command
             .env("PATH", format!("{root}\\System32;{root}"))
             .env("SystemRoot", &root);
+    } else {
+        command.env("PATH", "/usr/bin:/bin");
     }
     command
 }
@@ -149,13 +151,17 @@ impl Engine {
 
 /// Vero se `koli build` trova LLVM.
 fn llvm_available() -> bool {
-    let dir = fresh("sonda");
-    let file = source(&dir, "sonda.koli", "fn main() {\n}\n");
-    let exe = dir.join("sonda").with_extension(EXE);
-    let o = koli(&["build", str_of(&file), "-o", str_of(&exe)]);
-    let found = text(&o.stderr).trim_end() == Engine::Llvm.note();
-    clean(&[&dir]);
-    found
+    // Una volta sola: più prove insieme si contenderebbero la cartella della sonda.
+    static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| {
+        let dir = fresh("sonda");
+        let file = source(&dir, "sonda.koli", "fn main() {\n}\n");
+        let exe = dir.join("sonda").with_extension(EXE);
+        let o = koli(&["build", str_of(&file), "-o", str_of(&exe)]);
+        let found = text(&o.stderr).trim_end() == Engine::Llvm.note();
+        clean(&[&dir]);
+        found
+    })
 }
 
 fn build(source: &Path, exe: &Path, engine: Engine) {

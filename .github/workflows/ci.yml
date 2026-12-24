@@ -47,7 +47,7 @@ jobs:
             ~/.cargo/git
             target
           key: cranelift-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo test --release
+      - run: cargo test --release --no-fail-fast
       - run: cargo build --release
       - name: Rust example, glibc versions, package and installer
         run: sh .github/linux-checks.sh
@@ -75,7 +75,7 @@ jobs:
           target/release/koli build examples/sudoku.koli -o /tmp/sudoku 2>&1 | grep -x 'koli: code generated with LLVM'
           /tmp/sudoku > /dev/null
       - name: Suite, run on LLVM
-        run: cargo test --release
+        run: cargo test --release --no-fail-fast
         env:
           KOLI_ENGINE: llvm
       - name: Every program, built and run
@@ -98,4 +98,4 @@ jobs:
             target
           key: windows-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --release
+      - run: cargo test --release --no-fail-fast
