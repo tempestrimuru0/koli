@@ -1,4 +1,4 @@
-//! `extern "koli"`: ogni funzione nativa sui due motori e in `.exe`. Le librerie
+//! `extern "koli"`: ogni funzione nativa sui due motori e negli eseguibili. Le librerie
 //! incluse le avvolgono; qui si dichiarano direttamente, con `KOLI_TEST_NATIVE`.
 
 use std::io::Write;
@@ -76,24 +76,22 @@ fn ways(program: &Path, name: &str) -> Vec<(String, Command)> {
         run.args(engine).arg(program).arg("--").args(args);
         ways.push((engine.join(" "), run));
     }
-    if cfg!(windows) {
-        for (kind, extra) in [("exe", &[][..]), ("exe --fast", &["--fast"])] {
-            let dir = fresh(&format!("build {name} {kind}"));
-            let exe = dir.join("p.exe");
-            let o = koli()
-                .arg("build")
-                .args(extra)
-                .arg(program)
-                .arg("-o")
-                .arg(&exe)
-                .env("KOLI_TEST_NATIVE", "1")
-                .output()
-                .expect("koli");
-            assert!(o.status.success(), "{}", text(&o.stderr));
-            let mut run = Command::new(exe);
-            run.args(args);
-            ways.push((kind.to_string(), run));
-        }
+    for (kind, extra) in [("exe", &[][..]), ("exe --fast", &["--fast"])] {
+        let dir = fresh(&format!("build {name} {kind}"));
+        let exe = dir.join(format!("p{}", std::env::consts::EXE_SUFFIX));
+        let o = koli()
+            .arg("build")
+            .args(extra)
+            .arg(program)
+            .arg("-o")
+            .arg(&exe)
+            .env("KOLI_TEST_NATIVE", "1")
+            .output()
+            .expect("koli");
+        assert!(o.status.success(), "{}", text(&o.stderr));
+        let mut run = Command::new(exe);
+        run.args(args);
+        ways.push((kind.to_string(), run));
     }
     ways
 }

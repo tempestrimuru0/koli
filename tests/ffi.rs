@@ -1,4 +1,5 @@
-//! `extern`: la crate di prova in `tests/ffi/probe`, sui due motori e in `.exe`.
+//! `extern`: la crate di prova in `tests/ffi/probe`, sui due motori e negli
+//! eseguibili.
 //! Serve `cargo`; la rete no, `koli-ffi` si usa per percorso.
 
 use std::path::{Path, PathBuf};
@@ -82,24 +83,25 @@ fn every_type_on_both_engines() {
 fn bare(exe: &Path) -> Output {
     let empty = fixture().join("vuota");
     std::fs::create_dir_all(&empty).expect("cartella");
-    let root = std::env::var("SystemRoot").expect("SystemRoot");
-    Command::new(exe)
-        .current_dir(empty)
-        .env_clear()
-        .env("PATH", format!("{root}\\System32;{root}"))
-        .env("SystemRoot", &root)
-        .output()
-        .expect("eseguibile")
+    let mut command = Command::new(exe);
+    command.current_dir(empty).env_clear();
+    if cfg!(windows) {
+        let root = std::env::var("SystemRoot").expect("SystemRoot");
+        command
+            .env("PATH", format!("{root}\\System32;{root}"))
+            .env("SystemRoot", &root);
+    }
+    command.output().expect("eseguibile")
 }
 
-#[cfg(windows)]
 #[test]
 fn executables_load_the_library_next_to_them() {
     let program = fixture().join("types.koli");
     for (name, fast) in [("veloce", true), ("llvm", false)] {
         let out = fixture().join(name);
         std::fs::create_dir_all(&out).expect("cartella");
-        let exe = out.join("types.exe");
+        let suffix = std::env::consts::EXE_SUFFIX;
+        let exe = out.join(format!("types{suffix}"));
         let mut args = vec!["build", str_of(&program), "-o", str_of(&exe)];
         if fast {
             args.push("--fast");
@@ -109,7 +111,12 @@ fn executables_load_the_library_next_to_them() {
             let o = koli(&args);
             assert!(o.status.success(), "{}", text(&o.stderr));
         }
-        let dll = out.join("probe.dll");
+        let library = if cfg!(windows) {
+            "probe.dll"
+        } else {
+            "libprobe.so"
+        };
+        let dll = out.join(library);
         assert!(dll.is_file());
         // Un file di altri con lo stesso nome non si copre.
         let ours = std::fs::read(&dll).expect("libreria");
@@ -121,6 +128,14 @@ fn executables_load_the_library_next_to_them() {
         let o = bare(&exe);
         assert!(o.status.success(), "{}", text(&o.stderr));
         assert_eq!(text(&o.stdout), expected());
+        // Programma e libreria spostati insieme in un'altra cartella.
+        let moved = fixture().join(format!("{name} spostato"));
+        let _ = std::fs::remove_dir_all(&moved);
+        std::fs::rename(&out, &moved).expect("spostamento");
+        let o = bare(&moved.join(format!("types{suffix}")));
+        assert!(o.status.success(), "{}", text(&o.stderr));
+        assert_eq!(text(&o.stdout), expected());
+        std::fs::rename(&moved, &out).expect("spostamento");
         std::fs::remove_file(&dll).expect("libreria");
         let o = bare(&exe);
         let err = text(&o.stderr);
@@ -247,4 +262,20 @@ fn cargo_ignores_the_configuration_of_the_current_folder() {
         .expect("koli");
     let err = text(&o.stderr);
     assert!(o.status.success(), "{err}");
+}
+
+/// Senza `.exe` il programma può chiamarsi come la libreria da copiargli accanto:
+/// la copia lo sovrascriverebbe.
+#[cfg(unix)]
+#[test]
+fn a_program_cannot_take_the_name_of_its_library() {
+    let out = fixture().join("omonimo");
+    std::fs::create_dir_all(&out).expect("cartella");
+    let program = fixture().join("types.koli");
+    let exe = out.join("libprobe.so");
+    let o = koli(&["build", "--fast", str_of(&program), "-o", str_of(&exe)]);
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(err.contains("is the name of the library `probe`"), "{err}");
+    assert!(!exe.exists());
 }
