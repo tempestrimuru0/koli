@@ -2035,6 +2035,8 @@ fn check_a_library_and_json() {
     );
     for line in text(&both.stdout).lines() {
         assert_eq!(line.matches("\"file\":").count(), 1, "{line}");
+    }
+}
 
 /// Un sorgente ostile non può scrivere nel terminale di chi fa `koli check`: i
 /// caratteri di controllo citati nelle diagnostiche escono come testo.
