@@ -2070,3 +2070,15 @@ fn long_borrow_chains_are_checked_quickly() {
     let o = koli(&["check"], &temp("borrow_chain.koli", &src));
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
 }
+
+/// `C:nome` non è un percorso relativo al file che lo usa: parte dalla cartella
+/// corrente di quell'unità.
+#[cfg(windows)]
+#[test]
+fn use_refuses_a_path_relative_to_a_drive() {
+    let file = temp("drive_use.koli", "use \"C:name.koli\"\nfn main() {}\n");
+    let o = koli(&["check"], &file);
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(err.contains("the path of a `use` is relative"), "{err}");
+}

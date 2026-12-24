@@ -196,7 +196,12 @@ impl Loader {
                 let Some(dir) = &self.units[by].dir else {
                     return Err(refused("an included library cannot use a file"));
                 };
-                if Path::new(&written).has_root() || written.contains('\0') {
+                // `C:nome` non ha la radice, ma parte dalla cartella corrente di `C:`.
+                let drive = matches!(
+                    Path::new(&written).components().next(),
+                    Some(std::path::Component::Prefix(_))
+                );
+                if Path::new(&written).has_root() || drive || written.contains('\0') {
                     return Err(refused("the path of a `use` is relative"));
                 }
                 let shown = if dir.is_empty() {
