@@ -59,7 +59,7 @@ fn main() -> ExitCode {
             .filter(|h| h[0] == header::MAGIC);
         let symbols = shared::runtime_symbols();
         let Some(h) = found.filter(|h| h[header::SLOT_COUNT] == symbols.len() as u64 + 1) else {
-            eprintln!("koli: eseguibile non valido");
+            eprintln!("koli: invalid executable");
             return ExitCode::from(1);
         };
         let at = |word: usize| base.add(h[word] as usize);
@@ -77,7 +77,7 @@ fn main() -> ExitCode {
         }
         let types = std::slice::from_raw_parts(at(header::TYPES_AT), h[header::TYPES_LEN] as usize);
         let Some(descs) = heap::decode(types) else {
-            eprintln!("koli: eseguibile non valido");
+            eprintln!("koli: invalid executable");
             return ExitCode::from(1);
         };
         // La tabella serve finché il programma gira, anche ai thread di un `par for`.
@@ -94,7 +94,7 @@ fn main() -> ExitCode {
     match worker.map(std::thread::JoinHandle::join) {
         Ok(Ok(())) => ExitCode::SUCCESS,
         _ => {
-            eprintln!("koli: errore interno");
+            eprintln!("koli: internal error");
             ExitCode::from(1)
         }
     }

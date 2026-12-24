@@ -116,13 +116,13 @@ pub extern "C" fn koli_trap(code: i64, pos: i64) -> ! {
 /// Stampa il trap ed esce con 101.
 pub fn die(code: i64, pos: i64) -> ! {
     let msg = match code {
-        T_OVERFLOW => "overflow intero",
-        T_DIV_ZERO => "divisione per zero",
-        T_INDEX => "indice fuori dai limiti",
-        T_LENGTH => "lunghezza non valida o memoria esaurita",
-        T_CONVERSION => "conversione non valida",
+        T_OVERFLOW => "integer overflow",
+        T_DIV_ZERO => "division by zero",
+        T_INDEX => "index out of bounds",
+        T_LENGTH => "invalid length or out of memory",
+        T_CONVERSION => "invalid conversion",
         T_PANIC => "",
-        _ => "divisione in parti non valida per `par for`",
+        _ => "invalid split into parts for `par for`",
     };
     let _ = std::io::stdout().flush();
     let (file, (line, col)) = match SOURCE.get() {
@@ -182,7 +182,7 @@ pub fn corrupted() -> ! {
     let _ = std::io::stdout().flush();
     let _ = writeln!(
         std::io::stderr(),
-        "koli: errore interno: memoria di un array o di una stringa non valida"
+        "koli: internal error: invalid memory of an array or a string"
     );
     std::process::exit(1);
 }

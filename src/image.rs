@@ -70,7 +70,7 @@ impl Image {
             functions
                 .get(&id)
                 .copied()
-                .ok_or_else(|| format!("funzione {id} non definita"))
+                .ok_or_else(|| format!("function {id} not defined"))
         };
 
         let mut refs = Vec::new();
@@ -102,14 +102,14 @@ impl Image {
                         } else {
                             let at = objects
                                 .get(&id)
-                                .ok_or_else(|| format!("dato {id} non definito"))?;
+                                .ok_or_else(|| format!("data {id} not defined"))?;
                             Target::Data(*at)
                         }
                     }
                     ModuleRelocTarget::FunctionOffset(id, offset) => {
                         Target::Code(function(id)? + offset as usize)
                     }
-                    ref other => return Err(format!("riferimento non gestito: {other}")),
+                    ref other => return Err(format!("reference not handled: {other}")),
                 };
                 // Un import si legge dal suo posto; tutto il resto è vicino.
                 match (r.kind, matches!(target, Target::Slot(_))) {
@@ -121,7 +121,7 @@ impl Image {
                     (Reloc::X86GOTPCRel4, false) if at >= 2 && code[at - 2] == 0x8b => {
                         code[at - 2] = 0x8d;
                     }
-                    (kind, _) => return Err(format!("rilocazione non gestita: {kind:?}")),
+                    (kind, _) => return Err(format!("relocation not handled: {kind:?}")),
                 }
                 refs.push(Ref {
                     at,
@@ -224,7 +224,7 @@ impl Module for Image {
         let bytes = match &data.init {
             Init::Bytes { contents } => contents.to_vec(),
             Init::Zeros { size } => vec![0; *size],
-            Init::Uninitialized => panic!("dato senza contenuto"),
+            Init::Uninitialized => panic!("data without content"),
         };
         match self.data.insert(id, (data.align.unwrap_or(1), bytes)) {
             None => Ok(()),

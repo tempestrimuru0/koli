@@ -338,7 +338,7 @@ pub unsafe extern "C" fn koli_panic(word: i64, tail: i64, pos: i64) -> ! {
 pub unsafe extern "C" fn koli_fail(word: i64, tail: i64) -> ! {
     let s = Str { word, tail };
     let _ = std::io::stdout().flush();
-    let mut line = b"errore: ".to_vec();
+    let mut line = b"error: ".to_vec();
     line.extend_from_slice(bytes(&s));
     line.push(b'\n');
     let _ = std::io::stderr().write_all(&line);

@@ -73,7 +73,7 @@ fn get32(b: &[u8], at: usize) -> usize {
 }
 
 fn put32(b: &mut [u8], at: usize, value: usize) -> Result<(), String> {
-    let value = u32::try_from(value).map_err(|_| "eseguibile troppo grande")?;
+    let value = u32::try_from(value).map_err(|_| "executable too large")?;
     b[at..at + 4].copy_from_slice(&value.to_le_bytes());
     Ok(())
 }
@@ -93,7 +93,7 @@ struct Pe {
 
 impl Pe {
     fn read(b: &[u8]) -> Result<Pe, String> {
-        let bad = || "il programma base non è un eseguibile x64 valido".to_string();
+        let bad = || "the base program is not a valid x64 executable".to_string();
         if b.len() < 0x200 || &b[..2] != b"MZ" {
             return Err(bad());
         }
@@ -109,7 +109,7 @@ impl Pe {
         let headers = get32(b, optional + 60);
         let room = b.get(next_header..next_header + 3 * 40);
         if next_header + 3 * 40 > headers || !room.is_some_and(|r| r.iter().all(|&x| x == 0)) {
-            return Err("il programma base non ha posto per altre sezioni".into());
+            return Err("the base program has no room for more sections".into());
         }
         let end = (0..sections)
             .map(|i| {
@@ -163,26 +163,26 @@ pub fn link(stub: &[u8], object: &Object, file: &str, src: &str) -> Result<Vec<u
                     .iter()
                     .position(|(n, _)| n == name)
                     .or_else(|| (name == TYPES).then_some(symbols.len()))
-                    .ok_or_else(|| format!("simbolo {name} assente dal runtime"))?;
+                    .ok_or_else(|| format!("symbol {name} missing from the runtime"))?;
                 data_rva + 8 * index
             }
         };
         let value = i32::try_from(target as i64 + r.addend - from as i64)
-            .map_err(|_| "eseguibile troppo grande")?;
+            .map_err(|_| "executable too large")?;
         Ok(value.to_le_bytes())
     };
     let mut text = object.code.clone();
     for r in &object.refs {
         let value = resolve(r, text_rva + r.at)?;
         text.get_mut(r.at..r.at + 4)
-            .ok_or("riferimento fuori dal codice")?
+            .ok_or("reference outside the code")?
             .copy_from_slice(&value);
     }
     for r in &object.data_refs {
         let value = resolve(r, const_rva + data_at + r.at)?;
         constants
             .get_mut(data_at + r.at..data_at + r.at + 4)
-            .ok_or("riferimento fuori dai dati")?
+            .ok_or("reference outside the data")?
             .copy_from_slice(&value);
     }
 

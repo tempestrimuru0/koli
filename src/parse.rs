@@ -77,8 +77,8 @@ impl Parser<'_> {
     fn found(&self) -> String {
         let s = self.span();
         match self.peek() {
-            Tok::Newline => "fine riga".into(),
-            Tok::Eof => "fine file".into(),
+            Tok::Newline => "end of line".into(),
+            Tok::Eof => "end of file".into(),
             _ => format!("`{}`", &self.src[s.start as usize..s.end as usize]),
         }
     }
@@ -87,7 +87,7 @@ impl Parser<'_> {
         Diag::new(
             "E0201",
             self.span(),
-            format!("atteso {what}, trovato {}", self.found()),
+            format!("expected {what}, found {}", self.found()),
         )
     }
 
@@ -111,9 +111,9 @@ impl Parser<'_> {
             return Err(Diag::new(
                 "E0202",
                 self.span(),
-                format!("annidamento oltre il limite di {MAX_DEPTH}"),
+                format!("nesting deeper than the limit of {MAX_DEPTH}"),
             )
-            .help("spezza l'espressione con `let` o sposta i blocchi in una funzione"));
+            .help("split the expression with `let` or move the blocks to a function"));
         }
         Ok(())
     }
@@ -124,7 +124,7 @@ impl Parser<'_> {
                 name,
                 span: self.bump(),
             }),
-            _ => Err(self.unexpected("un nome")),
+            _ => Err(self.unexpected("a name")),
         }
     }
 
@@ -133,7 +133,7 @@ impl Parser<'_> {
             Tok::I64 => Scalar::I64,
             Tok::F64 => Scalar::F64,
             Tok::Bool => Scalar::Bool,
-            _ => return Err(self.unexpected("un tipo `i64`, `f64` o `bool`")),
+            _ => return Err(self.unexpected("a type `i64`, `f64` or `bool`")),
         };
         self.bump();
         Ok(s)
@@ -148,7 +148,7 @@ impl Parser<'_> {
                 Ok(ValueName::Str)
             }
             _ => {
-                Err(self.unexpected("un tipo: `i64`, `f64`, `bool`, `str` o il nome di una struct"))
+                Err(self.unexpected("a type: `i64`, `f64`, `bool`, `str` or the name of a struct"))
             }
         }
     }
@@ -172,8 +172,8 @@ impl Parser<'_> {
         self.bump();
         if matches!(self.peek(), Tok::Question | Tok::Bang) {
             return Err(
-                Diag::new("E0703", self.span(), "`?` e `!` non si combinano")
-                    .help("un errore con altri dati si fa con un `enum`"),
+                Diag::new("E0703", self.span(), "`?` and `!` cannot be combined")
+                    .help("for an error with more data use an `enum`"),
             );
         }
         Ok(ty)
@@ -272,9 +272,9 @@ impl Parser<'_> {
                     return Err(Diag::new(
                         "E0205",
                         self.span(),
-                        format!("attesa fine riga, trovato {}", self.found()),
+                        format!("expected end of line, found {}", self.found()),
                     )
-                    .help("scrivi un solo ramo per riga"))
+                    .help("write one arm per line"))
                 }
             }
         }
@@ -319,7 +319,7 @@ impl Parser<'_> {
                 }
                 Ok(Pattern::Literals(literals))
             }
-            _ => Err(self.unexpected("un caso, un letterale o `else`")),
+            _ => Err(self.unexpected("a case, a literal or `else`")),
         }
     }
 
@@ -441,9 +441,9 @@ impl Parser<'_> {
                     return Err(Diag::new(
                         "E0205",
                         self.span(),
-                        format!("attesa fine riga, trovato {}", self.found()),
+                        format!("expected end of line, found {}", self.found()),
                     )
-                    .help("scrivi una sola istruzione per riga"))
+                    .help("write one statement per line"))
                 }
             }
         }
@@ -611,10 +611,10 @@ impl Parser<'_> {
             }
             Tok::Else => {
                 return Err(self
-                    .unexpected("un'istruzione")
-                    .help("`else` va sulla stessa riga della `}`"))
+                    .unexpected("a statement")
+                    .help("`else` goes on the same line as the `}`"))
             }
-            _ => return Err(self.unexpected("un'istruzione")),
+            _ => return Err(self.unexpected("a statement")),
         };
         Ok(Stmt {
             kind,
@@ -624,13 +624,13 @@ impl Parser<'_> {
 
     fn par_for(&mut self) -> PResult<StmtKind> {
         self.expect(Tok::Par, "`par`")?;
-        self.expect(Tok::For, "`for` dopo `par`")?;
+        self.expect(Tok::For, "`for` after `par`")?;
         let name = self.ident()?;
         self.expect(Tok::In, "`in`")?;
         let start = self.expr()?;
         self.expect(Tok::DotDot, "`..`")?;
         let end = self.expr()?;
-        self.expect(Tok::Comma, "`, riga in mut array by n`")?;
+        self.expect(Tok::Comma, "`, row in mut array by n`")?;
         let row = self.ident()?;
         self.expect(Tok::In, "`in`")?;
         self.expect(Tok::Mut, "`mut`")?;
@@ -716,9 +716,9 @@ impl Parser<'_> {
     fn else_value(&mut self, e: Expr) -> PResult<Expr> {
         let start = e.span;
         if self.starts_exit() || *self.peek() == Tok::LBrace {
-            return Err(self
-                .unexpected("un valore dopo `else`")
-                .help("`else` con `return` o con un blocco va dopo `let`: salva prima il valore"));
+            return Err(self.unexpected("a value after `else`").help(
+                "`else` with `return` or with a block goes after `let`: save the value first",
+            ));
         }
         let other = self.expr()?;
         Ok(Expr {
@@ -787,9 +787,9 @@ impl Parser<'_> {
             return Err(Diag::new(
                 "E0203",
                 self.span(),
-                "`and` e `or` nella stessa espressione richiedono parentesi",
+                "`and` and `or` in the same expression need parentheses",
             )
-            .help("per esempio `(a and b) or c`"));
+            .help("for example `(a and b) or c`"));
         }
         self.depth -= 1;
         Ok(chain(first, rest))
@@ -830,8 +830,8 @@ impl Parser<'_> {
         let rhs = self.add()?;
         if self.cmp_op().is_some() {
             return Err(
-                Diag::new("E0204", self.span(), "i confronti non si concatenano")
-                    .help("scrivi `a < b and b < c`"),
+                Diag::new("E0204", self.span(), "comparisons cannot be chained")
+                    .help("write `a < b and b < c`"),
             );
         }
         Ok(chain(first, vec![(op, span, rhs)]))
@@ -908,7 +908,7 @@ impl Parser<'_> {
         let kind = match self.peek().clone() {
             Tok::Int(v) => {
                 let v = i64::try_from(v).map_err(|_| {
-                    Diag::new("E0103", start, "letterale intero fuori intervallo per i64")
+                    Diag::new("E0103", start, "integer literal out of range for i64")
                 })?;
                 self.bump();
                 ExprKind::Int(v)
@@ -974,7 +974,7 @@ impl Parser<'_> {
                 return self.suffixes(e);
             }
             Tok::Ident(_) => return self.place(),
-            _ => return Err(self.unexpected("un'espressione")),
+            _ => return Err(self.unexpected("an expression")),
         };
         let e = Expr {
             kind,
@@ -1029,9 +1029,9 @@ impl Parser<'_> {
     /// Dopo una chiamata a istruzione o un letterale non c'è niente da indicizzare.
     fn check_no_suffix(&self) -> PResult<()> {
         if matches!(self.peek(), Tok::LBracket | Tok::Dot) {
-            return Err(self.unexpected("un operatore").help(
-                "si assegna e si indicizza a partire da un nome: salva prima il valore con `let`",
-            ));
+            return Err(self
+                .unexpected("an operator")
+                .help("assign to and index from a name: save the value first with `let`"));
         }
         Ok(())
     }

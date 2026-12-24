@@ -1678,7 +1678,7 @@ fn diagnostics_that_can_be_followed() {
         "fn main() {\n    var g = [[1]]\n    let b = g[0]\n    push(mut b, 5)\n}\n",
     );
     assert!(
-        lent.contains("error[E0507]") && lent.contains("`var x = copy(b)`, o modifica `g`"),
+        lent.contains("error[E0507]") && lent.contains("`var x = copy(b)`, or change `g`"),
         "{lent}"
     );
     // `var` su un posto è un errore solo: modificare il nome non ne aggiunge un altro.
@@ -1735,11 +1735,11 @@ fn an_error_from_main() {
     let cases = [
         (
             "fn f() -> i64! {\n    fail \"non trovato\"\n}\nfn main() {\n    print(\"prima\")\n    let x = try f()\n    print(x)\n}\n",
-            "errore: non trovato\n",
+            "error: non trovato\n",
         ),
         (
             "fn main() {\n    let why = \"direttamente, con un testo lungo\"\n    print(\"prima\")\n    fail why\n}\n",
-            "errore: direttamente, con un testo lungo\n",
+            "error: direttamente, con un testo lungo\n",
         ),
     ];
     for (src, want) in cases {

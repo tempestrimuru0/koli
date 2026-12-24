@@ -28,7 +28,7 @@ macro_rules! api {
                 Ok(Api { $($name: {
                     let name = CString::new(concat!("LLVM", stringify!($name))).expect("nome");
                     let f = find(&name)
-                        .ok_or_else(|| format!("manca la funzione {}", name.to_string_lossy()))?;
+                        .ok_or_else(|| format!("the function {} is missing", name.to_string_lossy()))?;
                     // SAFETY: la firma è quella dichiarata nell'API C di LLVM 23.
                     unsafe { std::mem::transmute::<Ptr, unsafe extern "C" fn($($arg),*) $(-> $ret)?>(f) }
                 },)* })
@@ -89,13 +89,13 @@ pub fn load() -> Result<Api, String> {
     let path = library();
     let shown = path.display();
     let help = format!(
-        "serve LLVM {MAJOR}; si installa con `winget install LLVM.LLVM`, \
-         oppure si indica `LLVM-C.dll` in KOLI_LLVM"
+        "LLVM {MAJOR} is needed; install it with `winget install LLVM.LLVM`, \
+         or set KOLI_LLVM to the path of `LLVM-C.dll`"
     );
     if !path.is_file() {
-        return Err(format!("LLVM non trovato in {shown}: {help}"));
+        return Err(format!("LLVM not found in {shown}: {help}"));
     }
-    let module = system::open(&path).ok_or_else(|| format!("{shown} non si carica: {help}"))?;
+    let module = system::open(&path).ok_or_else(|| format!("{shown} does not load: {help}"))?;
     let api = Api::from(|name| system::find(module, name))
         .map_err(|e| format!("{shown}: {e}: {help}"))?;
     let (mut major, mut minor, mut patch) = (0, 0, 0);
@@ -103,7 +103,7 @@ pub fn load() -> Result<Api, String> {
     unsafe { (api.GetVersion)(&mut major, &mut minor, &mut patch) };
     if major != MAJOR {
         return Err(format!(
-            "{shown} è la versione {major}.{minor}.{patch}: {help}"
+            "{shown} is version {major}.{minor}.{patch}: {help}"
         ));
     }
     Ok(api)

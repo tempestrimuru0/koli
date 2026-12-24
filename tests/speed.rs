@@ -38,7 +38,7 @@ fn ir(name: &str, kind: &str) -> Option<String> {
         .output()
         .expect("avvio di koli");
     let err = String::from_utf8_lossy(&o.stderr);
-    if err.contains("LLVM non trovato") {
+    if err.contains("LLVM not found") {
         return None;
     }
     assert!(o.status.success(), "{name}: {err}");

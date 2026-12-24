@@ -45,7 +45,7 @@ impl Ty {
             types::I32 => Ty::I32,
             types::I64 => Ty::I64,
             types::F64 => Ty::F64,
-            _ => return Err(format!("traduttore: tipo CLIF {t} non coperto")),
+            _ => return Err(format!("translator: CLIF type {t} not covered")),
         })
     }
 
@@ -398,7 +398,7 @@ impl<'a> Translation<'a> {
     /// La funzione chiamata da un riferimento.
     fn callee(&self, r: ir::FuncRef) -> Result<&'a str, String> {
         let ExternalName::User(n) = self.f.dfg.ext_funcs[r].name else {
-            return Err("traduttore: chiamata senza nome".into());
+            return Err("translator: call without a name".into());
         };
         let index = self.f.params.user_named_funcs()[n].index;
         Ok(&self.symbols.functions[&index])
@@ -413,7 +413,7 @@ impl<'a> Translation<'a> {
         {
             return Ok(self.f.params.user_named_funcs()[n].index);
         }
-        Err("traduttore: valore globale senza simbolo".into())
+        Err("translator: global value without a symbol".into())
     }
 
     /// Il tipo LLVM di ogni valore. Un puntatore si propaga per somme e `phi`.
@@ -465,7 +465,7 @@ impl<'a> Translation<'a> {
         // I parametri d'ingresso hanno i tipi della firma.
         let entry = self.f.dfg.block_params(self.blocks[0]);
         if entry.len() != self.sig.params.len() {
-            return Err("traduttore: parametri diversi dalla firma".into());
+            return Err("translator: parameters differ from the signature".into());
         }
         for (&v, &(t, _)) in entry.iter().zip(&self.sig.params) {
             self.types.insert(v, t);
@@ -698,7 +698,7 @@ impl<'a> Translation<'a> {
         let op = data.opcode();
         let args: Vec<Value> = dfg.inst_args(inst).to_vec();
         let results: Vec<Value> = dfg.inst_results(inst).to_vec();
-        let uncovered = || Err(format!("traduttore: istruzione {op} non coperta"));
+        let uncovered = || Err(format!("translator: instruction {op} not covered"));
         let r = results.first().copied();
         let name = r.map_or(String::new(), |v| format!("%{v}"));
         let flag = |me: &Self| {

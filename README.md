@@ -69,7 +69,7 @@ With [Rust](https://rustup.rs) (tested with 1.100.1): `cargo build --release`, t
 
 ## What is missing
 
-Not there yet: hash maps, types that contain themselves, files and program arguments, functions as values, generics, modules, calls to C libraries, optimized builds on Linux, macOS, ARM. Compiler messages and code comments are in Italian for now.
+Not there yet: hash maps, types that contain themselves, files and program arguments, functions as values, generics, modules, calls to C libraries, optimized builds on Linux, macOS, ARM. Comments in the source code are in Italian for now.
 
 ## Tests
 

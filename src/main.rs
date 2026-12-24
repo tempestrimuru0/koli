@@ -24,7 +24,7 @@ use diag::{Diag, LineMap};
 use shared::STACK;
 
 const USAGE: &str =
-    "uso: koli check [--json] FILE...\n     koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE\n     koli build [--fast] FILE -o PROGRAMMA.exe";
+    "usage: koli check [--json] FILE...\n       koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE\n       koli build [--fast] FILE -o PROGRAM.exe";
 
 struct Options {
     run: bool,
@@ -128,7 +128,7 @@ fn digests(list: &str, fast: bool) -> u8 {
         let digest = std::fs::read_to_string(file)
             .map_err(|e| e.to_string())
             .and_then(|src| {
-                let program = frontend(&src).map_err(|_| "non compila".to_string())?;
+                let program = frontend(&src).map_err(|_| "does not compile".to_string())?;
                 aot::executable(&program, file, &src, engine.as_ref(), None)
             })
             .map(|bytes| aot::digest(&bytes));
@@ -155,8 +155,8 @@ fn engine(fast: bool) -> Result<llvm::Exe, String> {
 fn build(o: &Options, out: &str, program: &check::TProgram, src: &str) -> u8 {
     let engine = engine(o.fast);
     match &engine {
-        Ok(_) => eprintln!("koli: codice generato con LLVM"),
-        Err(why) => eprintln!("koli: codice generato con Cranelift ({why})"),
+        Ok(_) => eprintln!("koli: code generated with LLVM"),
+        Err(why) => eprintln!("koli: code generated with Cranelift ({why})"),
     }
     let written = aot::executable(program, &o.file, src, engine.as_ref().ok(), o.emit.clone())
         .map_err(|e| (1, e))
@@ -211,7 +211,7 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
         return build(o, out, &program, src);
     }
     if o.refuse {
-        eprintln!("koli: {file}: compila, ed era atteso un errore");
+        eprintln!("koli: {file}: compiles, but an error was expected");
         return 0;
     }
     if !o.run {
@@ -288,7 +288,7 @@ fn one(o: &Options, file: &str) -> u8 {
         // Le posizioni sono in u32.
         Ok(s) if s.len() < u32::MAX as usize => s,
         Ok(_) => {
-            eprintln!("koli: {file}: file troppo grande");
+            eprintln!("koli: {file}: file too large");
             return 2;
         }
         Err(e) => {
@@ -307,7 +307,7 @@ fn one(o: &Options, file: &str) -> u8 {
     match code {
         Ok(Ok(code)) => code,
         _ => {
-            eprintln!("koli: errore interno del compilatore");
+            eprintln!("koli: internal compiler error");
             1
         }
     }

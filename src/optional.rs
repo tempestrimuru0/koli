@@ -83,8 +83,8 @@ impl Checker<'_> {
         self.err_help(
             "E0706",
             span,
-            format!("`{text}` è un `{name}`: il valore può mancare"),
-            format!("`if let x = {text} {{ ... }}`, oppure `{text} else ...`"),
+            format!("`{text}` is a `{name}`: the value may be missing"),
+            format!("`if let x = {text} {{ ... }}`, or `{text} else ...`"),
         );
         true
     }
@@ -94,8 +94,8 @@ impl Checker<'_> {
         let (kind, inner) = self.wrapper(want).expect("un `T?` o un `T!`");
         if is_none(e) && !self.visible.contains_key("none") {
             if kind == Wrap::Result {
-                let help = "con un errore si esce con `fail \"messaggio\"`";
-                let msg = format!("`{}` non ha `none`", self.type_name(want));
+                let help = "to leave with an error use `fail \"message\"`";
+                let msg = format!("`{}` has no `none`", self.type_name(want));
                 self.err_help("E0401", e.span, msg, help);
                 return None;
             }
@@ -126,7 +126,10 @@ impl Checker<'_> {
         let v = self.expr(e)?;
         let ty = v.ty?;
         let Some((kind, inner)) = self.wrapper(ty) else {
-            let msg = format!("qui serve un `T?` o un `T!`, non `{}`", self.type_name(ty));
+            let msg = format!(
+                "a `T?` or a `T!` is needed here, not `{}`",
+                self.type_name(ty)
+            );
             self.err("E0401", e.span, msg);
             return None;
         };
@@ -216,8 +219,8 @@ impl Checker<'_> {
                 self.err_help(
                     "E0401",
                     name.span,
-                    "un `T?` non ha un errore da leggere",
-                    "scrivi `else { ... }`",
+                    "a `T?` has no error to read",
+                    "write `else { ... }`",
                 );
                 self.declare(name, None, VarKind::Let);
             } else {
@@ -289,8 +292,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0515",
                 value.span(),
-                format!("`var` vuole un valore senza nome, non `{text}`"),
-                format!("scrivi `copy({text})`, o usa `let`"),
+                format!("`var` needs a value without a name, not `{text}`"),
+                format!("write `copy({text})`, or use `let`"),
             );
         }
     }
@@ -311,8 +314,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0704",
                 taken.keyword,
-                "un errore di un `T!` non si può ignorare in `while let`",
-                "usa `while true` con `try` dentro il ciclo",
+                "the error of a `T!` cannot be ignored in `while let`",
+                "use `while true` with `try` inside the loop",
             );
         }
         if taken.mutable {
@@ -372,8 +375,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0705",
                 taken.keyword,
-                "il blocco di `else` deve uscire",
-                "finiscilo con `return`, `break`, `continue`, `fail` o `panic(...)`",
+                "the `else` block must leave",
+                "end it with `return`, `break`, `continue`, `fail` or `panic(...)`",
             );
         }
         if let Some(root) = subject.root {
@@ -437,7 +440,7 @@ impl Checker<'_> {
             return None;
         };
         let Some((kind, _)) = self.wrapper(ty).filter(|w| w.0 == Wrap::Result) else {
-            let msg = format!("`{}` non può fallire", name.name);
+            let msg = format!("`{}` cannot fail", name.name);
             self.err("E0401", call.span, msg);
             self.block(body);
             return None;
@@ -476,7 +479,7 @@ impl Checker<'_> {
     /// `try e`: il valore, oppure la funzione esce con ciò che manca.
     pub(super) fn try_expr(&mut self, e: &Expr, span: Span) -> Option<TExpr> {
         if !self.pars.is_empty() {
-            self.err("E0605", span, "`try` non può uscire da un `par for`");
+            self.err("E0605", span, "`try` cannot leave a `par for`");
             return None;
         }
         let (value, kind, inner) = self.optional_value(e)?;
@@ -489,13 +492,8 @@ impl Checker<'_> {
                 Wrap::Optional => "?",
                 Wrap::Result => "!",
             };
-            let help = format!("la funzione deve restituire un `T{what}`, oppure usa `else`");
-            self.err_help(
-                "E0704",
-                span,
-                "`try` non può uscire da questa funzione",
-                help,
-            );
+            let help = format!("the function must return a `T{what}`, or use `else`");
+            self.err_help("E0704", span, "`try` cannot leave this function", help);
             return None;
         }
         // Di un contenitore si cede un nome intero; un posto vuole `copy`.
@@ -516,7 +514,7 @@ impl Checker<'_> {
             self.own(m)
         })?;
         if !self.pars.is_empty() {
-            self.err("E0605", span, "`fail` non può uscire da un `par for`");
+            self.err("E0605", span, "`fail` cannot leave a `par for`");
             return None;
         }
         let result = self
@@ -537,8 +535,8 @@ impl Checker<'_> {
         self.err_help(
             "E0704",
             span,
-            "`fail` vale solo in una funzione che può fallire",
-            "scrivi il ritorno come `-> T!`, o `-> !` senza valore",
+            "`fail` works only in a function that can fail",
+            "write the return type as `-> T!`, or `-> !` without a value",
         );
         None
     }
@@ -553,7 +551,7 @@ impl Checker<'_> {
         let v = self.expr(value)?;
         let ty = v.ty?;
         if !matches!(self.wrapper(ty), Some((Wrap::Optional, _))) {
-            let msg = format!("`{}` non è mai `none`", self.type_name(ty));
+            let msg = format!("`{}` is never `none`", self.type_name(ty));
             self.err("E0401", value.span, msg);
             return None;
         }

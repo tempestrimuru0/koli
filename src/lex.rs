@@ -121,9 +121,9 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                 return Err(Diag::new(
                     "E0101",
                     Span::new(start, start + 1),
-                    "carattere non ammesso `.`",
+                    "character not allowed `.`",
                 )
-                .help("scrivi le cifre su entrambi i lati del punto, per esempio `0.5`"));
+                .help("write digits on both sides of the point, for example `0.5`"));
             }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
@@ -189,7 +189,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Diag> {
                             return Err(Diag::new(
                                 "E0101",
                                 Span::new(start, start + ch.len_utf8()),
-                                format!("carattere non ammesso `{ch}`"),
+                                format!("character not allowed `{ch}`"),
                             ));
                         }
                     }
@@ -216,8 +216,8 @@ fn string(src: &str, i: &mut usize) -> Result<Tok, Diag> {
     *i += 1;
     loop {
         let unclosed = || {
-            Diag::new("E0104", Span::new(start, start + 1), "stringa non chiusa")
-                .help("chiudi con `\"` sulla stessa riga")
+            Diag::new("E0104", Span::new(start, start + 1), "unclosed string")
+                .help("close it with `\"` on the same line")
         };
         match b.get(*i) {
             None | Some(b'\n') => return Err(unclosed()),
@@ -238,9 +238,9 @@ fn string(src: &str, i: &mut usize) -> Result<Tok, Diag> {
                         return Err(Diag::new(
                             "E0105",
                             Span::new(*i, *i + 1 + ch.len_utf8()),
-                            format!("escape sconosciuto `\\{ch}`"),
+                            format!("unknown escape `\\{ch}`"),
                         )
-                        .help("sono ammessi `\\n`, `\\r`, `\\t`, `\\\"` e `\\\\`"));
+                        .help("allowed: `\\n`, `\\r`, `\\t`, `\\\"` and `\\\\`"));
                     }
                 });
                 *i += 2;
@@ -261,11 +261,15 @@ fn character(src: &str, i: &mut usize) -> Result<Tok, Diag> {
     let start = *i;
     let open = Span::new(start, start + 1);
     let unclosed = || {
-        Diag::new("E0104", open, "carattere non chiuso").help("chiudi con `'` sulla stessa riga")
+        Diag::new("E0104", open, "unclosed character").help("close it with `'` on the same line")
     };
     let invalid = || {
-        Diag::new("E0106", open, "tra apici va un solo carattere ASCII")
-            .help("per più caratteri usa una `str` tra virgolette")
+        Diag::new(
+            "E0106",
+            open,
+            "single quotes hold exactly one ASCII character",
+        )
+        .help("for more characters use a `str` in double quotes")
     };
     let (value, end) = match b.get(start + 1) {
         None | Some(b'\n' | b'\r') => return Err(unclosed()),
@@ -284,9 +288,9 @@ fn character(src: &str, i: &mut usize) -> Result<Tok, Diag> {
                     return Err(Diag::new(
                         "E0105",
                         Span::new(start + 1, start + 2 + ch.len_utf8()),
-                        format!("escape sconosciuto `\\{ch}`"),
+                        format!("unknown escape `\\{ch}`"),
                     )
-                    .help("sono ammessi `\\n`, `\\r`, `\\t`, `\\\"`, `\\'` e `\\\\`"));
+                    .help("allowed: `\\n`, `\\r`, `\\t`, `\\\"`, `\\'` and `\\\\`"));
                 }
             };
             (value, start + 3)
@@ -325,10 +329,8 @@ fn number(src: &str, i: &mut usize) -> Result<Tok, Diag> {
     // `0..n` resta intero + `..`
     if b.get(*i) == Some(&b'.') && b.get(*i + 1) != Some(&b'.') {
         if !b.get(*i + 1).is_some_and(u8::is_ascii_digit) {
-            return Err(
-                bad(*i + 1, "numero con la virgola senza cifre dopo il punto")
-                    .help("scrivi le cifre su entrambi i lati del punto, per esempio `1.0`"),
-            );
+            return Err(bad(*i + 1, "number without digits after the point")
+                .help("write digits on both sides of the point, for example `1.0`"));
         }
         *i += 1;
         digits(b, i);
@@ -346,21 +348,22 @@ fn number(src: &str, i: &mut usize) -> Result<Tok, Diag> {
     if b.get(*i)
         .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
     {
-        return Err(bad(*i + 1, "numero non valido")
-            .help("sono ammesse cifre, `_` tra due cifre, un punto e un esponente come `1.5e9`"));
+        return Err(bad(*i + 1, "invalid number").help(
+            "allowed: digits, `_` between two digits, one point and an exponent such as `1.5e9`",
+        ));
     }
     let text = src[start..*i].replace('_', "");
     if float {
         match text.parse::<f64>() {
             Ok(v) if v.is_finite() => Ok(Tok::Float(v)),
-            _ => Err(bad(*i, "letterale f64 fuori intervallo")),
+            _ => Err(bad(*i, "f64 literal out of range")),
         }
     } else {
         text.parse::<u64>().map(Tok::Int).map_err(|_| {
             Diag::new(
                 "E0103",
                 Span::new(start, *i),
-                "letterale intero fuori intervallo",
+                "integer literal out of range",
             )
         })
     }

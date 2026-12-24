@@ -374,7 +374,7 @@ impl Jit {
 extern "C" fn fatal(message: Str) {
     // SAFETY: LLVM passa una stringa terminata da zero.
     let text = unsafe { CStr::from_ptr(message) }.to_string_lossy();
-    eprintln!("koli: errore interno di LLVM: {text}");
+    eprintln!("koli: internal LLVM error: {text}");
     std::process::exit(1);
 }
 
@@ -391,7 +391,7 @@ extern "C" fn linker(ctx: Ptr, session: Ptr, _: Str) -> Ptr {
 /// `s` è nullo o una stringa terminata da zero.
 unsafe fn owned(s: *const c_char) -> String {
     if s.is_null() {
-        return "nessun dettaglio".into();
+        return "no details".into();
     }
     CStr::from_ptr(s).to_string_lossy().into_owned()
 }
@@ -416,7 +416,7 @@ impl Api {
     unsafe fn emit(&self, tm: Ptr, m: Ptr, kind: i32) -> Result<Ptr, String> {
         let (mut message, mut out) = (std::ptr::null_mut(), std::ptr::null_mut());
         if (self.TargetMachineEmitToMemoryBuffer)(tm, m, kind, &mut message, &mut out) != 0 {
-            return Err(format!("LLVM, codice macchina: {}", owned(message)));
+            return Err(format!("LLVM, machine code: {}", owned(message)));
         }
         Ok(out)
     }
@@ -508,14 +508,14 @@ unsafe fn object_code(api: &Api, p: &TProgram, o: &Options, exe: bool) -> Result
     );
     let (mut m, mut message) = (std::ptr::null_mut(), std::ptr::null_mut());
     if (api.ParseIRInContext)(context, buffer, &mut m, &mut message) != 0 {
-        return Err(format!("LLVM, lettura dell'IR: {}", owned(message)));
+        return Err(format!("LLVM, reading the IR: {}", owned(message)));
     }
     if (api.VerifyModule)(m, 2, &mut message) != 0 {
-        return Err(format!("LLVM, IR non valido: {}", owned(message)));
+        return Err(format!("LLVM, invalid IR: {}", owned(message)));
     }
     let mut target = std::ptr::null_mut();
     if (api.GetTargetFromTriple)(TRIPLE.as_ptr(), &mut target, &mut message) != 0 {
-        return Err(format!("LLVM, processore: {}", owned(message)));
+        return Err(format!("LLVM, processor: {}", owned(message)));
     }
     let (cpu, features) = if o.cpu == "native" {
         (
@@ -544,7 +544,7 @@ unsafe fn object_code(api: &Api, p: &TProgram, o: &Options, exe: bool) -> Result
     };
     let options = (api.CreatePassBuilderOptions)();
     api.check(
-        "ottimizzazione",
+        "optimization",
         (api.RunPasses)(m, passes.as_ptr(), tm, options),
     )?;
     if o.emit.is_some() {
@@ -568,7 +568,7 @@ unsafe fn link(api: &Api, object: Ptr) -> Result<Jit, String> {
     let ctx = std::ptr::from_ref(api).cast_mut().cast();
     (api.OrcLLJITBuilderSetObjectLinkingLayerCreator)(builder, linker, ctx);
     let mut jit = std::ptr::null_mut();
-    api.check("avvio del JIT", (api.OrcCreateLLJIT)(&mut jit, builder))?;
+    api.check("JIT start", (api.OrcCreateLLJIT)(&mut jit, builder))?;
     let library = (api.OrcLLJITGetMainJITDylib)(jit);
 
     let mut known: Vec<(CString, *const u8)> = runtime()
@@ -578,7 +578,7 @@ unsafe fn link(api: &Api, object: Ptr) -> Result<Jit, String> {
     // Chiamate che LLVM introduce da sé: sonde dello stack e blocchi di memoria.
     for name in [c"__chkstk", c"memset", c"memcpy", c"memmove", c"memcmp"] {
         let address = api::system::support(name)
-            .ok_or_else(|| format!("manca {} in ntdll", name.to_string_lossy()))?;
+            .ok_or_else(|| format!("{} is missing in ntdll", name.to_string_lossy()))?;
         known.push((name.to_owned(), address.cast_const().cast()));
     }
     let symbols: Vec<Symbol> = known
@@ -591,14 +591,11 @@ unsafe fn link(api: &Api, object: Ptr) -> Result<Jit, String> {
         })
         .collect();
     let unit = (api.OrcAbsoluteSymbols)(symbols.as_ptr(), symbols.len());
-    api.check("simboli", (api.OrcJITDylibDefine)(library, unit))?;
-    api.check(
-        "collegamento",
-        (api.OrcLLJITAddObjectFile)(jit, library, object),
-    )?;
+    api.check("symbols", (api.OrcJITDylibDefine)(library, unit))?;
+    api.check("linking", (api.OrcLLJITAddObjectFile)(jit, library, object))?;
     let mut entry = 0;
     api.check(
-        "collegamento",
+        "linking",
         (api.OrcLLJITLookup)(jit, &mut entry, c"entry".as_ptr()),
     )?;
     Ok(Jit { entry })

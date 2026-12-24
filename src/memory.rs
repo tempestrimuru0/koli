@@ -220,19 +220,19 @@ impl Memory<'_> {
             let n = self.names[v];
             let (what, help) = if access == Access::Move {
                 (
-                    "è ceduto",
-                    format!("scrivi prima `let w = copy({n})` e usa `w` nell'altro punto"),
+                    "is moved",
+                    format!("first write `let w = copy({n})` and use `w` in the other place"),
                 )
             } else {
                 (
-                    "è passato con `mut`",
-                    format!("calcola prima con `let` il valore che usa `{n}`, poi fai questa istruzione"),
+                    "is passed with `mut`",
+                    format!("first compute with `let` the value that uses `{n}`, then write this statement"),
                 )
             };
             self.error(
                 "E0506",
                 span,
-                format!("`{n}` {what} e compare altrove nella stessa istruzione"),
+                format!("`{n}` {what} and appears elsewhere in the same statement"),
                 help,
             );
         }
@@ -299,18 +299,20 @@ impl Memory<'_> {
             let (msg, help) = if lock.borrow {
                 let place = lock.place.map_or(n, |p| self.text(p));
                 (
-                    format!("`{n}` è in prestito a `{holder}`, che serve ancora: non si può modificare né cedere"),
+                    format!("`{n}` is borrowed by `{holder}`, which is still needed: it cannot be changed or moved"),
                     if lock.arm {
-                        format!("esamina una copia: `let t = copy({place})` e poi `match t`")
+                        format!("examine a copy: `let t = copy({place})` and then `match t`")
                     } else {
-                        format!("prendi una copia: `let {holder} = copy({place})`")
+                        format!("take a copy: `let {holder} = copy({place})`")
                     },
                 )
             } else {
                 let what = lock.place.map_or(n, |p| self.text(p));
                 (
-                    format!("`{n}` è percorso da un `for ... in`: nel corpo non si può modificare"),
-                    format!("percorri una copia: `for {holder} in copy({what})`"),
+                    format!(
+                        "`{n}` is being looped over by a `for ... in`: the body cannot change it"
+                    ),
+                    format!("loop over a copy: `for {holder} in copy({what})`"),
                 )
             };
             self.error("E0513", span, msg, help);
@@ -420,8 +422,10 @@ impl Memory<'_> {
             self.error(
                 "E0514",
                 span,
-                format!("`{n}` è stato ceduto alla riga {line}: non si può usare finché non lo riassegni"),
-                format!("alla riga {line} scrivi `copy({n})` al posto di `{n}`"),
+                format!(
+                    "`{n}` was moved at line {line}: it cannot be used until you assign it again"
+                ),
+                format!("at line {line} write `copy({n})` instead of `{n}`"),
             );
             // Una sola segnalazione per cessione.
             moved.remove(&v);
@@ -472,8 +476,10 @@ impl Memory<'_> {
             self.error(
                 "E0514",
                 at,
-                format!("`{n}` è ceduto in un ciclo e non riassegnato prima del giro successivo"),
-                format!("scrivi `copy({n})`"),
+                format!(
+                    "`{n}` is moved in a loop and not assigned again before the next iteration"
+                ),
+                format!("write `copy({n})`"),
             );
         }
     }

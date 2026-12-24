@@ -482,19 +482,19 @@ fn output_file() {
     refused(
         &["build", "--fast", one_s, "-o", str_of(&other)],
         2,
-        "finire in .exe",
+        "must end in .exe",
     );
     let missing = dir.join("non c'è").join("p.exe");
     refused(
         &["build", "--fast", one_s, "-o", str_of(&missing)],
         2,
-        "non esiste",
+        "does not exist",
     );
     let folder = dir.join("cartella.exe");
     std::fs::create_dir(&folder).expect("cartella");
     let o = koli(&["build", "--fast", one_s, "-o", str_of(&folder)]);
     assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
-    assert!(text(&o.stderr).contains("è una cartella"));
+    assert!(text(&o.stderr).contains("is a folder"));
     std::fs::remove_dir(&folder).expect("cartella");
     let broken = source(&dir, "rotto.koli", "fn main() {\n    print(x)\n}\n");
     let before_broken = names(&dir);
@@ -518,7 +518,7 @@ fn output_file() {
     refused(
         &["build", "--fast", one_s, "-o", str_of(&exe)],
         2,
-        "in uso o di sola lettura",
+        "in use or read-only",
     );
     assert_eq!(std::fs::read(&exe).expect("eseguibile"), bytes);
     #[allow(clippy::permissions_set_readonly_false)]
@@ -538,7 +538,7 @@ fn output_file() {
     child.wait().expect("fine");
     let err = text(&o.stderr);
     assert_eq!(o.status.code(), Some(2), "{err}");
-    assert!(err.contains("in uso"), "{err}");
+    assert!(err.contains("in use"), "{err}");
     assert_eq!(std::fs::read(&exe).expect("eseguibile"), bytes);
     assert_eq!(names(&dir), before, "è rimasto un file temporaneo");
 

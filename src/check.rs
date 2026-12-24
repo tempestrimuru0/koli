@@ -177,7 +177,7 @@ pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
             c.errs.push(Diag::new(
                 "E0302",
                 f.name.span,
-                format!("il nome `{name}` è già in uso"),
+                format!("the name `{name}` is already in use"),
             ));
         } else {
             c.names.insert(name.clone(), i);
@@ -211,8 +211,8 @@ pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
     let main = c.names.get("main").copied();
     match main {
         None => c.errs.push(
-            Diag::new("E0305", Span::default(), "manca la funzione `main`")
-                .help("aggiungi `fn main() { }`"),
+            Diag::new("E0305", Span::default(), "the function `main` is missing")
+                .help("add `fn main() { }`"),
         ),
         Some(i) => {
             let f = &p.funcs[i];
@@ -220,7 +220,7 @@ pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
                 c.errs.push(Diag::new(
                     "E0306",
                     f.name.span,
-                    "`main` non ha parametri né valore di ritorno",
+                    "`main` has no parameters and no return value",
                 ));
             }
         }
@@ -357,8 +357,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0302",
                 name.span,
-                format!("il nome `{n}` è già in uso"),
-                "scegli un nome diverso: koli non permette di ridefinire nomi visibili",
+                format!("the name `{n}` is already in use"),
+                "choose a different name: koli does not allow redefining visible names",
             );
         }
         // Anche un nome già in uso: così dopo l'errore non ne seguono di falsi.
@@ -395,16 +395,16 @@ impl Checker<'_> {
                 self.err(
                     "E0304",
                     name.span,
-                    format!("`{n}` è una struct, non una variabile"),
+                    format!("`{n}` is a struct, not a variable"),
                 );
             } else if self.names.contains_key(n) || builtin(n).is_some() {
                 self.err(
                     "E0304",
                     name.span,
-                    format!("`{n}` è una funzione, non una variabile"),
+                    format!("`{n}` is a function, not a variable"),
                 );
             } else {
-                self.err("E0301", name.span, format!("nome sconosciuto `{n}`"));
+                self.err("E0301", name.span, format!("unknown name `{n}`"));
             }
         }
         let idx = found?;
@@ -414,9 +414,9 @@ impl Checker<'_> {
                     Diag::new(
                         "E0508",
                         name.span,
-                        format!("`{}` è l'array diviso dal `par for`", name.name),
+                        format!("`{}` is the array split by the `par for`", name.name),
                     )
-                    .help("nel corpo usa il nome della parte assegnata al giro"),
+                    .help("in the body use the name of the part given to this iteration"),
                 );
                 return None;
             }
@@ -439,23 +439,18 @@ impl Checker<'_> {
             // La regola del `for ... in` viene prima di quella del `par for`.
             let n = &self.vars[var].name;
             let msg =
-                format!("`{n}` è percorso da un `for ... in`: nel corpo non si può modificare");
-            self.err_help(
-                "E0513",
-                span,
-                msg,
-                format!("percorri una copia: `copy({n})`"),
-            );
+                format!("`{n}` is being looped over by a `for ... in`: the body cannot change it");
+            self.err_help("E0513", span, msg, format!("loop over a copy: `copy({n})`"));
         } else if outside {
             let msg = format!(
-                "`{}` è esterna al `par for`: qui è in sola lettura",
+                "`{}` is outside the `par for`: here it is read-only",
                 self.vars[var].name
             );
             self.err_help(
                 "E0509",
                 span,
                 msg,
-                "i risultati si scrivono nella parte di array assegnata al giro",
+                "write the results in the part of the array given to this iteration",
             );
         }
         outside
@@ -473,8 +468,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0511",
                 span,
-                format!("`{part}` è la parte di un `par for`: `{name}` la fa crescere o la riassegna alla riga {line}"),
-                "passa un suo elemento, o in quella funzione scrivi solo gli elementi",
+                format!("`{part}` is the part of a `par for`: `{name}` grows or reassigns it at line {line}"),
+                "pass one of its elements, or make that function write only the elements",
             );
         }
     }
@@ -519,9 +514,9 @@ impl Checker<'_> {
                 Diag::new(
                     "E0510",
                     span,
-                    format!("`{io}` non è ammesso in un `par for`: {path}{io}"),
+                    format!("`{io}` is not allowed in a `par for`: {path}{io}"),
                 )
-                .help("scrivi i risultati in un array e stampali dopo il ciclo"),
+                .help("write the results in an array and print them after the loop"),
             );
         }
     }
@@ -555,7 +550,7 @@ impl Checker<'_> {
             ValueName::Struct(n) => {
                 let found = self.struct_names.get(&n.name).copied();
                 if found.is_none() {
-                    self.err("E0307", n.span, format!("tipo sconosciuto `{}`", n.name));
+                    self.err("E0307", n.span, format!("unknown type `{}`", n.name));
                 }
                 found.map(Type::Struct)
             }
@@ -591,7 +586,7 @@ impl Checker<'_> {
                 self.err(
                     "E0302",
                     d.name.span,
-                    format!("il nome `{name}` è già in uso"),
+                    format!("the name `{name}` is already in use"),
                 );
             } else {
                 self.struct_names.insert(name.clone(), i);
@@ -611,7 +606,7 @@ impl Checker<'_> {
             let mut seen = HashSet::new();
             for case in d.cases.iter().flatten() {
                 if !seen.insert(case.name.name.as_str()) {
-                    let msg = format!("caso `{}` ripetuto", case.name.name);
+                    let msg = format!("duplicate case `{}`", case.name.name);
                     self.err("E0309", case.name.span, msg);
                     continue;
                 }
@@ -633,7 +628,7 @@ impl Checker<'_> {
         let mut out = Vec::new();
         for (field, ty) in fields {
             if !seen.insert(field.name.as_str()) {
-                let msg = format!("campo `{}` ripetuto", field.name);
+                let msg = format!("duplicate field `{}`", field.name);
                 self.err("E0309", field.span, msg);
                 continue;
             }
@@ -692,8 +687,8 @@ impl Checker<'_> {
                             let span = decls[t].name.span;
                             let name = &self.structs[t].name;
                             let what = self.kind_name(t);
-                            let msg = format!("{what} `{name}` contiene sé stessa");
-                            let help = format!("il campo può essere un array: `[{name}]`");
+                            let msg = format!("{what} `{name}` contains itself");
+                            let help = format!("the field can be an array: `[{name}]`");
                             self.err_help("E0406", span, msg, help);
                             // Ogni struct ancora aperta è nel ciclo o lo usa.
                             for &(open, _) in &stack {
@@ -726,9 +721,9 @@ impl Checker<'_> {
                     let name = &self.structs[s].name;
                     let what = self.kind_name(s);
                     let msg = format!(
-                        "{what} `{name}` supera i {MAX_FLAT} valori: una `str` o un array ne occupa 2"
+                        "{what} `{name}` has more than {MAX_FLAT} values: a `str` or an array takes 2"
                     );
-                    let help = "metti i valori dello stesso tipo in un array `[T]`: conta per due, qualunque sia la sua lunghezza";
+                    let help = "put values of the same type in an array `[T]`: it counts as two, whatever its length";
                     self.err_help("E0407", decls[s].name.span, msg, help);
                 }
             }
@@ -740,9 +735,9 @@ impl Checker<'_> {
 
     fn kind_name(&self, s: usize) -> &'static str {
         if self.structs[s].cases.is_empty() {
-            "la struct"
+            "struct"
         } else {
-            "l'enum"
+            "enum"
         }
     }
 
@@ -869,11 +864,11 @@ impl Checker<'_> {
                 self.expr(e);
             }
             if self.visible.contains_key(n) {
-                let msg = format!("`{n}` è una variabile: non ha funzioni proprie");
+                let msg = format!("`{n}` is a variable: it has no methods");
                 let help = format!("chiama `{}({n}, ...)`", case.name);
                 self.err_help("E0303", case.span, msg, help);
             } else if self.enum_named(n).is_none() {
-                self.err("E0307", name.span, format!("`{n}` non è un `enum`"));
+                self.err("E0307", name.span, format!("`{n}` is not an `enum`"));
             }
             return None;
         };
@@ -887,8 +882,8 @@ impl Checker<'_> {
                 .iter()
                 .map(|c| c.name.as_str())
                 .collect();
-            let help = format!("i casi sono: {}", list.join(", "));
-            let msg = format!("`{n}` non ha il caso `{}`", case.name);
+            let help = format!("the cases are: {}", list.join(", "));
+            let msg = format!("`{n}` has no case `{}`", case.name);
             self.err_help("E0308", case.span, msg, help);
             return None;
         };
@@ -899,7 +894,7 @@ impl Checker<'_> {
             .collect();
         if types.len() != values.len() {
             let msg = format!(
-                "`{n}.{}` vuole {} valori, ricevuti {}",
+                "`{n}.{}` takes {} values, got {}",
                 case.name,
                 types.len(),
                 values.len()
@@ -938,7 +933,7 @@ impl Checker<'_> {
             _ => None,
         };
         if found.is_none() {
-            let msg = format!("`{}` non ha il campo `{}`", self.type_name(ty), f.name);
+            let msg = format!("`{}` has no field `{}`", self.type_name(ty), f.name);
             self.err("E0308", f.span, msg);
         }
         found
@@ -975,8 +970,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0407",
                 f.name.span,
-                format!("i parametri di `{}` sono troppo grandi: {values} valori, al massimo {MAX_PARAM_VALUES}", f.name.name),
-                "raccogli i valori in un array",
+                format!("the parameters of `{}` are too large: {values} values, at most {MAX_PARAM_VALUES}", f.name.name),
+                "collect the values in an array",
             );
         }
         let (mut body, mut ends) = self.block(&f.body);
@@ -992,11 +987,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0603",
                 f.name.span,
-                format!(
-                    "non tutti i percorsi di `{}` terminano con `return`",
-                    f.name.name
-                ),
-                "aggiungi un `return` in fondo alla funzione",
+                format!("not every path of `{}` ends with `return`", f.name.name),
+                "add a `return` at the end of the function",
             );
         }
         TFunc {
@@ -1019,7 +1011,7 @@ impl Checker<'_> {
         let mut reported = false;
         for s in b {
             if jumped && !reported {
-                self.err("E0602", s.span, "istruzione irraggiungibile");
+                self.err("E0602", s.span, "unreachable statement");
                 reported = true;
             }
             let ends = self.stmt_into(s, &mut out);
@@ -1256,13 +1248,13 @@ impl Checker<'_> {
                 if self.loops == 0 {
                     // Fuori da un ciclo interno, `continue` passa al giro del `par for`.
                     if self.pars.is_empty() {
-                        self.err("E0601", s.span, "`break` e `continue` solo dentro un ciclo");
+                        self.err("E0601", s.span, "`break` and `continue` only inside a loop");
                     } else if matches!(s.kind, StmtKind::Break) {
                         self.err_help(
                             "E0605",
                             s.span,
-                            "`break` non può uscire da un `par for`",
-                            "usa `continue` per passare al giro successivo",
+                            "`break` cannot leave a `par for`",
+                            "use `continue` to go to the next iteration",
                         );
                     }
                 }
@@ -1313,11 +1305,11 @@ impl Checker<'_> {
         if mutable || (whole && in_parameter) {
             let text = self.text(v.span()).to_string();
             let msg = if mutable {
-                format!("`{text}` è in prestito: non può diventare una `var`")
+                format!("`{text}` is borrowed: it cannot become a `var`")
             } else {
-                format!("`{text}` è un parametro `mut`: non si può cedere")
+                format!("`{text}` is a `mut` parameter: it cannot be moved")
             };
-            self.err_help("E0515", v.span(), msg, format!("scrivi `copy({text})`"));
+            self.err_help("E0515", v.span(), msg, format!("write `copy({text})`"));
             self.declare(name, Some(t), kind);
             return None;
         }
@@ -1358,7 +1350,7 @@ impl Checker<'_> {
                 end: e.span.end,
             }),
             Some(t) => {
-                let msg = format!("tipo errato: atteso `{}`, trovato `[]`", self.type_name(t));
+                let msg = format!("wrong type: expected `{}`, found `[]`", self.type_name(t));
                 self.err("E0401", e.span, msg);
                 None
             }
@@ -1373,8 +1365,8 @@ impl Checker<'_> {
         self.err_help(
             "E0409",
             span,
-            "qui il tipo di `[]` non si conosce",
-            "scrivi prima `var a: [i64] = []`, con il tipo giusto",
+            "the type of `[]` is not known here",
+            "first write `var a: [i64] = []`, with the right type",
         );
     }
 
@@ -1416,15 +1408,15 @@ impl Checker<'_> {
             let text = self.text(v.span()).to_string();
             let help = match v.kind {
                 TKind::Var(x) if self.vars[x].kind == VarKind::Param => format!(
-                    "dichiara `{}`, oppure scrivi `copy({text})`",
+                    "declare `{}`, or write `copy({text})`",
                     self.own_signature(x)
                 ),
-                _ => format!("scrivi `copy({text})`"),
+                _ => format!("write `copy({text})`"),
             };
             self.err_help(
                 "E0515",
                 v.span(),
-                format!("`{text}` è in prestito: non si può cedere"),
+                format!("`{text}` is borrowed: it cannot be moved"),
                 help,
             );
             return None;
@@ -1477,7 +1469,7 @@ impl Checker<'_> {
             let (ty, kind) = (self.vars[idx].ty?, self.vars[idx].kind);
             let n = &array.name;
             let Type::Array(_) = ty else {
-                self.err("E0401", array.span, format!("`{n}` non è un array"));
+                self.err("E0401", array.span, format!("`{n}` is not an array"));
                 return None;
             };
             if self.outside_write(idx, array.span) {
@@ -1491,8 +1483,8 @@ impl Checker<'_> {
                 self.err_help(
                     "E0507",
                     array.span,
-                    format!("`{n}` non è modificabile"),
-                    "l'array deve essere `var` o un parametro `mut`",
+                    format!("`{n}` cannot be changed"),
+                    "the array must be a `var` or a `mut` parameter",
                 );
                 return None;
             }
@@ -1594,8 +1586,8 @@ impl Checker<'_> {
                             self.err_help(
                                 "E0401",
                                 span,
-                                "una `str` senza nome non si indicizza",
-                                "salvala prima con `let`",
+                                "a `str` without a name cannot be indexed",
+                                "save it first with `let`",
                             );
                             return None;
                         }
@@ -1607,7 +1599,7 @@ impl Checker<'_> {
                                 Some(n) if steps.is_empty() => format!("`{n}`"),
                                 _ => format!("`{}`", self.type_name(ty)),
                             };
-                            self.err("E0401", span, format!("{what} non è un array"));
+                            self.err("E0401", span, format!("{what} is not an array"));
                             return None;
                         }
                     }
@@ -1626,10 +1618,10 @@ impl Checker<'_> {
         if temporary && self.is_container(ty) {
             let whole = self.text(base.span).to_string();
             let msg = format!(
-                "da un valore senza nome si leggono solo valori, non `{}`",
+                "only plain values can be read from a value without a name, not `{}`",
                 self.type_name(ty)
             );
-            let help = format!("salvalo prima: `let t = {whole}`");
+            let help = format!("save it first: `let t = {whole}`");
             self.err_help("E0515", e.span, msg, help);
             return None;
         }
@@ -1656,8 +1648,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0502",
                 span,
-                format!("`{n}` contiene una `str`, che è immutabile"),
-                "costruisci una stringa nuova con `slice` e `+`",
+                format!("`{n}` contains a `str`, which is immutable"),
+                "build a new string with `slice` and `+`",
             );
             return false;
         }
@@ -1675,23 +1667,23 @@ impl Checker<'_> {
             return true;
         }
         let msg = if element {
-            format!("gli elementi di `{n}` sono in sola lettura")
+            format!("the elements of `{n}` are read-only")
         } else {
-            format!("`{n}` è immutabile")
+            format!("`{n}` is immutable")
         };
         let help = match kind {
             _ if self.arm_names.contains(&var) => self.copy_of_arm(var),
-            VarKind::Borrow | VarKind::Each => format!(
-                "`{n}` è un prestito: per modificarlo fanne una copia con `var x = copy({n})`"
-            ),
+            VarKind::Borrow | VarKind::Each => {
+                format!("`{n}` is borrowed: to change it make a copy with `var x = copy({n})`")
+            }
             VarKind::Param => {
                 let t = self.vars[var]
                     .ty
                     .map_or_else(String::new, |t| self.type_name(t));
-                format!("dichiara il parametro `{n}: mut {t}`")
+                format!("declare the parameter `{n}: mut {t}`")
             }
-            _ if element => format!("dichiaralo con `var {n} = ...`"),
-            _ => "copialo in una `var` per modificarne i campi".to_string(),
+            _ if element => format!("declare it with `var {n} = ...`"),
+            _ => "copy it to a `var` to change its fields".to_string(),
         };
         self.err_help("E0502", span, msg, help);
         false
@@ -1740,10 +1732,10 @@ impl Checker<'_> {
             self.err_help(
                 "E0503",
                 name.span,
-                format!("il parametro `{n}` non è riassegnabile"),
+                format!("the parameter `{n}` cannot be reassigned"),
                 match kind {
-                    VarKind::Part => format!("scrivi i suoi elementi: `{n}[i] = ...`"),
-                    _ => format!("dichiara il parametro `{n}: mut {t}`"),
+                    VarKind::Part => format!("write its elements: `{n}[i] = ...`"),
+                    _ => format!("declare the parameter `{n}: mut {t}`"),
                 },
             );
             return None;
@@ -1758,19 +1750,19 @@ impl Checker<'_> {
                     } else {
                         n.clone()
                     };
-                    format!("usa un altro nome: `var {new} = {value}`, poi cambia `{new}`")
+                    format!("use another name: `var {new} = {value}`, then change `{new}`")
                 }
                 VarKind::Param | VarKind::ForVar | VarKind::Each => {
                     let new = self.unused_name(n);
                     if self.is_container(ty) {
-                        format!("copialo con un altro nome, `var {new} = copy({n})`")
+                        format!("copy it with another name, `var {new} = copy({n})`")
                     } else {
-                        format!("usa un altro nome: `var {new} = {n}`, poi cambia `{new}`")
+                        format!("use another name: `var {new} = {n}`, then change `{new}`")
                     }
                 }
-                _ => format!("dichiaralo con `var {n} = ...`"),
+                _ => format!("declare it with `var {n} = ...`"),
             };
-            self.err_help("E0502", name.span, format!("`{n}` è immutabile"), help);
+            self.err_help("E0502", name.span, format!("`{n}` is immutable"), help);
             return None;
         }
         Some((idx, ty))
@@ -1984,8 +1976,8 @@ impl Checker<'_> {
             Type::Array(id) => Some(self.types.elem(id)),
             Type::Str => Some(I64),
             Type::Scalar(_) | Type::Struct(_) => {
-                let msg = format!("`for ... in` non percorre `{}`", self.type_name(ty));
-                self.err_help("E0401", span, msg, "serve un array, una `str` o `a..b`");
+                let msg = format!("`for ... in` cannot loop over `{}`", self.type_name(ty));
+                self.err_help("E0401", span, msg, "it needs an array, a `str` or `a..b`");
                 None
             }
         }
@@ -1999,8 +1991,8 @@ impl Checker<'_> {
                 self.err_help(
                     "E0405",
                     e.span,
-                    "il valore di `try` va usato",
-                    "assegnalo con `let`",
+                    "the value of `try` must be used",
+                    "assign it with `let`",
                 );
                 return None;
             }
@@ -2018,16 +2010,16 @@ impl Checker<'_> {
                 t.ty.is_some_and(|t| matches!(self.wrapper(t), Some((Wrap::Result, _))));
             let help = if fails {
                 format!(
-                    "`{0}` può fallire: usa `try {0}(...)` o `{0}(...) else err {{ ... }}`",
+                    "`{0}` can fail: use `try {0}(...)` or `{0}(...) else err {{ ... }}`",
                     name.name
                 )
             } else {
-                "assegnalo con `let`".to_string()
+                "assign it with `let`".to_string()
             };
             self.err_help(
                 "E0405",
                 e.span,
-                format!("il valore restituito da `{}` va usato", name.name),
+                format!("the value returned by `{}` must be used", name.name),
                 help,
             );
             return None;
@@ -2037,7 +2029,7 @@ impl Checker<'_> {
 
     fn ret_stmt(&mut self, span: Span, value: Option<&Expr>) -> Option<TStmt> {
         if !self.pars.is_empty() {
-            self.err("E0605", span, "`return` non è ammesso in un `par for`");
+            self.err("E0605", span, "`return` is not allowed in a `par for`");
             return None;
         }
         let Some(e) = value else {
@@ -2048,14 +2040,14 @@ impl Checker<'_> {
                 return Some(self.succeed(ret, span));
             }
             if self.ret.is_some() {
-                self.err("E0604", span, "`return` senza valore");
+                self.err("E0604", span, "`return` without a value");
                 return None;
             }
             return Some(TStmt::Return(None));
         };
         let t = self.value(e, self.ret)?;
         let Some(want) = self.ret else {
-            self.err("E0604", e.span, "questa funzione non restituisce un valore");
+            self.err("E0604", e.span, "this function does not return a value");
             return None;
         };
         self.same(t.ty?, want, e.span)?;
@@ -2072,15 +2064,15 @@ impl Checker<'_> {
             return None;
         }
         let help = match (got, want) {
-            (I64, F64) => Some("converti con `to_f64(...)`"),
-            (F64, I64) => Some("converti con `to_i64(...)`"),
+            (I64, F64) => Some("convert with `to_f64(...)`"),
+            (F64, I64) => Some("convert with `to_i64(...)`"),
             _ => None,
         };
         let mut d = Diag::new(
             "E0401",
             span,
             format!(
-                "tipo errato: atteso `{}`, trovato `{}`",
+                "wrong type: expected `{}`, found `{}`",
                 self.type_name(want),
                 self.type_name(got)
             ),
@@ -2110,8 +2102,8 @@ impl Checker<'_> {
                 self.err_help(
                     "E0409",
                     e.span,
-                    "qui il tipo di `none` non si conosce",
-                    "scrivi il tipo: `var x: T? = none`",
+                    "the type of `none` is not known here",
+                    "write the type: `var x: T? = none`",
                 );
                 None
             }
@@ -2133,7 +2125,7 @@ impl Checker<'_> {
             ExprKind::Try(value) => {
                 let t = self.try_expr(value, e.span)?;
                 if t.ty.is_none() {
-                    self.err("E0404", e.span, "questa chiamata non dà un valore");
+                    self.err("E0404", e.span, "this call does not give a value");
                     return None;
                 }
                 Some(t)
@@ -2142,8 +2134,8 @@ impl Checker<'_> {
                 self.err_help(
                     "E0201",
                     *keyword,
-                    "`else` con un'uscita va dopo `let`, `var`, `=` o `return`",
-                    "salva prima il valore con `let`",
+                    "`else` with an exit goes after `let`, `var`, `=` or `return`",
+                    "save the value first with `let`",
                 );
                 None
             }
@@ -2151,8 +2143,8 @@ impl Checker<'_> {
                 self.err_help(
                     "E0201",
                     m.keyword,
-                    "`match` è un valore solo a destra di `let`, `var`, `=` e `return`",
-                    "salvalo prima con `let`",
+                    "`match` is a value only to the right of `let`, `var`, `=` and `return`",
+                    "save it first with `let`",
                 );
                 None
             }
@@ -2167,7 +2159,7 @@ impl Checker<'_> {
                     self.err(
                         "E0404",
                         e.span,
-                        format!("`{}` non restituisce un valore", name.name),
+                        format!("`{}` does not return a value", name.name),
                     );
                     return None;
                 }
@@ -2282,8 +2274,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0504",
                 span,
-                "un array non è ammesso con gli operatori",
-                "confronta o somma gli elementi uno per uno",
+                "an array cannot be used with operators",
+                "compare or add the elements one by one",
             );
             return None;
         }
@@ -2298,7 +2290,7 @@ impl Checker<'_> {
             Rem => (a == I64, a),
         };
         if !ok {
-            let msg = format!("operatore non valido per `{}`", self.type_name(a));
+            let msg = format!("invalid operator for `{}`", self.type_name(a));
             self.err("E0403", span, msg);
             return None;
         }
@@ -2326,12 +2318,12 @@ impl Checker<'_> {
                     self.expr(e);
                 }
             }
-            self.err("E0307", name.span, format!("`{n}` non è una struct"));
+            self.err("E0307", name.span, format!("`{n}` is not a struct"));
             return None;
         };
         if !self.structs[s].cases.is_empty() {
-            let help = format!("scrivi `{n}.caso(valore, ...)`");
-            let msg = format!("`{n}` è un `enum`: si costruisce con il nome del caso");
+            let help = format!("write `{n}.case(value, ...)`");
+            let msg = format!("`{n}` is an `enum`: build it with the name of a case");
             self.err_help("E0408", name.span, msg, help);
             return None;
         }
@@ -2369,11 +2361,11 @@ impl Checker<'_> {
         let mut ok = true;
         for (field, _) in fields {
             if !self.structs[s].fields.iter().any(|f| f.0 == field.name) {
-                let msg = format!("`{n}` non ha il campo `{}`", field.name);
+                let msg = format!("`{n}` has no field `{}`", field.name);
                 self.err("E0308", field.span, msg);
                 ok = false;
             } else if !seen.insert(field.name.as_str()) {
-                let msg = format!("campo `{}` ripetuto", field.name);
+                let msg = format!("duplicate field `{}`", field.name);
                 self.err("E0309", field.span, msg);
                 ok = false;
             }
@@ -2386,8 +2378,8 @@ impl Checker<'_> {
             || declared.iter().zip(fields).any(|(d, f)| d.0 != f.0.name)
         {
             let list: Vec<&str> = declared.iter().map(|f| f.0.as_str()).collect();
-            let help = format!("scrivi tutti i campi in quest'ordine: {}", list.join(", "));
-            let msg = format!("campi di `{n}` mancanti o fuori ordine");
+            let help = format!("write all the fields in this order: {}", list.join(", "));
+            let msg = format!("fields of `{n}` missing or out of order");
             self.err_help("E0408", name.span, msg, help);
             return None;
         }
@@ -2427,7 +2419,7 @@ impl Checker<'_> {
         let (var, span) = Self::root_name(place);
         let n = self.vars[var].name.clone();
         if ends_in_byte(place) {
-            let msg = format!("`{n}` contiene una `str`, che è immutabile");
+            let msg = format!("`{n}` contains a `str`, which is immutable");
             self.err("E0502", span, msg);
             return false;
         }
@@ -2448,7 +2440,7 @@ impl Checker<'_> {
     fn copy_of_arm(&self, var: usize) -> String {
         let n = &self.vars[var].name;
         let new = self.unused_name(n);
-        format!("è un nome di un ramo: copialo con un altro nome, `var {new} = copy({n})`")
+        format!("it is a name of an arm: copy it with another name, `var {new} = copy({n})`")
     }
 
     /// E0507, con il modo giusto di rendere modificabile `var`.
@@ -2462,20 +2454,20 @@ impl Checker<'_> {
                     root = source;
                 }
                 match self.vars[root].name.as_str() {
-                    "" => format!("fanne una copia con `var x = copy({n})`"),
-                    r if r == n => format!("fanne una copia con `var x = copy({n})`"),
-                    r => format!("fanne una copia con `var x = copy({n})`, o modifica `{r}`"),
+                    "" => format!("make a copy with `var x = copy({n})`"),
+                    r if r == n => format!("make a copy with `var x = copy({n})`"),
+                    r => format!("make a copy with `var x = copy({n})`, or change `{r}`"),
                 }
             }
             VarKind::Param => {
                 let t = self.vars[var]
                     .ty
                     .map_or_else(String::new, |t| self.type_name(t));
-                format!("dichiara il parametro `{n}: mut {t}`")
+                format!("declare the parameter `{n}: mut {t}`")
             }
-            _ => format!("dichiaralo con `var {n} = ...`"),
+            _ => format!("declare it with `var {n} = ...`"),
         };
-        self.err_help("E0507", span, format!("`{n}` non è modificabile"), help);
+        self.err_help("E0507", span, format!("`{n}` cannot be changed"), help);
     }
 
     fn mut_expr(place: Place, ty: Type) -> TExpr {
@@ -2505,15 +2497,15 @@ impl Checker<'_> {
         match want {
             Some(want) => self.same(ty, want, e.span)?,
             None if !matches!(ty, Type::Array(_)) => {
-                let msg = format!("`{}` non è un array", self.text(e.span));
+                let msg = format!("`{}` is not an array", self.text(e.span));
                 self.err("E0401", e.span, msg);
                 return None;
             }
             None => {}
         }
         let Some(place) = place else {
-            let help = format!("scrivi `mut {}`", self.text(e.span));
-            self.err_help("E0505", e.span, "il parametro è `mut`", help);
+            let help = format!("write `mut {}`", self.text(e.span));
+            self.err_help("E0505", e.span, "the parameter is `mut`", help);
             return None;
         };
         self.mutable(&place).then(|| Self::mut_expr(place, ty))
@@ -2524,8 +2516,8 @@ impl Checker<'_> {
         match a {
             Arg::Expr(e) => self.value(e, want),
             Arg::Mut(e) => {
-                let help = format!("togli `mut` davanti a `{}`", self.text(e.span));
-                self.err_help("E0505", e.span, "il parametro non è `mut`", help);
+                let help = format!("remove `mut` before `{}`", self.text(e.span));
+                self.err_help("E0505", e.span, "the parameter is not `mut`", help);
                 None
             }
         }
@@ -2538,11 +2530,7 @@ impl Checker<'_> {
         self.err(
             "E0402",
             name.span,
-            format!(
-                "`{}` vuole {n} argomenti, ricevuti {}",
-                name.name,
-                args.len()
-            ),
+            format!("`{}` takes {n} arguments, got {}", name.name, args.len()),
         );
         None
     }
@@ -2556,27 +2544,33 @@ impl Checker<'_> {
                 self.err_help(
                     "E0408",
                     name.span,
-                    format!("`{}` è un `enum`: manca il nome del caso", name.name),
-                    format!("scrivi `{}.caso(valore, ...)`", name.name),
+                    format!(
+                        "`{}` is an `enum`: the name of the case is missing",
+                        name.name
+                    ),
+                    format!("write `{}.case(value, ...)`", name.name),
                 );
             } else if self.struct_names.contains_key(&name.name) {
                 self.err_help(
                     "E0408",
                     name.span,
-                    format!("`{}` è una struct: mancano i nomi dei campi", name.name),
-                    format!("scrivi `{}(campo: valore, ...)`", name.name),
+                    format!(
+                        "`{}` is a struct: the names of the fields are missing",
+                        name.name
+                    ),
+                    format!("write `{}(field: value, ...)`", name.name),
                 );
             } else if self.visible.contains_key(&name.name) {
                 self.err(
                     "E0304",
                     name.span,
-                    format!("`{}` non è una funzione", name.name),
+                    format!("`{}` is not a function", name.name),
                 );
             } else {
                 self.err(
                     "E0303",
                     name.span,
-                    format!("funzione sconosciuta `{}`", name.name),
+                    format!("unknown function `{}`", name.name),
                 );
             }
             return None;
@@ -2651,14 +2645,14 @@ impl Checker<'_> {
                         return None;
                     }
                     if matches!(ty, Type::Struct(_) | Type::Array(_)) {
-                        let msg = format!("`print` non accetta `{}`", self.type_name(ty));
+                        let msg = format!("`print` does not accept `{}`", self.type_name(ty));
                         let help = if matches!(ty, Type::Struct(s) if !self.structs[s].cases.is_empty())
                         {
-                            "scegli che cosa stampare con `match`"
+                            "choose what to print with `match`"
                         } else if matches!(ty, Type::Struct(_)) {
-                            "stampa i campi uno per uno"
+                            "print the fields one by one"
                         } else {
-                            "stampa gli elementi uno per uno"
+                            "print the elements one by one"
                         };
                         let code = if matches!(ty, Type::Array(_)) {
                             "E0504"
@@ -2683,7 +2677,7 @@ impl Checker<'_> {
                 let ordered = matches!(ty, Type::Array(id)
                     if matches!(self.types.elem(id), Type::Scalar(Scalar::I64 | Scalar::F64) | Type::Str));
                 if !ordered {
-                    let msg = format!("`sort` non ordina `{}`", self.type_name(ty));
+                    let msg = format!("`sort` cannot sort `{}`", self.type_name(ty));
                     self.err("E0401", args[0].span(), msg);
                     return None;
                 }
@@ -2701,13 +2695,13 @@ impl Checker<'_> {
                     Some(Type::Str) => Type::Str,
                     Some(Type::Array(id)) => self.types.elem(id),
                     _ => {
-                        let msg = format!("`{}` non è un array", self.text(args[0].span()));
+                        let msg = format!("`{}` is not an array", self.text(args[0].span()));
                         self.err("E0401", args[0].span(), msg);
                         return None;
                     }
                 };
                 if matches!(want, Type::Struct(_) | Type::Array(_)) {
-                    let msg = format!("`index_of` non cerca in `{}`", self.type_name(a.ty?));
+                    let msg = format!("`index_of` cannot search in `{}`", self.type_name(a.ty?));
                     self.err("E0401", args[0].span(), msg);
                     return None;
                 }
@@ -2726,7 +2720,7 @@ impl Checker<'_> {
             Builtin::Len => {
                 let a = self.plain_arg(&args[0], None)?;
                 if !matches!(a.ty?, Type::Array(_) | Type::Str) {
-                    let msg = format!("`{}` non è un array", self.text(args[0].span()));
+                    let msg = format!("`{}` is not an array", self.text(args[0].span()));
                     self.err("E0401", args[0].span(), msg);
                     return None;
                 }
@@ -2741,7 +2735,7 @@ impl Checker<'_> {
             Builtin::ToStr => {
                 let v = self.plain_arg(&args[0], None)?;
                 if !matches!(v.ty?, Type::Scalar(_)) {
-                    let msg = format!("`to_str` non accetta `{}`", self.type_name(v.ty?));
+                    let msg = format!("`to_str` does not accept `{}`", self.type_name(v.ty?));
                     self.err("E0401", args[0].span(), msg);
                     return None;
                 }
@@ -2783,10 +2777,15 @@ impl Checker<'_> {
                 let ty = a.ty?;
                 if !self.is_container(ty) {
                     let msg = format!(
-                        "`copy` vuole un array o una struct con array, non `{}`",
+                        "`copy` takes an array or a struct with arrays, not `{}`",
                         self.type_name(ty)
                     );
-                    self.err_help("E0401", args[0].span(), msg, "i valori si copiano da soli");
+                    self.err_help(
+                        "E0401",
+                        args[0].span(),
+                        msg,
+                        "plain values are copied by themselves",
+                    );
                     return None;
                 }
                 (vec![a], Some(ty))
@@ -2821,7 +2820,7 @@ impl Checker<'_> {
                     if matches!(self.types.elem(id), Type::Scalar(_) | Type::Str));
                 if !simple {
                     let msg = format!(
-                        "`join` unisce un array di `str`, `i64`, `f64` o `bool`, non `{}`",
+                        "`join` takes an array of `str`, `i64`, `f64` or `bool`, not `{}`",
                         self.type_name(ty)
                     );
                     self.err("E0401", args[0].span(), msg);
@@ -2835,7 +2834,7 @@ impl Checker<'_> {
                 let ty = x.ty?;
                 if ty != Type::Str && ty != I64 {
                     let msg = format!(
-                        "`all_in` esamina una `str` o un byte `i64`, non `{}`",
+                        "`all_in` examines a `str` or an `i64` byte, not `{}`",
                         self.type_name(ty)
                     );
                     self.err("E0401", args[0].span(), msg);
@@ -2854,7 +2853,7 @@ impl Checker<'_> {
                 let ty = a.ty?;
                 if !matches!(ty, I64 | F64) {
                     let msg = format!(
-                        "`{}` vuole un `i64` o un `f64`, non `{}`",
+                        "`{}` takes an `i64` or an `f64`, not `{}`",
                         name.name,
                         self.type_name(ty)
                     );
@@ -2897,8 +2896,8 @@ impl Checker<'_> {
         };
         let span = a.span();
         let Some(set) = literal else {
-            let help = "scrivi l'insieme fra virgolette, per esempio `\"A-Za-z0-9_\"`";
-            self.err_help("E0401", span, "l'insieme di `all_in` è un letterale", help);
+            let help = "write the set in quotes, for example `\"A-Za-z0-9_\"`";
+            self.err_help("E0401", span, "the set of `all_in` must be a literal", help);
             return None;
         };
         let mut words = [0u64; 4];
@@ -2910,7 +2909,7 @@ impl Checker<'_> {
             };
             if from > to {
                 let msg = format!(
-                    "intervallo al contrario nell'insieme: `{}-{}`",
+                    "reversed range in the set: `{}-{}`",
                     char::from(from),
                     char::from(to)
                 );
@@ -2938,8 +2937,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0510",
                 span,
-                format!("`{name}` non è ammesso in un `par for`"),
-                "leggi e scrivi prima o dopo il ciclo, attraverso un array",
+                format!("`{name}` is not allowed in a `par for`"),
+                "read and write before or after the loop, through an array",
             );
         }
     }
@@ -2963,14 +2962,14 @@ impl Checker<'_> {
                     bare(e).kind,
                     ExprKind::Var(_) | ExprKind::Index(..) | ExprKind::Field(..)
                 ) {
-                    let help = format!("scrivi `{op}(mut {text}, ...)`");
-                    self.err_help("E0505", e.span, format!("`{op}` modifica l'array"), help);
+                    let help = format!("write `{op}(mut {text}, ...)`");
+                    self.err_help("E0505", e.span, format!("`{op}` changes the array"), help);
                 } else {
                     self.err_help(
                         "E0504",
                         e.span,
-                        format!("`{op}` vuole un posto: un nome, un campo o un elemento"),
-                        format!("salvalo prima: `var a = {text}`"),
+                        format!("`{op}` needs a place: a name, a field or an element"),
+                        format!("save it first: `var a = {text}`"),
                     );
                 }
                 return None;
@@ -2978,7 +2977,7 @@ impl Checker<'_> {
         };
         let (place, ty) = self.mut_place(e)?;
         if !matches!(ty, Type::Array(_)) {
-            let msg = format!("`{}` non è un array", self.text(e.span));
+            let msg = format!("`{}` is not an array", self.text(e.span));
             self.err("E0401", e.span, msg);
             return None;
         }
@@ -2995,8 +2994,8 @@ impl Checker<'_> {
                 self.err_help(
                     "E0511",
                     span,
-                    format!("`{op}` non può far crescere `{n}`, che è la parte di un `par for`"),
-                    "raccogli i risultati e fai `push` dopo il ciclo",
+                    format!("`{op}` cannot grow `{n}`, which is the part of a `par for`"),
+                    "collect the results and `push` them after the loop",
                 );
                 return None;
             }

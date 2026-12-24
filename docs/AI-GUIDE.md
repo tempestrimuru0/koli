@@ -21,7 +21,7 @@ koli run --llvm FILE         same, with the optimizing engine
 koli build FILE -o OUT.exe   standalone optimized program (Windows x64)
 ```
 
-Error codes such as `E0401` are stable. Messages are in Italian for now; the `help` line often contains the exact code to paste.
+Error codes such as `E0401` are stable. The `help` line often contains the exact code to paste.
 
 ## Basics
 

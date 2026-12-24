@@ -35,7 +35,7 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
 }
 
 fn truncated() -> String {
-    "LLVM ha prodotto un file oggetto incompleto".into()
+    "LLVM produced an incomplete object file".into()
 }
 
 /// Dove è finita una sezione tenuta.
@@ -75,7 +75,7 @@ fn name(field: &[u8], strings: &[u8]) -> Result<String, String> {
 
 pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
     if u16_at(b, 0)? != MACHINE_AMD64 {
-        return Err("LLVM non ha prodotto un oggetto x86-64".into());
+        return Err("LLVM did not produce an x86-64 object".into());
     }
     let section_count = usize::from(u16_at(b, 2)?);
     let symbols_at = u32_at(b, 8)? as usize;
@@ -110,7 +110,7 @@ pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
         let is_data = name == ".rdata" || name.starts_with(".rdata$");
         let writable = name.starts_with(".data") || name.starts_with(".bss");
         if writable && size != 0 {
-            return Err(format!("LLVM ha prodotto dati scrivibili ({name})"));
+            return Err(format!("LLVM produced writable data ({name})"));
         }
         let place = if is_code {
             // `int3` fra una sezione e l'altra, come fanno i linker.
@@ -121,7 +121,7 @@ pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
         } else if is_data {
             // `pe` allinea i dati a 16: di più non si può promettere.
             if alignment > 16 {
-                return Err(format!("LLVM chiede dati allineati a {alignment}"));
+                return Err(format!("LLVM asks for data aligned to {alignment}"));
             }
             data.resize(data.len().next_multiple_of(alignment), 0);
             let place = Place::Data(data.len());
@@ -178,7 +178,7 @@ pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
             let symbol = symbols.get(&index).ok_or_else(truncated)?;
             if !(REL32..=REL32_5).contains(&kind) {
                 return Err(format!(
-                    "rilocazione di tipo {kind} verso {} in {}: non gestita",
+                    "relocation of type {kind} to {} in {}: not handled",
                     symbol.name, section.name
                 ));
             }
@@ -190,7 +190,7 @@ pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
                 let target = sections
                     .get(symbol.section as usize - 1)
                     .and_then(|s| s.place)
-                    .ok_or_else(|| format!("riferimento a {} fuori posto", symbol.name))?;
+                    .ok_or_else(|| format!("misplaced reference to {}", symbol.name))?;
                 match target {
                     Place::Code(base) => Target::Code(base + symbol.value as usize),
                     Place::Data(base) => Target::Data(base + symbol.value as usize),
@@ -202,7 +202,7 @@ pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
                 Target::Code(usize::MAX - *thunks.entry(symbol.name.clone()).or_insert(next))
             } else {
                 return Err(format!(
-                    "LLVM chiama {}, che il programma base non ha",
+                    "LLVM calls {}, which the base program does not have",
                     symbol.name
                 ));
             };
@@ -247,7 +247,7 @@ pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
         data,
         refs,
         data_refs,
-        entry: entry.ok_or("manca il punto di ingresso nel file oggetto")?,
+        entry: entry.ok_or("the entry point is missing in the object file")?,
         types,
     })
 }

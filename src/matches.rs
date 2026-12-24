@@ -86,7 +86,7 @@ impl Checker<'_> {
                 subject.ty = Some(ty);
             } else {
                 let msg = format!(
-                    "`match` vale su `enum`, `i64`, `str` e `bool`, non su `{}`",
+                    "`match` works on `enum`, `i64`, `str` and `bool`, not on `{}`",
                     self.type_name(ty)
                 );
                 self.err("E0401", m.value.span, msg);
@@ -110,9 +110,9 @@ impl Checker<'_> {
             Yield::Nothing => Target::None,
             Yield::Return(span) => {
                 if !self.pars.is_empty() {
-                    self.err("E0605", *span, "`return` non è ammesso in un `par for`");
+                    self.err("E0605", *span, "`return` is not allowed in a `par for`");
                 } else if self.ret.is_none() {
-                    self.err("E0604", *span, "questa funzione non restituisce un valore");
+                    self.err("E0604", *span, "this function does not return a value");
                 }
                 want = self.ret;
                 Target::Return
@@ -202,8 +202,8 @@ impl Checker<'_> {
                         self.err_help(
                             "E0405",
                             e.span,
-                            "il valore di questo ramo non è usato",
-                            "scrivi un'istruzione, o usa il `match` come valore",
+                            "the value of this arm is not used",
+                            "write a statement, or use the `match` as a value",
                         );
                     }
                 }
@@ -250,7 +250,7 @@ impl Checker<'_> {
                 self.err(
                     "E0409",
                     m.keyword,
-                    "nessun ramo dà un valore: il tipo non si conosce",
+                    "no arm gives a value: the type is not known",
                 );
             }
             for (arm, v) in values {
@@ -304,8 +304,8 @@ impl Checker<'_> {
         self.err_help(
             "E0401",
             span,
-            "questo ramo non dà un valore",
-            "scrivi un'espressione, oppure esci con `return`, `break` o `continue`",
+            "this arm does not give a value",
+            "write an expression, or leave with `return`, `break` or `continue`",
         );
     }
 
@@ -322,8 +322,8 @@ impl Checker<'_> {
             self.err_help(
                 "E0506",
                 span,
-                format!("`{n}` è passato con `mut` e compare altrove nella stessa istruzione"),
-                "calcola prima il valore da esaminare con `let`",
+                format!("`{n}` is passed with `mut` and appears elsewhere in the same statement"),
+                "first compute the value to examine with `let`",
             );
         }
     }
@@ -340,7 +340,7 @@ impl Checker<'_> {
         match &arm.pattern {
             Pattern::Else => {
                 if covered.otherwise.replace(arm.span).is_some() {
-                    self.err("E0309", arm.span, "c'è già un `else`");
+                    self.err("E0309", arm.span, "there is already an `else`");
                     return None;
                 }
                 Some(())
@@ -351,7 +351,7 @@ impl Checker<'_> {
                     self.err(
                         "E0401",
                         arm.span,
-                        "di un `enum` si scrivono i nomi dei casi",
+                        "for an `enum` write the names of the cases",
                     );
                     return None;
                 }
@@ -372,12 +372,12 @@ impl Checker<'_> {
                             covered.texts.insert(s)
                         }
                         _ => {
-                            self.err("E0401", l.span, "qui serve un letterale");
+                            self.err("E0401", l.span, "a literal is needed here");
                             return None;
                         }
                     };
                     if !new {
-                        self.err("E0309", l.span, "valore già coperto da un ramo");
+                        self.err("E0309", l.span, "value already covered by an arm");
                         return None;
                     }
                 }
@@ -401,7 +401,7 @@ impl Checker<'_> {
         let s = match subject.ty {
             Some(Type::Struct(s)) => Some(s),
             Some(t) => {
-                let msg = format!("su `{}` si scrivono letterali, non casi", self.type_name(t));
+                let msg = format!("for `{}` write literals, not cases", self.type_name(t));
                 self.err("E0401", names[0].span, msg);
                 None
             }
@@ -416,13 +416,13 @@ impl Checker<'_> {
                 .iter()
                 .position(|c| c.name == name.name)
             else {
-                let msg = format!("`{}` non ha il caso `{}`", self.structs[s].name, name.name);
+                let msg = format!("`{}` has no case `{}`", self.structs[s].name, name.name);
                 self.err("E0308", name.span, msg);
                 ok = false;
                 continue;
             };
             if !covered.keys.insert(k as i64) {
-                let msg = format!("il caso `{}` è già coperto da un ramo", name.name);
+                let msg = format!("the case `{}` is already covered by an arm", name.name);
                 self.err("E0309", name.span, msg);
                 ok = false;
                 continue;
@@ -434,13 +434,13 @@ impl Checker<'_> {
             if written != count {
                 let list: Vec<&str> = case.iter().map(|f| f.0.as_str()).collect();
                 let help = if count == 0 {
-                    format!("scrivi `{} => ...`", name.name)
+                    format!("write `{} => ...`", name.name)
                 } else {
-                    format!("scrivi `{}({}) => ...`", name.name, list.join(", "))
+                    format!("write `{}({}) => ...`", name.name, list.join(", "))
                 };
-                let fields = if count == 1 { "campo" } else { "campi" };
+                let fields = if count == 1 { "field" } else { "fields" };
                 let msg = format!(
-                    "il caso `{}` ha {count} {fields}, qui ne sono scritti {written}",
+                    "the case `{}` has {count} {fields}, {written} written here",
                     name.name
                 );
                 self.err_help("E0402", name.span, msg, help);
@@ -555,18 +555,23 @@ impl Checker<'_> {
             (Some(missing), Some(span)) if missing.is_empty() => self.err_help(
                 "E0702",
                 span,
-                "questo `else` non può scattare: i casi ci sono tutti",
-                "toglilo",
+                "this `else` can never run: all the cases are there",
+                "remove it",
             ),
             (Some(missing), None) if !missing.is_empty() => {
-                let help = format!("aggiungi i rami:\n    {}", missing.join("\n    "));
-                self.err_help("E0701", m.keyword, "al `match` mancano dei casi", help);
+                let help = format!("add the arms:\n    {}", missing.join("\n    "));
+                self.err_help(
+                    "E0701",
+                    m.keyword,
+                    "the `match` is missing some cases",
+                    help,
+                );
             }
             (None, None) => self.err_help(
                 "E0701",
                 m.keyword,
-                "manca `else`: i valori possibili non si possono elencare",
-                "aggiungi il ramo `else => ...`",
+                "`else` is missing: the possible values cannot all be listed",
+                "add the arm `else => ...`",
             ),
             _ => {}
         }
