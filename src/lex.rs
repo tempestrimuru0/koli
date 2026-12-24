@@ -334,11 +334,20 @@ fn number(src: &str, i: &mut usize) -> Result<Tok, Diag> {
         digits(b, i);
         float = true;
     }
+    // Esponente: `1e9`, `2.5e-3`.
+    if matches!(b.get(*i), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(b.get(*i + 1), Some(b'+' | b'-')));
+        if b.get(*i + 1 + sign).is_some_and(u8::is_ascii_digit) {
+            *i += 1 + sign;
+            digits(b, i);
+            float = true;
+        }
+    }
     if b.get(*i)
         .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
     {
         return Err(bad(*i + 1, "numero non valido")
-            .help("sono ammesse solo cifre, `_` tra due cifre e un punto"));
+            .help("sono ammesse cifre, `_` tra due cifre, un punto e un esponente come `1.5e9`"));
     }
     let text = src[start..*i].replace('_', "");
     if float {

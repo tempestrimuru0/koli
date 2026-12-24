@@ -185,7 +185,7 @@ pub unsafe extern "C" fn koli_is_f64(word: i64, tail: i64) -> i64 {
 
 /// I byte che `fields` e `trim` considerano spazio.
 fn blank(b: &u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\r')
+    matches!(b, b' ' | b'\t' | b'\r' | b'\n')
 }
 
 /// I pezzi di `s` separati da spazi, tab e `\r`, senza pezzi vuoti.
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn koli_fields(word: i64, tail: i64, len: *mut i64, pos: i
     array_of(&parts, len, pos)
 }
 
-/// `s` senza spazi, tab e `\r` in testa e in coda.
+/// `s` senza spazi, tab, `\r` e a capo in testa e in coda.
 ///
 /// # Safety
 /// Le parole sono di una stringa viva, `out` è scrivibile.

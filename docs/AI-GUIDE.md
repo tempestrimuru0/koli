@@ -74,13 +74,13 @@ total: 6
 3.5
 ```
 
-- **Types:** `i64`, `f64`, `bool`, `str`, structs, enums, arrays `[T]` of any type, `T?`, `T!`.
+- **Types:** `i64`, `f64`, `bool`, `str`, structs, enums, arrays `[T]` of any type, `T?`, `T!`. Numbers: `1_000_000`, `2.5`, `1e9` (an `f64`).
 - **Variables:** `let` is immutable, `var` is mutable. The type can be written (`var done: [bool] = array(n, false)`) and is required where it cannot be inferred: `var a: [Item] = []`, `var x: i64? = none`. `+= -= *= /= %=` work on variables, fields and elements.
 - **Operators:** `+ - * / %`, unary minus, `== != < <= > >=`, `and or not`. `and` and `or` stop as soon as the result is known; mixing them needs parentheses. `%` is only for `i64`. There are no bit operators.
 - **Loops:** `for i in a..b` excludes `b`. `for x in a` walks an array or the bytes of a `str`; `for i, x in a` also gives the position; `_` ignores either. The body cannot modify the array being walked. `while`, `break`, `continue` as usual. A function with a return type always ends with `return`.
 - **Arrays:** `[1, 2, 3]`, `[]`, `array(n, value)`, nested at will. Read and write at any depth: `g[i][j] += 1`, `nodes[i].edges[k]`. Functions: `len(a)`, `copy(a)`, `sort(mut a)`, `swap(mut a, i, j)`, `push(mut a, v)`, `pop(mut a)` (removes and returns the last), `index_of(a, v)` (an `i64?`).
 - **Structs:** `Item(name: "x", qty: 1)`, all fields, in order. Whole structs cannot be printed or compared.
-- **Text:** a `str` is bytes. `s[i]` is an `i64`, like `'a'`. `len(s)`, `slice(s, from, to)` with `to` excluded, `+` joins two `str`, `==` and `<` compare bytes. `split(s, sep)`, `fields(s)` (words separated by spaces or tabs), `join(a, sep)`, `trim(s)`, `starts_with(s, p)`, `ends_with(s, p)`, `index_of(s, part)`, `chr(byte)`, `to_str(x)`, `parse_i64(s)` (`i64?`), `parse_f64(s)` (`f64?`). `all_in(x, "A-Za-z0-9_")` is true if every byte of `x` is in the set. Escapes: `\n \r \t \" \\`.
+- **Text:** a `str` is bytes. `s[i]` is an `i64`, like `'a'`. `len(s)`, `slice(s, from, to)` with `to` excluded, `+` joins two `str`, `==` and `<` compare bytes. `split(s, sep)`, `fields(s)` (words separated by spaces, tabs or new lines), `join(a, sep)`, `trim(s)`, `starts_with(s, p)`, `ends_with(s, p)`, `index_of(s, part)`, `chr(byte)`, `to_str(x)`, `parse_i64(s)` (`i64?`), `parse_f64(s)` (`f64?`). `all_in(x, "A-Za-z0-9_")` is true if every byte of `x` is in the set. Escapes: `\n \r \t \" \\`.
 - **Input and output:** `read_input()` returns all of standard input. `print(a, b, c)` writes the values with nothing between them, then a new line.
 - **Math:** `sqrt`, `abs`, `min`, `max`.
 
