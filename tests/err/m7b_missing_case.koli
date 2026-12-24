@@ -1,0 +1,11 @@
+// E0701 8:5
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    let e = E.a
+    match e {
+        a => print(1)
+    }
+}

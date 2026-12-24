@@ -1,0 +1,10 @@
+// E0513 9:15
+fn t(a: mut [[i64]], b: [i64]) -> i64 {
+    return 1
+}
+fn main() {
+    var g = [[1], [2]]
+    let r = g[0]
+    var v = 0
+    v = t(mut g, r)
+}

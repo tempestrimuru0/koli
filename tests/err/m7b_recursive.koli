@@ -1,0 +1,7 @@
+// E0406
+enum T {
+    leaf,
+    node(left: T),
+}
+fn main() {
+}

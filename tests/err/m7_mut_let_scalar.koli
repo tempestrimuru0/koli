@@ -1,0 +1,7 @@
+// E0507 6:11
+fn f(n: mut i64) {
+}
+fn main() {
+    let n = 1
+    f(mut n)
+}

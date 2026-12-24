@@ -1,0 +1,8 @@
+// E0506
+fn f(a: mut [i64], n: i64) -> i64 {
+    return n
+}
+fn main() {
+    var a = [1]
+    let x = f(mut a, len(a)) + a[0]
+}

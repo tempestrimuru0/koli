@@ -1,0 +1,6 @@
+// E0302
+fn trim(s: str) -> str {
+    return s
+}
+fn main() {
+}

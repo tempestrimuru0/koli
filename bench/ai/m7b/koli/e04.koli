@@ -1,0 +1,44 @@
+struct Coppia {
+    chiave: str,
+    valore: str,
+}
+
+fn leggi(testo: str) -> [Coppia]! {
+    var out: [Coppia] = []
+    var n = 0
+    for riga in split(testo, "\n") {
+        n += 1
+        let eq = index_of(riga, "=") else fail "riga " + to_str(n) + " senza ="
+        push(mut out, Coppia(chiave: slice(riga, 0, eq), valore: slice(riga, eq + 1, len(riga))))
+    }
+    return out
+}
+
+fn intero(cfg: [Coppia], chiave: str) -> i64! {
+    for c in cfg {
+        if c.chiave == chiave {
+            let v = parse_i64(c.valore) else fail chiave + " non è un numero"
+            return v
+        }
+    }
+    fail "manca " + chiave
+}
+
+fn main() {
+    let cfg = leggi("port=8080\nname=koli\nsize=big") else err {
+        print(err)
+        return
+    }
+    let porta = intero(cfg, "port") else err {
+        print(err)
+        return
+    }
+    print(porta)
+    intero(cfg, "size") else err { print(err) }
+    intero(cfg, "host") else err { print(err) }
+    let altro = leggi("a=1\nbroken") else err {
+        print(err)
+        return
+    }
+    print(altro)
+}

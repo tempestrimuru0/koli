@@ -1,0 +1,30 @@
+// `+=` e `s = s + ...` su campi, elementi e parametri `mut` accodano sul posto.
+struct P {
+    text: str,
+    n: i64,
+}
+fn add(s: mut str, more: str) {
+    s += more
+}
+fn main() {
+    var p = P(text: "un testo lungo", n: 0)
+    p.text += ", ancora"
+    p.text = p.text + p.text
+    print(p.text)
+    var rows = ["prima riga lunga", "b"]
+    let kept = rows[0]
+    rows[0] += " e coda"
+    rows[1] += rows[0] + rows[1]
+    print(rows[0])
+    print(rows[1])
+    print(kept)
+    rows[0] = rows[0] + rows[0]
+    print(rows[0])
+    var ps = [P(text: "x", n: 1)]
+    for i in 0..3 {
+        ps[len(ps) - 1].text += "-" + to_str(i)
+    }
+    let tail = ps[0].text + "!"
+    add(mut ps[0].text, tail)
+    print(ps[0].text)
+}

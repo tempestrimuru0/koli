@@ -1,0 +1,6 @@
+// E0515
+fn main() {
+    let a: i64? = 1
+    if var x = a {
+    }
+}

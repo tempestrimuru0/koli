@@ -1,0 +1,12 @@
+// T03 8:5
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    var a = [1]
+    a[3] = match E.a {
+        a => 2
+        b(n) => n
+    }
+}

@@ -1,0 +1,171 @@
+// Testi di 14, 15 e 16 byte (e 0, 7, 8, 17) in ogni posizione: variabile, campo,
+// elemento, parametro, ritorno, `mut`, `own`, `T?`, `T!`, `else`, `err`, `match`,
+// `fields`, `trim`, `join`, `split`, `sort`, `par for`, corta contro lunga.
+struct Pair {
+    a: str,
+    n: i64,
+    b: str,
+}
+
+enum Shape {
+    empty,
+    one(s: str),
+    two(a: str, k: i64, b: str, names: [str]),
+}
+
+struct Box {
+    held: str?,
+    shape: Shape,
+}
+
+fn maybe(s: str, k: i64) -> str? {
+    if k == 0 {
+        return none
+    }
+    return s
+}
+
+fn risky(s: str, k: i64) -> str! {
+    if k == 0 {
+        fail s
+    }
+    return s
+}
+
+fn passed(s: str, k: i64) -> Pair! {
+    let x = try risky(s, k)
+    return Pair(a: x, n: len(x), b: s + "!")
+}
+
+fn grow(s: mut str, more: str) {
+    s = s + more
+}
+
+fn grow_pair(p: mut Pair, more: str) {
+    p.b = p.b + more
+    p.n += 1
+}
+
+fn kept(s: own str) -> str {
+    s += "."
+    return s
+}
+
+fn joined(a: own [str], s: own str) -> str {
+    push(mut a, s)
+    return join(a, s)
+}
+
+fn width(s: str) -> i64 {
+    return match s {
+        "abcdefghijklmn" => 14
+        "abcdefghijklmno" => 15
+        "abcdefghijklmnop" => 16
+        "" => 0
+        else => -len(s)
+    }
+}
+
+fn show(b: Box) -> str {
+    let head = b.held else "niente"
+    return match b.shape {
+        empty => head
+        one(s) => head + "/" + s
+        two(a, k, c, names) => head + "/" + a + to_str(k) + c + join(names, "+")
+    }
+}
+
+fn check(s: str) {
+    print("== ", len(s), " ", s, " ", width(s))
+    // `T?`
+    print(maybe(s, 1) else "manca", "|", maybe(s, 0) else s, "|", maybe(s, 0) == none)
+    if let x = maybe(s, 1) {
+        print(x, len(x))
+    }
+    if var x = maybe(s, 1) {
+        x += s
+        print(x, len(x))
+    }
+    var o: str? = none
+    o = s
+    let y = o else return
+    print(y == s)
+    // `T!`
+    for k in 0..2 {
+        let p = passed(s, k) else err {
+            print("err ", err, " ", len(err), " ", err == s)
+            continue
+        }
+        print(p.a, " ", p.n, " ", p.b)
+    }
+    print(risky(s, 1) else "no", "|", risky(s, 0) else s + "?")
+    // `mut` e `own`
+    var m = s
+    grow(mut m, "")
+    print(m == s)
+    grow(mut m, "x")
+    let twin = m
+    grow(mut m, twin)
+    print(m, " ", s)
+    var p = Pair(a: s, n: 0, b: s)
+    grow_pair(mut p, "y")
+    print(p.a, " ", p.b, " ", p.n)
+    print(kept(s), " ", s)
+    // Accodare a una condivisa non cambia l'altra.
+    var shared = s + ""
+    let other = shared
+    shared += "z"
+    print(other, " ", shared, " ", other == s, " ", shared == s)
+    // Elementi, `join`, `split`, `sort`, `index_of`, `swap`, `pop`.
+    var a = array(3, s)
+    a[1] += "a"
+    a[2] = slice(a[1], len(s) / 2, len(a[1]))
+    swap(mut a, 0, 2)
+    print(join(a, ","), " ", index_of(a, s) else -1, " ", index_of(join(a, ","), a[1]) else -1)
+    sort(mut a)
+    print(join(a, ","), " ", len(join(a, s)))
+    print(join(split(join(a, s + ";"), s + ";"), "_"))
+    print(joined(copy(a), s))
+    let last = pop(mut a)
+    print(last, len(a))
+    // `fields` e `trim`
+    let words = fields(" " + s + "\t" + s + "q \r")
+    print(len(words), " ", join(words, "="))
+    let t = trim(" \t" + s + " \r ")
+    print(t, " ", len(t), " ", t == s)
+    // `enum` dentro una struct.
+    var b = Box(held: none, shape: Shape.one(s))
+    print(show(b))
+    b.held = s + "h"
+    b.shape = Shape.two(s, len(s), s + "k", [s, "n"])
+    print(show(b))
+    let c = copy(b)
+    b.held = s
+    b.shape = Shape.empty
+    print(show(b), " ", show(c))
+    // Byte per byte, avanti e con `for ... in`.
+    var h = 0
+    for i in 0..len(s) {
+        h = (h * 31 + s[i]) % 1000003
+    }
+    for i, x in s {
+        h = (h * 7 + x + i) % 1000003
+    }
+    print(h)
+    // Corta contro lunga, e prefissi.
+    let longer = s + "0"
+    print(s < longer, longer > s, s == longer, starts_with(longer, s), ends_with(longer, s), index_of(longer, "0") else -1)
+    // In un `par for`.
+    var out = array(4, s)
+    par for i in 0..4, row in mut out by 1 {
+        row[0] = row[0] + s + to_str(i)
+    }
+    print(join(out, " "))
+}
+
+fn main() {
+    let all = "abcdefghijklmnopq"
+    for n in [0, 7, 8, 14, 15, 16, 17] {
+        check(slice(all, 0, n))
+    }
+}

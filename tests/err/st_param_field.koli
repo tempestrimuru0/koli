@@ -1,0 +1,7 @@
+// E0502 4:5
+struct P { x: i64 }
+fn f(p: P) {
+    p.x = 1
+}
+fn main() {
+}

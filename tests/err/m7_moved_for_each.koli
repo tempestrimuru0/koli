@@ -1,0 +1,7 @@
+// E0514 5:13
+fn main() {
+    var a = [1]
+    for x in [1, 2] {
+    let b = a
+    }
+}

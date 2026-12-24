@@ -1,0 +1,8 @@
+// E0515 7:18
+struct P {
+    first: [i64],
+    n: i64,
+}
+fn main() {
+    let c = copy(P(first: [1], n: 1).first)
+}

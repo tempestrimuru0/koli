@@ -1,0 +1,5 @@
+// E0304
+struct P { x: i64, y: f64 }
+fn main() {
+    print(P)
+}

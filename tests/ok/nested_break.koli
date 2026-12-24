@@ -1,0 +1,59 @@
+// Regola 1: chi esce con `break` o `return` non deve riassegnare ciò che ha ceduto.
+// Ogni funzione si prova con il `break` che scatta e senza che scatti mai.
+fn pick(stop: i64) -> i64 {
+    var buf = ["una stringa piuttosto lunga numero " + to_str(stop)]
+    var res = ["nessuna stringa presa da buf"]
+    for i in 0..3 {
+        if i == stop {
+            res = buf
+            break
+        }
+        buf[0] = buf[0] + "."
+    }
+    return len(res[0])
+}
+fn other_paths(stop: i64) -> i64 {
+    var buf = [[1], [2, 3]]
+    var sink: [[[i64]]] = []
+    var n = 0
+    while n < 4 {
+        n += 1
+        if n == stop {
+            push(mut sink, buf)
+            break
+        }
+        push(mut buf, [n])
+    }
+    return len(sink) * 100 + n
+}
+fn nested(stop: i64) -> i64 {
+    var buf = ["una stringa piuttosto lunga"]
+    var res = ["x"]
+    var total = 0
+    for i in 0..3 {
+        for j in 0..3 {
+            if j == stop {
+                res = buf
+                break
+            }
+        }
+        // Il ciclo esterno riempie di nuovo prima del giro successivo.
+        buf = ["di nuovo piena al giro " + to_str(i)]
+        total += len(res[0])
+    }
+    return total + len(buf[0])
+}
+fn early(stop: i64) -> [str] {
+    var buf = ["una stringa piuttosto lunga"]
+    for i in 0..3 {
+        if i == stop {
+            return buf
+        }
+    }
+    return buf
+}
+fn main() {
+    for stop in [1, -1, 0, 2, 9] {
+        print(pick(stop), " ", other_paths(stop), " ", nested(stop), " ", early(stop)[0])
+    }
+}

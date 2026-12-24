@@ -1,0 +1,48 @@
+// un valore letto da un elemento e salvato resta, anche se poi si sovrascrive
+struct W { text: str, n: i64 }
+
+fn over(a: mut [str]) -> str {
+    a[0] = "nuovo" + to_str(len(a))
+    return "-" + to_str(1)
+}
+
+fn over_w(a: mut [W]) -> str {
+    a[0] = W(text: "altro" + to_str(2), n: 2)
+    return "+" + to_str(3)
+}
+
+fn show(s: str, t: str) {
+    print(s + t)
+}
+
+fn show_w(w: W, t: str) {
+    print(w.text + t)
+}
+
+fn main() {
+    var a = array(1, "vec" + "chio")
+    let one = a[0]
+    show(one, over(mut a))
+    a[0] = "vec" + "chio"
+    let two = a[0]
+    print(two + over(mut a))
+    a[0] = "vec" + "chio"
+    let three = a[0]
+    print(three + (to_str(0) + over(mut a)))
+    a[0] = "vec" + "chio"
+    let four = a[0]
+    print(four == "" + over(mut a))
+    var w = array(1, W(text: "pri" + "mo", n: 1))
+    let five = w[0]
+    show_w(five, over_w(mut w))
+    w[0] = W(text: "pri" + "mo", n: 1)
+    let six = w[0].text
+    print(six + over_w(mut w))
+    w[0] = W(text: "pri" + "mo", n: 1)
+    let seven = w[0].text
+    show(seven, over_w(mut w))
+    w[0] = W(text: "pri" + "mo", n: 1)
+    let eight = w[0].text
+    print(len(eight + over_w(mut w)))
+    print(w[0].text)
+}

@@ -1,0 +1,4 @@
+// E0406 2:8
+struct A { x: i64, a: A }
+fn main() {
+}

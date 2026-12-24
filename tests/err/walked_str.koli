@@ -1,0 +1,7 @@
+// E0513 5:5
+fn main() {
+    var s = "ab"
+    for c in s {
+    s += "x"
+    }
+}

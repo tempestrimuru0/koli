@@ -1,0 +1,9 @@
+// E0510 7:9
+fn main() {
+    var c = array(4, 0)
+    var x = 0
+    var o = array(4, 0)
+    par for i in 0..4, r in mut c by 1 {
+        print(i)
+    }
+}

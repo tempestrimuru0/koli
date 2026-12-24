@@ -1,0 +1,7 @@
+// E0505 6:7
+fn f(a: mut [i64]) {
+}
+fn main() {
+    var a = array(1, 0)
+    f(a)
+}

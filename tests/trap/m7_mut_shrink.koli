@@ -1,0 +1,15 @@
+// T03 9:14
+fn shrink(a: mut [i64]) {
+    let x = pop(mut a)
+}
+fn walk(a: mut [i64]) {
+    var s = 0
+    for i in 0..len(a) {
+        shrink(mut a)
+        s += a[i]
+    }
+}
+fn main() {
+    var a = [1, 2, 3, 4]
+    walk(mut a)
+}

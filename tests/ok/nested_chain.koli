@@ -1,0 +1,18 @@
+// Una catena profonda un milione di nodi: creata, copiata e liberata senza
+// ricorsione.
+struct Node {
+    next: [Node],
+    n: i64,
+}
+fn main() {
+    var chain = Node(next: [], n: 0)
+    for i in 1..1_000_000 {
+        let tail = chain
+        chain = Node(next: [tail], n: i)
+    }
+    var other = copy(chain)
+    other.n = -1
+    print(chain.n, " ", other.n, " ", len(chain.next), " ", other.next[0].n)
+    other = Node(next: [], n: 7)
+    print(other.n)
+}

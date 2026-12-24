@@ -1,0 +1,7 @@
+// E0602
+fn main() {
+    for i in 0..1 {
+        continue
+        print(i)
+    }
+}

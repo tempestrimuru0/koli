@@ -1,0 +1,61 @@
+// Cicli con i controlli degli indici fatti una volta, prima: indici affini,
+// scritture composte, `break`, `return`, giri zero, `mut` fuori dal ciclo.
+struct P {
+    n: i64,
+}
+fn find(a: [i64], key: i64) -> i64 {
+    for i in 0..len(a) {
+        if a[i] == key {
+            return i
+        }
+    }
+    return -1
+}
+fn step(a: mut [i64], b: [i64], off: i64) {
+    for i in 1..len(a) {
+        a[i] += b[i - 1] * 2 + off
+    }
+}
+fn main() {
+    var a = array(10, 1)
+    var b = array(10, 0)
+    for i in 0..10 {
+        b[i] = i
+    }
+    step(mut a, b, 3)
+    var s = 0
+    for i in 0..len(a) {
+        s += a[i]
+    }
+    print(s, " ", a[0], " ", a[9])
+    print(find(a, 7), " ", find(a, 100))
+    var w = 3
+    var sum = 0
+    for i in 0..3 {
+        sum += a[i * w + 1] + b[len(b) - 1 - i]
+    }
+    print(sum)
+    for i in 7..2 {
+        sum += a[i]
+    }
+    for i in -3..0 {
+        sum += b[i + 3]
+    }
+    for i in 0..100 {
+        if i == 10 {
+            break
+        }
+        sum += b[i]
+    }
+    print(sum)
+    var ps = array(4, P(n: 2))
+    for i in 0..4 {
+        ps[i].n += i
+        sum += ps[i].n
+    }
+    var count = array(10, 0)
+    for i in 0..len(b) {
+        count[b[9 - i] / 2] += 1
+    }
+    print(sum, " ", count[0], count[4], count[5])
+}

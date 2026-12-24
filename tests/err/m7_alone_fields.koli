@@ -1,0 +1,11 @@
+// E0506 10:16
+struct H {
+    x: [i64],
+    y: [i64],
+}
+fn h(a: [i64], b: mut [i64]) {
+}
+fn main() {
+    var s = H(x: [1], y: [2])
+    h(s.x, mut s.y)
+}

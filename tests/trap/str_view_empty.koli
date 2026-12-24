@@ -1,0 +1,10 @@
+// T03 7:17
+// Un testo vuoto nel ciclo.
+fn main() {
+    let s = ""
+    var t = 0
+    for i in 0..3 {
+        t = t + s[i]
+    }
+    print(t)
+}

@@ -1,0 +1,34 @@
+enum Stato {
+    rosso,
+    verde,
+    giallo,
+}
+
+fn avanza(s: Stato) -> Stato {
+    return match s {
+        rosso => Stato.verde
+        verde => Stato.giallo
+        giallo => Stato.rosso
+    }
+}
+
+fn main() {
+    var s = Stato.rosso
+    var r = 0
+    var g = 0
+    var y = 0
+    for i in 0..7 {
+        s = avanza(s)
+        match s {
+            rosso => r += 1
+            verde => g += 1
+            giallo => y += 1
+        }
+    }
+    print(r, " ", g, " ", y)
+    match s {
+        rosso => print("rosso")
+        verde => print("verde")
+        giallo => print("giallo")
+    }
+}

@@ -1,0 +1,7 @@
+// E0515 3:13
+fn f(a: [i64]) {
+    var b = a
+}
+fn main() {
+    print(1)
+}

@@ -1,0 +1,85 @@
+// Regola 1: un nome intero posseduto si cede, ovunque serve un proprietario.
+struct Box {
+    items: [i64],
+    tag: str,
+}
+fn wrap(a: [i64]) -> Box {
+    return Box(items: copy(a), tag: "copia di un parametro")
+}
+fn build() -> [[i64]] {
+    var row = [1, 2, 3]
+    push(mut row, 4)
+    var rows: [[i64]] = []
+    push(mut rows, row)
+    let spare = [9, 9]
+    push(mut rows, spare)
+    return rows
+}
+fn main() {
+    let a = [1]
+    let b = a
+    var c = b
+    push(mut c, 2)
+    var d = [0]
+    d = c
+    print(len(d), d[1])
+    let e = [3]
+    let boxed = Box(items: e, tag: "un nome di campo lungo")
+    let f = [4]
+    let g = [5]
+    let both = [f, g]
+    let h = [6, 7]
+    let many = array(2, h)
+    print(boxed.items[0], both[1][0], many[1][1], len(many))
+    let rows = build()
+    print(len(rows), rows[0][3], rows[1][0])
+    let moved = rows
+    print(moved[0][0], wrap(moved[0]).tag)
+    // Ceduto e riassegnato nello stesso giro, anche con `continue` e `break`.
+    var prev = [0, 0]
+    var cur = [1, 1]
+    for i in 0..10 {
+        let t = prev
+        prev = cur
+        cur = t
+        cur[0] = prev[0] + i
+        if i % 3 == 0 {
+            continue
+        }
+        if i == 8 {
+            break
+        }
+        var keep = cur
+        push(mut keep, i)
+        cur = keep
+    }
+    print(prev[0], " ", cur[0], " ", len(cur), len(prev))
+    var acc = [1]
+    var n = 0
+    while n < 3 {
+        let held = acc
+        acc = [held[0] * 2]
+        n += 1
+    }
+    print(acc[0])
+    var s = [1]
+    if n > 100 {
+        let gone = s
+        print(gone[0])
+        s = [2]
+    } else if n > 2 {
+        let gone = s
+        print(gone[0])
+        s = [3]
+    }
+    print(s[0])
+    var once = [8]
+    var sink: [[i64]] = []
+    for i in 0..3 {
+        if i == 1 {
+            push(mut sink, once)
+            once = []
+        }
+    }
+    print(len(sink), len(once), sink[0][0])
+}

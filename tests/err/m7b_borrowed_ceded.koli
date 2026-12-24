@@ -1,0 +1,10 @@
+// E0515
+enum L {
+    v(items: [i64]),
+}
+fn main() {
+    let l = L.v([1])
+    let k = match l {
+        v(items) => items
+    }
+}

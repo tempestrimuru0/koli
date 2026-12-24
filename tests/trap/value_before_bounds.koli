@@ -1,0 +1,6 @@
+// T02
+fn main() {
+    var a = array(1, 0)
+    var z = 0
+    a[99] = 1 / z
+}

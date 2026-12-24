@@ -1,0 +1,8 @@
+// E0515
+fn f(a: own [i64]) {
+}
+fn g(a: [i64]) {
+    f(a)
+}
+fn main() {
+}

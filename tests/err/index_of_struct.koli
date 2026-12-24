@@ -1,0 +1,8 @@
+// E0401 7:20
+struct P {
+    n: i64,
+}
+fn main() {
+    let a = [P(n: 1)]
+    print(index_of(a, P(n: 1)))
+}

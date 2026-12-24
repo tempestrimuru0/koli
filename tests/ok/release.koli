@@ -1,0 +1,56 @@
+fn sum(a: [i64]) -> i64 {
+    var s = 0
+    for i in 0..len(a) {
+        s = s + a[i]
+    }
+    return s
+}
+
+fn early(n: i64) -> i64 {
+    let a = array(n, 1)
+    for i in 0..n {
+        let b = array(2, i)
+        while true {
+            let c = array(3, 3)
+            if i == 2 {
+                return sum(c) + 1
+            }
+            break
+        }
+    }
+    return 0
+}
+
+fn index_return() -> i64 {
+    let a = array(3, 3)
+    return a[2]
+}
+
+fn pick(flag: bool) -> [i64] {
+    let a = array(1, 2)
+    let b = array(1, 4)
+    if flag {
+        return a
+    } else {
+        return b
+    }
+}
+
+fn length() -> i64 {
+    var a = array(2, 0)
+    a = array(4, len(a))
+    a = copy(a)
+    return len(a) - 3
+}
+
+fn main() {
+    print(early(5))
+    print(index_return())
+    let x = pick(true)
+    print(x[0])
+    let y = pick(false)
+    print(y[0])
+    print(length())
+    let z = array(1, 1)
+    print(sum(z))
+}

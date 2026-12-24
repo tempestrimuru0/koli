@@ -1,0 +1,5 @@
+// T02 4:13
+fn main() {
+    var z = 0
+    print(1 / z)
+}

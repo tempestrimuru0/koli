@@ -1,0 +1,9 @@
+// E0201 8:15
+fn make() -> [[i64]] {
+    return [[1]]
+}
+fn f(a: mut [i64]) {
+}
+fn main() {
+    f(mut make()[0])
+}

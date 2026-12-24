@@ -1,0 +1,49 @@
+// Intervalli noti dei parametri: nei rami e dopo un `if` che non arriva in fondo.
+fn fib(n: i64) -> i64 {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+fn arms(n: i64) -> i64 {
+    if n <= -100 {
+        return n + 100
+    } else if n >= 100 {
+        return n - 100
+    } else if n == 7 {
+        return n * 1000000000000000000 - n * 999999999999999999
+    } else if n > 0 {
+        return 92233720368547758 * n + 7
+    } else {
+        return n * -92233720368547758 - 7
+    }
+}
+fn after(n: i64, c: bool) -> i64 {
+    var total = 0
+    for i in 0..3 {
+        if c {
+            if n > 1000 {
+                break
+            }
+            total = total + (n + 92233720368)
+        }
+        total = total + (n - 1) / 1000
+    }
+    // Ciò che si sa dentro il ciclo non vale qui.
+    if n < 0 {
+        return total + (n + 1)
+    }
+    return total + (n - 1)
+}
+fn main() {
+    print(fib(20))
+    print(arms(-9223372036854775808))
+    print(arms(9223372036854775807))
+    print(arms(7))
+    print(arms(99))
+    print(arms(-99))
+    print(after(-5, true))
+    print(after(5000, true))
+    print(after(9000000000000000000, false))
+    print(after(-9000000000000000000, false))
+}

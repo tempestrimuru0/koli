@@ -1,0 +1,7 @@
+// E0401
+fn main() {
+    let k = match 1 {
+        1 => 2
+        else => "due"
+    }
+}

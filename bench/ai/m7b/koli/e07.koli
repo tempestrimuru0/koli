@@ -1,0 +1,38 @@
+struct Persona {
+    nome: str,
+    tel: str?,
+}
+
+fn trova(rub: [Persona], nome: str) -> i64? {
+    for i in 0..len(rub) {
+        if rub[i].nome == nome { return i }
+    }
+    return none
+}
+
+fn stampa(rub: [Persona], nome: str) {
+    if let i = trova(rub, nome) {
+        if let t = rub[i].tel {
+            print(t)
+        } else {
+            print("senza telefono")
+        }
+    } else {
+        print("sconosciuto")
+    }
+}
+
+fn imposta(rub: mut [Persona], nome: str, tel: str) {
+    if let i = trova(rub, nome) {
+        rub[i].tel = tel
+    }
+}
+
+fn main() {
+    var rub = [Persona(nome: "ana", tel: "111"), Persona(nome: "ugo", tel: none)]
+    stampa(rub, "ana")
+    stampa(rub, "ugo")
+    stampa(rub, "eva")
+    imposta(mut rub, "ugo", "222")
+    stampa(rub, "ugo")
+}

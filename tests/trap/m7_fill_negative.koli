@@ -1,0 +1,5 @@
+// T04 4:13
+fn main() {
+    let n = -1
+    let g = array(n, [1])
+}

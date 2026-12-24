@@ -1,0 +1,7 @@
+// E0506 6:11
+fn h(a: mut [i64], b: mut [i64]) {
+}
+fn main() {
+    var g = [[1], [2]]
+    h(mut g[0], mut g[1])
+}

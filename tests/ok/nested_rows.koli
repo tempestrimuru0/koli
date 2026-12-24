@@ -1,0 +1,39 @@
+// Righe scambiate, per scambio e per cessione.
+fn main() {
+    var grid = [[1, 1], [2, 2, 2], [3]]
+    swap(mut grid, 0, 2)
+    print(grid[0][0], grid[2][0], len(grid[1]))
+    swap(mut grid[1], 0, 1)
+    var prev = array(5, 0)
+    var cur = array(5, 1)
+    for i in 0..20 {
+        for j in 1..len(cur) {
+            cur[j] = prev[j] + cur[j - 1]
+        }
+        let spare = prev
+        prev = cur
+        cur = spare
+    }
+    print(prev[4], " ", cur[4])
+    var rows = [["una riga abbastanza lunga"], ["due", "tre"]]
+    swap(mut rows, 0, 1)
+    print(rows[0][1], " ", rows[1][0])
+    let first = pop(mut rows)
+    push(mut rows, first)
+    print(len(rows), " ", rows[1][0])
+    var table = array(4, [0.0, 0.0, 0.0, 0.0, 0.0])
+    for i in 0..len(table) {
+        for j in 0..len(table[i]) {
+            table[i][j] = to_f64(i * 5 + j)
+        }
+    }
+    let third = table[2]
+    var out = array(len(third), 0.0)
+    for j in 0..len(out) {
+        out[j] = third[j] * 2.0
+    }
+    for j in 0..len(out) {
+        out[j] += third[j]
+    }
+    print(out[0], " ", out[4])
+}

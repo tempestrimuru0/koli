@@ -1,0 +1,54 @@
+struct Tag { name: str, note: str, n: i64 }
+struct Pair { l: Tag, r: Tag }
+
+fn tag(n: i64) -> Tag {
+    return Tag(name: "t" + to_str(n), note: "n" + to_str(n * 2), n: n)
+}
+
+fn name_of(t: Tag) -> str {
+    return t.name
+}
+
+fn param(s: str) -> str {
+    return s
+}
+
+fn local_field(n: i64) -> str {
+    let p = tag(n)
+    return p.name
+}
+
+fn pair(a: Tag, b: Tag) -> Pair {
+    var p = Pair(l: a, r: b)
+    p.r = p.l
+    p.l = p.l
+    p.l.name = p.r.note + p.l.name
+    return p
+}
+
+fn main() {
+    var p = pair(tag(1), tag(2))
+    print(p.l.name)
+    print(p.r.name)
+    print(name_of(p.r))
+    print(param(p.r.note))
+    print(local_field(9))
+    var q = p
+    q.l = tag(3)
+    p = q
+    print(p.l.name + q.l.name)
+    p.l.note = p.l.name
+    print(p.l.note)
+    var a = array(3, tag(4))
+    a[1] = a[1]
+    a[2] = tag(5)
+    a[0] = a[2]
+    a[1].name = a[0].name + a[1].name
+    a[2].note = a[2].note
+    for i in 0..len(a) {
+        let t = a[i]
+        print(t.name + "/" + t.note)
+    }
+    let whole = a[1]
+    print(whole.name)
+}

@@ -1,0 +1,48 @@
+// La virgola prima della chiusura è ammessa nelle chiamate, nei costruttori di
+// struct e casi, nei letterali di array e nelle liste di parametri.
+struct P {
+    x: i64,
+    y: i64,
+}
+
+enum Shape {
+    dot,
+    rect(w: i64, h: i64,),
+}
+
+fn add(
+    a: i64,
+    b: i64,
+) -> i64 {
+    return a + b
+}
+
+fn bump(p: mut P,) {
+    p.x += 1
+}
+
+fn area(s: Shape,) -> i64 {
+    match s {
+        dot => return 0
+        rect(w, h) => return w * h
+    }
+}
+
+fn main() {
+    var p = P(
+        x: 1,
+        y: 2,
+    )
+    bump(mut p,)
+    let xs: [i64] = [
+        p.x,
+        add(p.y, 3,),
+        area(Shape.rect(2, 5,),),
+    ]
+    let ss: [str] = ["a", "b",]
+    let grid: [[i64]] = [[1,], [2, 3,],]
+    print(
+        xs[0], " ", xs[1], " ", xs[2], " ",
+        join(ss, "+",), " ", len(grid[1],),
+    )
+}

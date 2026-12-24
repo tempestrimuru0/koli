@@ -1,0 +1,6 @@
+// E0401
+fn main() {
+    var a = array(1, 0)
+    var x = 1.0
+    x = pop(mut a)
+}

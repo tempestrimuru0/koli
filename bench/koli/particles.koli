@@ -1,0 +1,44 @@
+// 1000 particelle legate a una molla, 20_000 passi. Output: somma di |x| * 1e6 più i rimbalzi.
+struct Particle {
+    x: f64,
+    y: f64,
+    vx: f64,
+    vy: f64,
+    hits: i64,
+}
+
+fn main() {
+    let n = 1000
+    let steps = 20_000
+    var ps = array(n, Particle(x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, hits: 0))
+    for i in 0..n {
+        let f = to_f64(i)
+        ps[i] = Particle(x: f / 1000.0, y: 1.0 - f / 1000.0, vx: 0.5, vy: f / 500.0, hits: 0)
+    }
+    for s in 0..steps {
+        for i in 0..n {
+            let p = ps[i]
+            let vx = p.vx - p.x * 0.01
+            let vy = p.vy - p.y * 0.01
+            let x = p.x + vx * 0.01
+            let y = p.y + vy * 0.01
+            if x > 1.0 {
+                ps[i] = Particle(x: 1.0, y: y, vx: 0.0 - vx, vy: vy, hits: p.hits + 1)
+            } else {
+                ps[i] = Particle(x: x, y: y, vx: vx, vy: vy, hits: p.hits)
+            }
+        }
+    }
+    var sum = 0.0
+    var hits = 0
+    for i in 0..len(ps) {
+        let p = ps[i]
+        if p.x < 0.0 {
+            sum = sum + (0.0 - p.x)
+        } else {
+            sum = sum + p.x
+        }
+        hits = hits + p.hits
+    }
+    print(to_i64(sum * 1000000.0) + hits)
+}

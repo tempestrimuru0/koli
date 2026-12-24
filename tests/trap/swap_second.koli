@@ -1,0 +1,5 @@
+// T03 4:5
+fn main() {
+    var a = [1, 2]
+    swap(mut a, 0, -1)
+}

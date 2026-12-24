@@ -1,0 +1,6 @@
+// E0515 5:17
+fn main() {
+    let g = [[1]]
+    var r: [[i64]] = []
+    push(mut r, g[0])
+}

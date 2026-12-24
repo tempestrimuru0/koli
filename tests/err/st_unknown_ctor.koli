@@ -1,0 +1,4 @@
+// E0307 3:13
+fn main() {
+    let p = Nope(x: 1)
+}

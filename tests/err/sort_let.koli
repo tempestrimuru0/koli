@@ -1,0 +1,5 @@
+// E0507 4:14
+fn main() {
+    let a = [1]
+    sort(mut a)
+}

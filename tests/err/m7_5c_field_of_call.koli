@@ -1,0 +1,13 @@
+// E0506
+struct R {
+    s: str,
+}
+fn g(a: [str]) -> R {
+    return R(s: a[0])
+}
+fn f(a: mut [str], s: str) {
+}
+fn main() {
+    var a = ["x"]
+    f(mut a, g(a).s)
+}

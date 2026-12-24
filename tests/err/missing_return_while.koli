@@ -1,0 +1,8 @@
+// E0603
+fn f() -> i64 {
+    while true {
+        return 1
+    }
+}
+fn main() {
+}

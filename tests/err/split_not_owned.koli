@@ -1,0 +1,4 @@
+// E0504 3:11
+fn main() {
+    print(split("a", ","))
+}

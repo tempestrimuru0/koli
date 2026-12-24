@@ -1,0 +1,49 @@
+// Cicli che il compilatore ottimizza, su parametri `mut` e dopo che una
+// chiamata ha cambiato la radice: conteggio, ciclo vettoriale, indici certi.
+fn count(a: [bool], c: mut i64) {
+    for k in 0..len(a) {
+        if a[k] {
+            c = c + 1
+        }
+    }
+}
+fn scale(a: mut [f64], b: mut [f64]) {
+    for j in 0..len(a) {
+        a[j] = a[j] + b[j] * 2.0
+    }
+}
+fn grow(a: mut [f64]) {
+    let n = len(a)
+    for i in 0..n {
+        push(mut a, a[i] + 1.0)
+    }
+}
+fn refill(a: mut [f64], n: i64) {
+    a = array(n, 0.5)
+    for i in 0..len(a) {
+        a[i] += to_f64(i)
+    }
+}
+fn main() {
+    var c = 100
+    count(array(70, true), mut c)
+    print(c)
+    var a = array(9, 1.0)
+    var b = array(9, 0.25)
+    grow(mut a)
+    grow(mut b)
+    scale(mut a, mut b)
+    var s = 0.0
+    for j in 0..len(a) {
+        s += a[j]
+    }
+    print(len(a), " ", s)
+    refill(mut a, 40)
+    refill(mut b, 40)
+    scale(mut a, mut b)
+    var t = 0.0
+    for x in a {
+        t += x
+    }
+    print(len(a), " ", t)
+}

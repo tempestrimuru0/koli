@@ -1,0 +1,9 @@
+// T08 6:13
+fn main() {
+    var a = array(8, 0)
+    par for i in 0..8, p in mut a by 1 {
+        if i % 3 == 2 {
+            panic("blocco " + to_str(i))
+        }
+    }
+}

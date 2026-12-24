@@ -1,0 +1,7 @@
+// E0401 6:17
+fn total(a: [i64]) -> i64 {
+    return len(a)
+}
+fn main() {
+    print(total("12, 30"))
+}

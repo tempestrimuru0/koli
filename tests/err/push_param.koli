@@ -1,0 +1,6 @@
+// E0507 3:14
+fn f(a: [i64]) {
+    push(mut a, 1)
+}
+fn main() {
+}

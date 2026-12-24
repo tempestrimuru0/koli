@@ -1,0 +1,37 @@
+struct Item {
+    name: str,
+    qty: i64,
+    prices: [f64],
+}
+
+struct Store {
+    name: str,
+    items: [Item],
+}
+
+fn add_price(stores: mut [Store], s: i64, i: i64, p: f64) {
+    push(mut stores[s].items[i].prices, p)
+}
+
+fn average(st: Store) -> f64 {
+    var sum = 0.0
+    var count = 0
+    for it in st.items {
+        for p in it.prices {
+            sum += p
+            count += 1
+        }
+    }
+    return sum / to_f64(count)
+}
+
+fn main() {
+    var stores: [Store] = []
+    push(mut stores, Store(name: "north", items: [Item(name: "pen", qty: 3, prices: []), Item(name: "ink", qty: 2, prices: [])]))
+    push(mut stores, Store(name: "south", items: [Item(name: "pad", qty: 5, prices: []), Item(name: "cap", qty: 1, prices: [])]))
+    add_price(mut stores, 0, 0, 2.5)
+    add_price(mut stores, 0, 1, 4.0)
+    add_price(mut stores, 1, 0, 1.5)
+    print(average(stores[0]))
+    print(average(stores[1]))
+}

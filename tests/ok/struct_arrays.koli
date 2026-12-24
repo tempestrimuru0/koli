@@ -1,0 +1,41 @@
+struct P { x: i64, flag: bool }
+struct Q { p: P, n: i64 }
+
+fn touch(a: mut [Q], i: i64) {
+    a[i].n = a[i].n + 1
+    a[i].p.x = 99
+}
+
+fn first(a: [Q]) -> Q {
+    return a[0]
+}
+
+fn main() {
+    var a = array(4, Q(p: P(x: 10, flag: true), n: 1))
+    print(len(a))
+    print(a[3].p.x)
+    a[2] = Q(p: P(x: 11, flag: false), n: 5)
+    print(a[2].p.x)
+    let saved = a[0]
+    touch(mut a, 0)
+    print(a[0].n)
+    print(a[0].p.x)
+    print(a[2].n)
+    a[1].p = P(x: 100, flag: true)
+    print(a[1].p.x)
+    print(saved.p.flag)
+    print(a[2].p.flag)
+    let b = copy(a)
+    a[1].n = 77
+    let fb = first(b)
+    print(b[1].n + fb.n - 1)
+    var flags = array(3, false)
+    flags[1] = true
+    var total = array(3, P(x: 0, flag: false))
+    par for i in 0..3, row in mut total by 1 {
+        let own = copy(row)
+        row[0] = P(x: i + 1, flag: flags[i])
+        row[0].x = row[0].x + own[0].x
+    }
+    print(total[0].x + total[1].x + total[2].x)
+}

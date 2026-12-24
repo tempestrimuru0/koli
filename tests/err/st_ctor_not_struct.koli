@@ -1,0 +1,5 @@
+// E0307
+struct P { x: i64, y: f64 }
+fn main() {
+    let p = main(x: 1)
+}

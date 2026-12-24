@@ -1,0 +1,10 @@
+// T01
+fn main() {
+    var c = array(1000, 0)
+    par for i in 0..1000, r in mut c by 1 {
+        var m = 9223372036854775807
+        if i > 990 {
+            r[0] = m + i
+        }
+    }
+}

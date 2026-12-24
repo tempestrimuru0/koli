@@ -1,0 +1,13 @@
+// E0506
+fn f(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+fn main() {
+    var a = [0, 0, 0]
+    var n = 0
+    a[n] = match f(mut n) {
+        else => 7
+    }
+    print(a[0], a[1])
+}

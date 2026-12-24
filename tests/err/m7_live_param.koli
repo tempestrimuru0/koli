@@ -1,0 +1,9 @@
+// E0513 4:5
+fn f(a: mut [[i64]]) {
+    let r = a[0]
+    a[0][0] = 2
+    print(r[0])
+}
+fn main() {
+    print(1)
+}

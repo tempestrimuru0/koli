@@ -1,0 +1,40 @@
+// Conteggio dei `true`, anche oltre i gruppi di 255 byte e su intervalli parziali.
+fn count(a: [bool], lo: i64, hi: i64) -> i64 {
+    var c = 0
+    for k in lo..hi {
+        if a[k] {
+            c = c + 1
+        }
+    }
+    return c
+}
+fn main() {
+    var a = array(1000, true)
+    print(count(a, 0, len(a)))
+    print(count(a, 3, 600))
+    for i in 0..len(a) {
+        a[i] = i % 3 == 0
+    }
+    print(count(a, 0, len(a)))
+    print(count(a, 999, 1000))
+    print(count(a, 998, 999))
+    print(count(a, 5, 5))
+    print(count(a, 7, -7))
+    print(count(a, 9223372036854775807, -9223372036854775808))
+    var c = 9223372036854775000
+    for k in 0..len(a) {
+        if a[k] {
+            c = c + 1
+        }
+    }
+    print(c)
+    var all = 0
+    var k2 = 0
+    for k in 0..len(a) {
+        if a[k] {
+            all = all + 1
+            k2 = k
+        }
+    }
+    print(all + k2)
+}

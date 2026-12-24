@@ -1,0 +1,67 @@
+// Tabella hash a indirizzamento aperto (sondaggio lineare) su array i64, 2^21 posti.
+// 1_000_000 inserimenti; 3_000_000 ricerche: meta' chiavi inserite (replay del seed), meta' casuali.
+// Stampa: ricerche trovate, somma dei conteggi trovati.
+fn next_key(st: mut [i64]) -> i64 {
+    st[0] = (st[0] * 1103515245 + 12345) % 2147483648
+    let hi = st[0] / 65536
+    st[0] = (st[0] * 1103515245 + 12345) % 2147483648
+    let lo = st[0] / 65536
+    return hi * 32768 + lo + 1
+}
+
+fn insert(keys: mut [i64], counts: mut [i64], key: i64) {
+    let size = 2097152
+    var h = (key * 2654435761) % size
+    while keys[h] != 0 and keys[h] != key {
+        h = (h + 1) % size
+    }
+    if keys[h] == 0 {
+        keys[h] = key
+    }
+    counts[h] = counts[h] + 1
+}
+
+fn lookup(keys: [i64], counts: [i64], key: i64) -> i64 {
+    let size = 2097152
+    var h = (key * 2654435761) % size
+    while keys[h] != 0 {
+        if keys[h] == key {
+            return counts[h]
+        }
+        h = (h + 1) % size
+    }
+    return 0
+}
+
+fn main() {
+    let input = split(read_input(), "\n")
+    let n_ins = parse_i64(input[0]) else 0
+    let n_look = parse_i64(input[1]) else 0
+    let size = 2097152
+    var keys = array(size, 0)
+    var counts = array(size, 0)
+    var st = array(1, 2024)
+    for i in 0..n_ins {
+        let k = next_key(mut st)
+        insert(mut keys, mut counts, k)
+    }
+    var st3 = array(1, 2024)
+    var st2 = array(1, 99)
+    var found = 0
+    var total = 0
+    for i in 0..n_look {
+        var q = 0
+        if i % 2 == 0 {
+            q = next_key(mut st3)
+        } else {
+            q = next_key(mut st2)
+        }
+        let c = lookup(keys, counts, q)
+        if c > 0 {
+            found = found + 1
+            total = total + c
+        }
+    }
+    print(found)
+    print(total)
+}

@@ -1,0 +1,6 @@
+// E0704
+fn h() -> i64 {
+    fail "no"
+}
+fn main() {
+}

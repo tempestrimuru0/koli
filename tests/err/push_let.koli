@@ -1,0 +1,5 @@
+// E0507
+fn main() {
+    let a = array(0, 0)
+    push(mut a, 1)
+}

@@ -1,0 +1,24 @@
+// Una parte di `par for` passa a chi ne scrive solo gli elementi, e un suo
+// elemento anche a chi lo fa crescere.
+fn inc(a: mut [i64]) {
+    for i in 0..len(a) {
+        a[i] += 1
+    }
+    sort(mut a)
+}
+fn grow(a: mut [i64]) {
+    let n = len(a)
+    push(mut a, n)
+}
+fn main() {
+    var c = array(4, 0)
+    par for i in 0..2, r in mut c by 2 {
+        inc(mut r)
+    }
+    print(c[0], c[1], c[2], c[3])
+    var g = array(2, [7])
+    par for i in 0..2, r in mut g by 1 {
+        grow(mut r[0])
+    }
+    print(len(g[0]), len(g[1]), g[1][1])
+}

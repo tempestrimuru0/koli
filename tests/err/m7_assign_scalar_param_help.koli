@@ -1,0 +1,7 @@
+// E0502 3:5
+fn f(x: i64) -> i64 {
+    x = x + 1
+    return x
+}
+fn main() {
+}

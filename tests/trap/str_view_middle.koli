@@ -1,0 +1,9 @@
+// T03 7:15
+// Fuori a metà, con un indice che il ciclo non decide.
+fn main() {
+    let s = "abcdefgh"
+    let at = [0, 1, 8, 2]
+    for i in 0..4 {
+        print(s[at[i]])
+    }
+}

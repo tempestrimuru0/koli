@@ -1,0 +1,5 @@
+// T03 4:11
+fn main() {
+    let words = ["ab"]
+    print(words[0][2])
+}

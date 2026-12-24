@@ -1,0 +1,14 @@
+// T03 6:12
+fn f() -> i64 {
+    var a = [1, 2, 3, 4]
+    for i in 0..len(a) {
+        let v = pop(mut a)
+        if a[i] > 100 {
+            return v
+        }
+    }
+    return 0
+}
+fn main() {
+    print(f())
+}

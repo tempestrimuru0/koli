@@ -1,0 +1,55 @@
+struct Heap {
+    data: [i64],
+}
+
+fn heap_push(h: mut Heap, v: i64) {
+    push(mut h.data, v)
+    var i = len(h.data) - 1
+    while i > 0 {
+        let parent = (i - 1) / 2
+        if h.data[parent] <= h.data[i] {
+            break
+        }
+        swap(mut h.data, parent, i)
+        i = parent
+    }
+}
+
+fn heap_pop(h: mut Heap) -> i64 {
+    let top = h.data[0]
+    let last = len(h.data) - 1
+    swap(mut h.data, 0, last)
+    pop(mut h.data)
+    let n = len(h.data)
+    var i = 0
+    while 2 * i + 1 < n {
+        var child = 2 * i + 1
+        if child + 1 < n and h.data[child + 1] < h.data[child] {
+            child += 1
+        }
+        if h.data[i] <= h.data[child] {
+            break
+        }
+        swap(mut h.data, i, child)
+        i = child
+    }
+    return top
+}
+
+fn main() {
+    var h = Heap(data: [])
+    for i in 1..501 {
+        heap_push(mut h, (i * 7919) % 1009)
+    }
+    var sum = 0
+    var last = 0
+    for k in 0..500 {
+        let v = heap_pop(mut h)
+        if k < 10 {
+            sum += v
+        }
+        last = v
+    }
+    print(sum)
+    print(last)
+}

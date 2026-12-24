@@ -1,0 +1,33 @@
+// Regola 12: `array(n, v)` con `v` contenitore dà `n` copie indipendenti.
+struct Cell {
+    words: [str],
+    hits: [i64],
+    name: str,
+}
+fn main() {
+    var grid = array(3, array(4, 0))
+    grid[1][2] = 5
+    push(mut grid[0], 9)
+    print(grid[0][2], grid[1][2], grid[2][2], len(grid[0]), len(grid[1]))
+    var cube = array(2, array(2, array(2, 1.5)))
+    cube[0][1][0] = 2.5
+    print(cube[0][1][0], " ", cube[1][1][0])
+    var cells = array(3, Cell(words: ["una parola lunga davvero"], hits: [], name: "cella" + to_str(1)))
+    push(mut cells[1].words, "altra")
+    cells[2].words[0] = "cambiata, e abbastanza lunga"
+    push(mut cells[0].hits, 1)
+    for c in cells {
+        print(c.name, " ", len(c.words), " ", c.words[0], " ", len(c.hits))
+    }
+    // Il modello si cede alle copie; con zero copie si calcola e si libera.
+    var model = [["x", "una stringa oltre i sette byte"]]
+    let many = array(2, model)
+    model = [["y"]]
+    print(many[1][0][1], model[0][0])
+    let zero = array(0, array(3, "una stringa oltre i sette byte"))
+    print(len(zero))
+    var held = [1]
+    let nothing = array(0, held)
+    held = [2]
+    print(len(nothing), held[0])
+}

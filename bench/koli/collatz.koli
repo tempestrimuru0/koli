@@ -1,0 +1,29 @@
+// Numero sotto 3_000_000 con la catena di Collatz più lunga.
+// Output: il numero di partenza.
+fn steps(start: i64) -> i64 {
+    var n = start
+    var s = 0
+    while n != 1 {
+        if n % 2 == 0 {
+            n = n / 2
+        } else {
+            n = 3 * n + 1
+        }
+        s = s + 1
+    }
+    return s
+}
+
+fn main() {
+    let limit = 3_000_000
+    var best_start = 1
+    var best_len = 0
+    for start in 1..limit {
+        let length = steps(start)
+        if length > best_len {
+            best_len = length
+            best_start = start
+        }
+    }
+    print(best_start)
+}

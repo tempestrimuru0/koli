@@ -1,0 +1,16 @@
+0 true true
+-7 true true
+12345678 true true
+9223372036854775807 true true
+9223372036854775808 false true
+1_000 false true
+1.5 false true
+-inf false true
+NaN false true
+1e5 false true
++1 false false
+ false false
+- false false
+abc false false
+ 1 false false
+true

@@ -1,0 +1,77 @@
+enum Nodo {
+    file(nome: str, dim: i64),
+    cartella(nome: str, figli: [Nodo]),
+}
+
+struct Top {
+    nome: str,
+    dim: i64,
+}
+
+fn totale(n: Nodo) -> i64 {
+    var s = 0
+    match n {
+        file(nome, dim) => s = dim
+        cartella(nome, figli) => {
+            for f in figli {
+                s += totale(f)
+            }
+        }
+    }
+    return s
+}
+
+fn raccogli(n: Nodo, out: mut [Top]) {
+    match n {
+        file(nome, dim) => push(mut out, Top(nome: nome, dim: dim))
+        cartella(nome, figli) => {
+            for f in figli {
+                raccogli(f, mut out)
+            }
+        }
+    }
+}
+
+fn piu_grande(files: [Top]) -> str? {
+    if len(files) == 0 { return none }
+    var best = 0
+    for i in 0..len(files) {
+        if files[i].dim > files[best].dim { best = i }
+    }
+    return files[best].nome
+}
+
+fn e_log(nome: str) -> bool {
+    return len(nome) >= 4 and slice(nome, len(nome) - 4, len(nome)) == ".log"
+}
+
+fn raddoppia(n: mut Nodo) {
+    match mut n {
+        file(nome, dim) => {
+            if e_log(nome) { dim *= 2 }
+        }
+        cartella(nome, figli) => {
+            var i = 0
+            while i < len(figli) {
+                raddoppia(mut figli[i])
+                i += 1
+            }
+        }
+    }
+}
+
+fn main() {
+    var root = Nodo.cartella("root", [Nodo.file("a.txt", 10), Nodo.cartella("logs", [Nodo.file("x.log", 7), Nodo.file("y.log", 20)]), Nodo.cartella("empty", [])])
+    var files: [Top] = []
+    raccogli(root, mut files)
+    print("totale: ", totale(root))
+    let grande = piu_grande(files) else "nessuno"
+    print("piu grande: ", grande)
+    raddoppia(mut root)
+    print("totale dopo: ", totale(root))
+    let vuoto = Nodo.cartella("empty", [])
+    var solo: [Top] = []
+    raccogli(vuoto, mut solo)
+    let nessuno = piu_grande(solo) else "nessuno"
+    print(nessuno)
+}

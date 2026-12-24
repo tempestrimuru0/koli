@@ -1,0 +1,70 @@
+// Cicli ruotati: condizione con effetti, `continue`, `break`, cicli vuoti, fine di `i64`.
+fn below(i: i64) -> bool {
+    print(i)
+    return i < 3
+}
+fn main() {
+    var i = 0
+    while below(i) {
+        i = i + 1
+    }
+    while below(10) {
+        print(999)
+    }
+    var n = 0
+    while n < 20 and n != 15 {
+        n = n + 1
+        if n % 2 == 0 {
+            continue
+        }
+        if n > 9 {
+            break
+        }
+        var m = 0
+        while m < n {
+            m = m + 1
+            if m == 2 {
+                continue
+            }
+            if m == 5 {
+                break
+            }
+            print(n * 100 + m)
+        }
+    }
+    print(n)
+    for k in 0..8 {
+        if k < 2 {
+            continue
+        }
+        if k == 5 {
+            break
+        }
+        for j in k..4 {
+            print(k * 10 + j)
+        }
+    }
+    for k in 5..5 {
+        print(k)
+    }
+    for k in 6..-6 {
+        print(k)
+    }
+    for k in 9223372036854775804..9223372036854775807 {
+        if k % 2 == 0 {
+            continue
+        }
+        print(k)
+    }
+    for k in -9223372036854775808..-9223372036854775806 {
+        print(k)
+    }
+    var s = ""
+    while len(s) < 12 {
+        s = s + "ab"
+        if s == "abab" {
+            continue
+        }
+        print(s)
+    }
+}

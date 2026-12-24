@@ -1,0 +1,9 @@
+// E0515 8:22
+struct P {
+    first: [i64],
+    n: i64,
+}
+fn main() {
+    let g = [[1]]
+    let p = P(first: g[0], n: 1)
+}

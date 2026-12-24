@@ -1,0 +1,65 @@
+empty
+num 1
+real 0.5
+flag false
+text un testo abbastanza lungo 4
+list 2 2
+primo pezzo lungo secondo 6
+dentro una scatola 7 true 0.25
+push 2
+empty
+num 10
+real 2.75
+flag true
+text un testo abbastanza lungo 13
+list 2 2
+primo pezzo lungo secondo 15
+dentro una scatola 16 true 0.25
+push 2
+empty
+num 19
+real 5.0
+flag true
+text un testo abbastanza lungo 22
+list 2 2
+primo pezzo lungo secondo 24
+dentro una scatola 25 true 0.25
+push 2
+10 -1 0
+45 num 100
+2 true true
+num 11
+text a lungo nome di prova! | list 2 2
+num -1
+text riassegnato da un parametro mut 1
+-
+-
+-
+-
+un testo abbastanza lungo 4
+list 2
+-
+dentro una scatola 7
+-
+-
+-
+-
+1 a lungo nome di prova
+2 1.5 26
+2
+true
+-2 altro
+-1 meno uno
+0 pari
+1 uno
+2 pari
+3 altro
+4 pari
+5 altro
+vocale
+consonante
+op
+lunga
+vuota
+op
+si

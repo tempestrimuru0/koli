@@ -1,0 +1,20 @@
+// commento iniziale
+
+fn pick(
+    a: i64,
+    b: i64
+) -> i64 { return a }
+fn main() {   // commento in coda
+
+    // riga di solo commento
+    print(pick(1, 2))
+    let x = (1 +
+        2)
+    print(x)
+    var a = array(
+        3, 2
+    )
+    print(a[0
+    ] + a[1] + a[2])
+    if true { print(1) }
+}

@@ -1,0 +1,23 @@
+// T02
+// Come par_endless, ma il giro infinito alloca e libera array.
+fn slow(n: i64) -> i64 {
+    var s = 0
+    for k in 0..n {
+        s = (s + k) % 1000
+    }
+    return s
+}
+fn main() {
+    var c = array(1000, 0)
+    var z = 0
+    par for i in 0..1000, r in mut c by 1 {
+        if i == 0 {
+            r[0] = slow(5_000_000) / z
+        }
+        if i == 999 {
+            while true {
+                let a = array(100, i)
+            }
+        }
+    }
+}

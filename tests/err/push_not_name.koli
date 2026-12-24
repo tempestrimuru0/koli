@@ -1,0 +1,4 @@
+// E0504
+fn main() {
+    push(array(0, 0), 1)
+}

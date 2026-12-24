@@ -1,0 +1,4 @@
+// E0203
+fn main() {
+    print(true or false and true)
+}

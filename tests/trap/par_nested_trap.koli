@@ -1,0 +1,19 @@
+// T03 5:13
+fn inner(out: mut [i64], bad: bool) {
+    par for j in 0..10, cell in mut out by 1 {
+        if bad and j == 5 {
+            cell[1] = 1
+        }
+    }
+}
+// il trap nel blocco interno appartiene al giro esterno: il 3 vince sul 5 e sul 40
+fn main() {
+    var c = array(64, 0)
+    par for i in 0..64, r in mut c by 1 {
+        var tmp = array(10, 0)
+        inner(mut tmp, i == 3 or i == 5)
+        if i == 40 {
+            r[0] = 1 / r[0]
+        }
+    }
+}

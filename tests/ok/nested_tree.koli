@@ -1,0 +1,42 @@
+// Regola 13: una struct contiene sé stessa attraverso un array.
+struct Tree {
+    name: str,
+    weight: i64,
+    kids: [Tree],
+}
+fn leaf(k: i64) -> Tree {
+    return Tree(name: "foglia numero " + to_str(k), weight: k, kids: [])
+}
+fn grow(depth: i64) -> Tree {
+    var t = leaf(depth)
+    if depth > 0 {
+        for i in 0..3 {
+            push(mut t.kids, grow(depth - 1))
+        }
+    }
+    return t
+}
+fn sum(t: Tree) -> i64 {
+    var s = t.weight + len(t.name)
+    for k in t.kids {
+        s += sum(k)
+    }
+    return s
+}
+fn main() {
+    var t = grow(4)
+    print(sum(t))
+    var c = copy(t)
+    c.kids[0].kids[1].name = "rinominata, molto rinominata"
+    c.kids[2] = leaf(100)
+    print(sum(t), " ", sum(c))
+    let old = c
+    c = Tree(name: "radice", weight: 1, kids: [old])
+    push(mut c.kids, leaf(2))
+    print(sum(c))
+    pop(mut c.kids)
+    swap(mut c.kids[0].kids, 0, 2)
+    print(c.kids[0].kids[0].name, " ", sum(c))
+    let all = array(3, t)
+    print(sum(all[2]), len(all))
+}

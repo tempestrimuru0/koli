@@ -1,0 +1,6 @@
+// E0401
+fn h() -> ! {
+    return 1
+}
+fn main() {
+}

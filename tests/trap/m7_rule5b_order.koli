@@ -1,0 +1,8 @@
+// T03 7:18
+fn f(a: mut [[i64]], n: i64) {
+}
+fn main() {
+    var a = [[1]]
+    // L'argomento si calcola prima di percorrere il posto `mut`.
+    f(mut a, 1 + a[0][3])
+}

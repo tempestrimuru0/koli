@@ -1,0 +1,5 @@
+// E0505
+fn main() {
+    var s = "a"
+    print(len(mut s))
+}

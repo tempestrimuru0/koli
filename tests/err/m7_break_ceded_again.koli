@@ -1,0 +1,10 @@
+// E0514 8:11
+fn main() {
+    var buf = [1]
+    var res = [0]
+    let first = buf
+    for i in 0..3 {
+    buf = [i]
+    res = buf
+    }
+}

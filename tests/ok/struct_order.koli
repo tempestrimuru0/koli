@@ -1,0 +1,33 @@
+struct S { a: i64, b: i64 }
+
+fn show(s: S, n: i64) {
+    print(s.a)
+    print(n)
+}
+
+fn over(a: mut [S]) -> i64 {
+    a[0] = S(a: 2, b: 2)
+    return 2
+}
+
+fn main() {
+    var a = array(1, S(a: 1, b: 1))
+    var saved = a[0]
+    show(saved, over(mut a))
+    a[0] = saved
+    let first = a[0].a
+    saved.a = first + over(mut a) - 2
+    print(saved.a)
+    a[0] = S(a: 1, b: 1)
+    print(a[0].a)
+    let written = over(mut a)
+    a[0].b = written
+    print(a[0].b)
+    // l'elemento si legge prima della chiamata che lo sovrascrive
+    a[0] = S(a: 1, b: 1)
+    let kept = a[0]
+    show(kept, over(mut a))
+    a[0] = S(a: 5, b: 1)
+    let left = a[0].a
+    print(left + over(mut a))
+}

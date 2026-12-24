@@ -1,0 +1,6 @@
+// T03 5:5
+fn main() {
+    var g = [[1]]
+    pop(mut g[0])
+    pop(mut g[0])
+}

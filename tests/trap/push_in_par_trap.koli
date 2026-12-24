@@ -1,0 +1,12 @@
+// T03
+struct P { x: i64 }
+fn main() {
+    var c = array(64, 0)
+    par for i in 0..64, r in mut c by 1 {
+        var a = array(0, 0)
+        if i == 40 {
+            let x = pop(mut a)
+        }
+        push(mut a, i)
+    }
+}

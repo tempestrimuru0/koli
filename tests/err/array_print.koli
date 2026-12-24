@@ -1,0 +1,5 @@
+// E0504
+fn main() {
+    let a = array(1, 0)
+    print(a)
+}

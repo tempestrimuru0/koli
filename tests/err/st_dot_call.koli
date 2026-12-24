@@ -1,0 +1,5 @@
+// E0308 4:28
+struct P { x: i64, y: f64 }
+fn main() {
+    print(len(array(1, 0)).x)
+}

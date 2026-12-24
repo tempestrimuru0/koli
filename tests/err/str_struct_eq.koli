@@ -1,0 +1,6 @@
+// E0403
+struct P { s: str }
+fn main() {
+    let p = P(s: "a")
+    print(p == p)
+}

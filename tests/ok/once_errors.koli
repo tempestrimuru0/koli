@@ -1,0 +1,71 @@
+// Programmi che prima di M7a erano errori di compilazione.
+struct P {
+    x: i64,
+    y: f64,
+}
+struct S {
+    s: str,
+}
+struct A {
+    x: [i64],
+}
+fn take(a: [i64]) {
+    print(len(a))
+}
+fn nested(a: [[i64]]) {
+    print(len(a), a[0][0])
+}
+fn main() {
+    let a = array(1, 0)
+    print(len(copy(a)))
+    print(len((a)))
+    print(len(array(1, 0)))
+    let p1 = (array(1, 0))
+    print(p1[0])
+    // Cedere: dopo `b = c` il nome `c` è vuoto.
+    let c = array(1, 7)
+    var b = array(1, 0)
+    b = c
+    print(b[0])
+    let d = array(1, 8)
+    let e = d
+    print(e[0])
+    let f = array(1, e)
+    print(f[0][0])
+    var v = 0
+    var g = [1, 2, 3, 4, 5, 6]
+    v += pop(mut g)
+    print(v)
+    print(array(1, 0)[0])
+    print((g)[0])
+    let grid = [[9]]
+    print(grid[0][0])
+    nested(grid)
+    take([1])
+    let item = [1]
+    let holder = [item]
+    print(holder[0][0])
+    print([1, 2][0])
+    print(len([1]))
+    let h = ([1])
+    print(h[0])
+    var o = P(x: 1, y: 2.0)
+    o.x = pop(mut g)
+    print(o.x)
+    print(pop(mut g))
+    let x = 1 + pop(mut g)
+    print(x)
+    let y = (pop(mut g))
+    print(y)
+    pop(mut g)
+    print(len(g))
+    print(P(x: 1, y: 2.0).x)
+    print((o).x)
+    let words = array(1, "a")
+    print(words[0][0])
+    let s = S(s: "a")
+    print(s.s[0])
+    print(len(array(1, "")))
+    let box = A(x: [3, 4])
+    print(box.x[1], len(box.x))
+}

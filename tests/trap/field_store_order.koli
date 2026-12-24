@@ -1,0 +1,7 @@
+// T02
+struct P { x: i64 }
+fn main() {
+    var a = array(1, P(x: 1))
+    var z = 0
+    a[99].x = 1 / z
+}

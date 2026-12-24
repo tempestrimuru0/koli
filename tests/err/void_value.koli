@@ -1,0 +1,4 @@
+// E0404
+fn main() {
+    let x = print(1)
+}

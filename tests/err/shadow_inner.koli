@@ -1,0 +1,7 @@
+// E0302
+fn main() {
+    let x = 1
+    if true {
+        let x = 2
+    }
+}

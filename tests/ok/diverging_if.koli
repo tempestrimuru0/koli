@@ -1,0 +1,46 @@
+fn f(x: i64) -> i64 {
+    if x > 0 {
+        return 1
+    } else {
+        return 2
+    }
+    print(99)
+}
+
+fn g() {
+    for i in 0..3 {
+        let a = array(2, i)
+        if a[0] == 0 {
+            let b = array(1, 1)
+            continue
+        } else {
+            let c = array(1, 1)
+            break
+        }
+        print(99)
+    }
+    if true {
+        return
+    } else {
+        return
+    }
+}
+
+fn h() {
+    while true {
+        let a = array(1, 0)
+        break
+    }
+    for i in 0..3 {
+        break
+    }
+    print(3)
+}
+
+fn main() {
+    print(f(1))
+    print(f(0))
+    g()
+    h()
+    print(4)
+}

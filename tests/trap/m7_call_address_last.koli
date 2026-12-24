@@ -1,0 +1,8 @@
+// T02 7:19
+fn f(a: mut [i64], x: i64) {
+}
+fn main() {
+    var g = [[1]]
+    var z = 0
+    f(mut g[9], 1 / z)
+}

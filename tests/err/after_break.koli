@@ -1,0 +1,7 @@
+// E0602
+fn main() {
+    while true {
+        break
+        print(1)
+    }
+}

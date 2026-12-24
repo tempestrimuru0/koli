@@ -1,0 +1,47 @@
+// Scrivere dove un prestito guarda, dopo aver letto; leggere da un temporaneo
+// ciò che gli sopravvive; l'intestazione di `par for` può leggere l'array diviso.
+struct P {
+    a: [str],
+    n: i64,
+}
+struct S {
+    s: str,
+}
+fn mk() -> S {
+    return S(s: "una stringa piuttosto lunga" + "!")
+}
+fn f() -> str {
+    return mk().s
+}
+fn main() {
+    var g = [["una stringa piuttosto lunga", "altra stringa lunga"]]
+    for i in 0..3 {
+        let r = g[0]
+        g[0] = [r[1] + "!", r[0]]
+    }
+    print(g[0][0], g[0][1])
+    for i in 0..3 {
+        let r = g[0]
+        g = [copy(r), [r[0] + "?"]]
+    }
+    print(g[0][0], g[1][0])
+    var ps = [P(a: ["una stringa piuttosto lunga"], n: 0)]
+    for i in 0..3 {
+        let p = ps[0]
+        ps[0] = P(a: [p.a[0] + "."], n: p.n + 1)
+    }
+    print(ps[0].a[0], ps[0].n)
+    var x = mk().s
+    print(x, f(), mk().s == x)
+    let y = [mk().s, mk().s]
+    print(y[0], y[1])
+    var cells = array(16, 1)
+    par for i in 0..len(cells) / 2, row in mut cells by 2 {
+        row[0] = i
+    }
+    var sum = 0
+    for c in cells {
+        sum += c
+    }
+    print(sum)
+}

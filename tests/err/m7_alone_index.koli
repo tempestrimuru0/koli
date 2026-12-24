@@ -1,0 +1,5 @@
+// E0506 4:30
+fn main() {
+    var a = [1]
+    let x = a[0] + a[pop(mut a)]
+}

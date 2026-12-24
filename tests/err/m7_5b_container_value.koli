@@ -1,0 +1,9 @@
+// E0506
+struct L {
+    rows: [str],
+    all: str,
+}
+fn main() {
+    var l = L(rows: [], all: "x")
+    push(mut l.rows, l.all)
+}

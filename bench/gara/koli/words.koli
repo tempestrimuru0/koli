@@ -1,0 +1,52 @@
+// Genera un testo di 1_000_000 parole di 1-3 lettere fra a, b, c, d, poi conta le parole
+// con ricerca lineare in ordine di comparsa. Output: quante parole diverse e la somma
+// di (posizione + 1) * conteggio.
+struct Word {
+    text: str,
+    count: i64,
+}
+
+fn find(words: [Word], text: str) -> i64 {
+    for i in 0..len(words) {
+        if words[i].text == text {
+            return i
+        }
+    }
+    return -1
+}
+
+fn main() {
+    let input = split(read_input(), "\n")
+    let total = parse_i64(input[0]) else 0
+    let letters = "abcd"
+    var text = ""
+    var seed = 42
+    for n in 0..total {
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        for j in 0..seed / 65536 % 3 + 1 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            let k = seed / 65536 % 4
+            text = text + slice(letters, k, k + 1)
+        }
+        text = text + " "
+    }
+    var words = array(0, Word(text: "", count: 0))
+    var start = 0
+    for i in 0..len(text) {
+        if text[i] == 32 {
+            let w = slice(text, start, i)
+            let at = find(words, w)
+            if at < 0 {
+                push(mut words, Word(text: w, count: 1))
+            } else {
+                words[at].count = words[at].count + 1
+            }
+            start = i + 1
+        }
+    }
+    var sum = 0
+    for i in 0..len(words) {
+        sum = sum + (i + 1) * words[i].count
+    }
+    print(to_str(len(words)) + " " + to_str(sum))
+}

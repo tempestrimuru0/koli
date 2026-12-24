@@ -1,0 +1,5 @@
+// E0201
+fn f(a: mut own [i64]) {
+}
+fn main() {
+}

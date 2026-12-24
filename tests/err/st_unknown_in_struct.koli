@@ -1,0 +1,4 @@
+// E0307
+struct A { b: B }
+fn main() {
+}

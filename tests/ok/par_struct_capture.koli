@@ -1,0 +1,25 @@
+// una struct esterna, con più di quattro valori, si legge nel corpo
+struct In { x: f64, on: bool }
+struct Conf { n: i64, at: In, k: i64, off: bool }
+
+fn scale(c: Conf, i: i64) -> i64 {
+    return c.n * i + c.k
+}
+
+fn main() {
+    let conf = Conf(n: 3, at: In(x: 2.5, on: true), k: 7, off: false)
+    var out = array(50, 0)
+    var halves = array(50, 0.0)
+    par for i in 0..50, r in mut out by 1 {
+        if conf.at.on and not conf.off {
+            r[0] = scale(conf, i) + conf.n
+        }
+    }
+    par for i in 0..50, r in mut halves by 1 {
+        let inside = conf.at
+        r[0] = inside.x * to_f64(i)
+    }
+    print(out[0])
+    print(out[49])
+    print(halves[49])
+}

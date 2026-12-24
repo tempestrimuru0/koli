@@ -1,0 +1,8 @@
+// E0502 7:5
+struct T {
+    text: str,
+}
+fn main() {
+    var ts = [T(text: "ab")]
+    ts[0].text[0] = 65
+}

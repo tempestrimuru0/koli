@@ -1,0 +1,8 @@
+// E0507
+fn f(a: mut [i64]) {
+}
+fn g(a: [i64]) {
+    f(mut a)
+}
+fn main() {
+}

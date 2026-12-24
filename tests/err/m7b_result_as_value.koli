@@ -1,0 +1,7 @@
+// E0706
+fn f() -> i64! {
+    return 1
+}
+fn main() {
+    print(f() + 1)
+}

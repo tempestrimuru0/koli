@@ -1,0 +1,5 @@
+// T03 4:11
+fn main() {
+    let s = "abc"
+    print(slice(s, 2, 1))
+}

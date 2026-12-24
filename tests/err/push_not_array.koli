@@ -1,0 +1,5 @@
+// E0401
+fn main() {
+    var a = 1
+    push(mut a, 1)
+}

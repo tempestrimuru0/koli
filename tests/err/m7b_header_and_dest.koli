@@ -1,0 +1,11 @@
+// E0506
+fn f(x: mut i64) -> i64 {
+    return x
+}
+fn main() {
+    var x = 1
+    x = match f(mut x) {
+        1 => 2
+        else => 3
+    }
+}

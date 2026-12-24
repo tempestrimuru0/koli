@@ -1,0 +1,15 @@
+fn main() {
+    print(1 + 2 * 3)
+    print((1 + 2) * 3)
+    print(1 < 2 and 2 < 3 and 3 < 4)
+    print(false or false or true)
+    print((false and true) or true)
+    print(not 1 == 1)
+    print(7 / 2)
+    print(-7 / 2)
+    print(-7 % 2)
+    print(7 % -2)
+    print(10 - 3 - 2)
+    print(true == true)
+    print(not not true)
+}

@@ -1,0 +1,51 @@
+// quattro valori tornano nei registri, cinque o più dal puntatore nascosto
+struct Four { a: i64, b: i64, c: i64, d: i64 }
+struct Five { a: i64, b: f64, c: bool, d: i64, e: i64 }
+struct Two { l: Five, r: Five }
+
+fn four(n: i64) -> Four {
+    return Four(a: n, b: n + 1, c: n + 2, d: n + 3)
+}
+
+fn five(n: i64) -> Five {
+    if n > 0 {
+        let r = five(n - 1)
+        return Five(a: r.a + 1, b: r.b + 1.0, c: not r.c, d: r.d, e: r.e)
+    }
+    return Five(a: 0, b: 0.5, c: false, d: 10, e: 11)
+}
+
+fn two(x: Five, y: Five) -> Two {
+    return Two(l: x, r: y)
+}
+
+fn bump(v: Five) -> Five {
+    var w = v
+    w.a = w.a + 1
+    return w
+}
+
+fn main() {
+    let f = four(4)
+    print(f.a)
+    print(f.b)
+    let five4 = five(4)
+    print(five4.a)
+    print(to_i64(five4.b))
+    let next = bump(five4)
+    print(next.a - five4.a)
+    print(next.d)
+    let t = two(five4, next)
+    print(t.l.a + t.r.a + 6)
+    var total = array(3, 0)
+    par for i in 0..3, out in mut total by 1 {
+        let w = two(five(i), bump(five(i)))
+        out[0] = w.l.a + w.r.a + 20
+    }
+    print(total[0])
+    var last = 0
+    for i in 0..len(total) {
+        last = total[i]
+    }
+    print(last - 20)
+}

@@ -1,0 +1,15 @@
+// E0513 10:5
+fn fill(a: mut [i64]) {
+}
+fn main() {
+    var a = [1]
+    for x in a {
+    for i in 0..3 {
+    if i > 0 {
+    while x > i {
+    a[i] = 0
+    }
+    }
+    }
+    }
+}

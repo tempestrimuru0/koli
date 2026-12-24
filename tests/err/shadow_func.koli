@@ -1,0 +1,4 @@
+// E0302
+fn main() {
+    let main = 1
+}

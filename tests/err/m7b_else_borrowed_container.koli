@@ -1,0 +1,5 @@
+// E0515
+fn main() {
+    let g: [[i64]?] = [none]
+    print(len(g[0] else []))
+}

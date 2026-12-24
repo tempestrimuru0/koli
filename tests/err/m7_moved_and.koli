@@ -1,0 +1,7 @@
+// E0514 6:11
+fn main() {
+    var a = [1]
+    if 1 > 0 and len([a]) > 0 {
+    }
+    print(a[0])
+}

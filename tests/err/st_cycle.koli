@@ -1,0 +1,7 @@
+// E0406
+struct A { b: B }
+struct B { c: C }
+struct C { a: A }
+struct D { a: A }
+fn main() {
+}

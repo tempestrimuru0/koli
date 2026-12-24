@@ -1,0 +1,11 @@
+// E0507 7:14
+struct P {
+    first: [i64],
+    n: i64,
+}
+fn f(p: P) {
+    push(mut p.first, 1)
+}
+fn main() {
+    print(1)
+}

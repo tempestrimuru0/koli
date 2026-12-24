@@ -1,0 +1,8 @@
+// E0509 6:9
+fn main() {
+    var c = array(2, 0)
+    var s = ""
+    par for i in 0..2, r in mut c by 1 {
+        s = s + "a"
+    }
+}

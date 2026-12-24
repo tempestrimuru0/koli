@@ -1,0 +1,7 @@
+// E0507
+fn f(s: mut str) {
+}
+fn main() {
+    let s = "a"
+    f(mut s)
+}

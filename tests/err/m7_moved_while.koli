@@ -1,0 +1,9 @@
+// E0514 6:13
+fn main() {
+    var a = [1]
+    var n = 0
+    while n < 2 {
+    let b = a
+    n += 1
+    }
+}

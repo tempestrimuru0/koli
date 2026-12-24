@@ -1,0 +1,149 @@
+// `T!`, `-> !`, `try`, `fail`, `else err`: l'errore è un testo. Un `try` che
+// esce a metà di un letterale, di un costruttore o di una chiamata libera tutto.
+struct Line {
+    name: str,
+    tags: [str],
+}
+
+enum Pair {
+    two(a: str, b: str),
+}
+
+fn check(s: str) -> str! {
+    if len(s) == 0 {
+        fail "testo vuoto, scritto per intero e abbastanza lungo"
+    }
+    return "letto: " + s + " (con un seguito abbastanza lungo)"
+}
+
+fn lit(a: str, b: str) -> [str]! {
+    return [try check(a), try check(a) + "!", try check(b)]
+}
+
+fn built(a: str, b: str) -> Line! {
+    return Line(name: try check(a), tags: [try check(b)])
+}
+
+fn pair(a: str, b: str) -> Pair! {
+    return Pair.two(try check(a), try check(b))
+}
+
+fn join3(a: own [str], b: str, c: str) -> str {
+    return join(a, " ") + b + c
+}
+
+fn args(a: str, b: str) -> str! {
+    var keep = ["una riga da tenere viva nel frattempo"]
+    return join3(copy(keep), try check(a), try check(b))
+}
+
+fn loop(words: [str]) -> i64! {
+    var total = 0
+    var seen: [str] = []
+    for w in [copy(words), ["ultima parola abbastanza lunga"]] {
+        for x in w {
+            match Pair.two(x + " fine", "coda lunga abbastanza") {
+                two(left, right) => {
+                    let ok = try check(x)
+                    total += len(ok) + len(left) + len(right)
+                    push(mut seen, ok)
+                }
+            }
+        }
+    }
+    return total
+}
+
+fn append(out: mut [str], s: str) -> ! {
+    push(mut out, try check(s))
+}
+
+fn twice(out: mut [str], s: str) -> ! {
+    try append(mut out, s)
+    try append(mut out, s)
+}
+
+fn first_number(words: [str]) -> i64? {
+    for w in words {
+        let n = parse_i64(w) else continue
+        return n
+    }
+    return none
+}
+
+fn sum_two(words: [str]) -> i64? {
+    let a = try first_number(words)
+    return a + try first_number(words)
+}
+
+fn positive(n: i64) -> i64! {
+    if n < 0 {
+        panic("numero negativo: " + to_str(n))
+    }
+    return n
+}
+
+fn show(r: [str]!) {
+    if let v = r {
+        print(len(v), " ", v[0])
+    } else err {
+        print("errore: ", err)
+    }
+}
+
+fn main() {
+    show(lit("a", "b"))
+    show(lit("", "b"))
+    show(lit("a", ""))
+    let l = built("x", "y") else Line(name: "no", tags: [])
+    print(l.name, " ", len(l.tags))
+    built("x", "") else err {
+        print("costruttore: ", err)
+    }
+    built("", "y") else {
+        print("costruttore senza nome")
+    }
+    let p = pair("a", "") else err {
+        print("enum: ", err)
+        rest()
+        return
+    }
+    match p {
+        two(a, b) => print(a, b)
+    }
+}
+
+fn rest() {
+    print(args("u", "v") else err_text())
+    print(args("u", "") else err_text())
+    print(loop(["uno", "due"]) else -1)
+    print(loop(["uno", ""]) else -1)
+    var out: [str] = []
+    twice(mut out, "riga") else err {
+        print(err)
+    }
+    twice(mut out, "") else err {
+        print("twice: ", err, " ", len(out))
+    }
+    print(len(out), " ", out[1])
+    print(sum_two(["x", "4"]) else -1, " ", sum_two(["x"]) else -1)
+    var count = 0
+    while true {
+        let n = positive(1 - count) else break
+        print("positivo ", n)
+        count += 1
+        if count == 2 {
+            break
+        }
+    }
+    let k = check("z") else err_text()
+    var r: str! = check("")
+    r = check("w")
+    if let good = r {
+        print(k, " | ", good)
+    }
+}
+
+fn err_text() -> str {
+    return "sostituto"
+}

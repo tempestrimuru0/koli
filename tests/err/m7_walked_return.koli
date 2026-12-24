@@ -1,0 +1,11 @@
+// E0513 5:16
+fn f() -> [i64] {
+    var a = [1]
+    for x in a {
+        return a
+    }
+    return a
+}
+fn main() {
+    print(f()[0])
+}

@@ -1,0 +1,4 @@
+// E0104
+fn main() {
+    let s = "abc\
+}

@@ -1,0 +1,12 @@
+// T01 9:15
+fn far(c: mut i64) {
+    c = 9223372036854775800
+}
+fn main() {
+    var c = 0
+    far(mut c)
+    for i in 0..20 {
+        c = c + 1
+    }
+    print(c)
+}

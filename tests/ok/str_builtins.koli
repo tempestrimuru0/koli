@@ -1,0 +1,22 @@
+fn main() {
+    let s = "hello world"
+    print(slice(s, 0, 5))
+    print(slice(s, 6, len(s)))
+    print(len(slice(s, 3, 3)))
+    print(to_str(-12) + "|" + to_str(1.5) + "|" + to_str(true) + "|" + to_str(1.0 / 0.0))
+    print((parse_i64("42") else 0) + 1)
+    print((parse_i64("-42") else 0))
+    print((parse_i64("4x") else 7))
+    print((parse_i64("+4") else 7))
+    print((parse_i64("") else 7))
+    print((parse_i64(to_str(-9223372036854775807)) else 0))
+    print((parse_f64("2.5") else 0.0))
+    print((parse_f64("5") else 0.0))
+    print((parse_f64("1_000.5") else 0.0))
+    print((parse_f64(to_str(-0.0)) else 1.0))
+    print((parse_f64(to_str(1.0 / 0.0)) else 1.0))
+    print((parse_f64(to_str(0.0 / 0.0)) else 1.0))
+    print((parse_f64(".5") else 1.0))
+    print((parse_f64(slice(s, 0, 1)) else -1.0))
+    print(len(to_str(7) + to_str(false)))
+}

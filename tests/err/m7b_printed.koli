@@ -1,0 +1,8 @@
+// E0401
+enum C {
+    x,
+    y,
+}
+fn main() {
+    print(C.x)
+}

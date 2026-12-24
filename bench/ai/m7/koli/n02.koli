@@ -1,0 +1,44 @@
+struct Node {
+    edges: [i64],
+}
+
+fn main() {
+    var nodes: [Node] = []
+    for i in 0..200 {
+        push(mut nodes, Node(edges: []))
+    }
+    for i in 0..200 {
+        let a = (i * 3 + 1) % 200
+        let b = (i * 5 + 2) % 200
+        push(mut nodes[i].edges, a)
+        push(mut nodes[a].edges, i)
+        push(mut nodes[i].edges, b)
+        push(mut nodes[b].edges, i)
+    }
+    var seen = array(200, false)
+    var dist = array(200, 0)
+    var queue = array(200, 0)
+    var head = 0
+    var tail = 1
+    seen[0] = true
+    while head < tail {
+        let u = queue[head]
+        head += 1
+        for v in nodes[u].edges {
+            if not seen[v] {
+                seen[v] = true
+                dist[v] = dist[u] + 1
+                queue[tail] = v
+                tail += 1
+            }
+        }
+    }
+    var far = 0
+    for i in 0..200 {
+        if seen[i] and dist[i] > far {
+            far = dist[i]
+        }
+    }
+    print(tail)
+    print(far)
+}

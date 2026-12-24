@@ -1,0 +1,10 @@
+// T01 8:11
+fn big() -> i64 {
+    return 9223372036854775807
+}
+fn main() {
+    var c = 0
+    c = big()
+    c = c + 1
+    print(c)
+}

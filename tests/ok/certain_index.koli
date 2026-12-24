@@ -1,0 +1,37 @@
+// `for i in k..len(a)`: senza controllo solo se `a` non cambia lunghezza.
+fn bump(a: mut [i64]) {
+    for i in 0..len(a) {
+        a[i] = a[i] + 1
+    }
+}
+fn main() {
+    var a = array(5, 1)
+    for i in 0..len(a) {
+        a[i] = a[i] * i
+        bump(mut a)
+    }
+    for i in 2..len(a) {
+        print(a[i] + a[i - 1])
+    }
+    // Con `push` la fine resta quella di partenza e l'array si sposta.
+    for i in 0..len(a) {
+        let x = a[i]
+        push(mut a, x)
+        print(a[i])
+    }
+    print(len(a))
+    for i in 0..len(a) {
+        if i == 3 {
+            a = array(20, 7)
+        }
+        print(a[i])
+    }
+    var b = array(3, "x")
+    for i in 0..len(b) {
+        b[i] = b[i] + to_str(i)
+        print(b[i])
+    }
+    for i in 7..len(b) {
+        print(b[i])
+    }
+}

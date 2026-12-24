@@ -1,0 +1,7 @@
+// E0513 5:14
+fn main() {
+    var g = [[1], [2]]
+    let r = g[0]
+    push(mut g, [3])
+    print(r[0])
+}

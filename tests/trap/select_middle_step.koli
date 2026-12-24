@@ -1,0 +1,13 @@
+// T01 5:15
+fn pick(start: i64) -> i64 {
+    var n = start
+    if n > 0 {
+        n = n * 3 - n * 2
+    } else {
+        n = 0
+    }
+    return n
+}
+fn main() {
+    print(pick(3074457345618258603))
+}

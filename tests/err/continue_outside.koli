@@ -1,0 +1,6 @@
+// E0601
+fn main() {
+    if true {
+        continue
+    }
+}

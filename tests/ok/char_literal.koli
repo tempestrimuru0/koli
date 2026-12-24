@@ -1,0 +1,16 @@
+// `'a'` è il byte, un `i64`.
+fn main() {
+    print('a', " ", 'Z', " ", '0', " ", ' ', " ", '"')
+    print('\n', " ", '\r', " ", '\t', " ", '\\', " ", '\'', " ", '\"')
+    print('[', " ", '{', " ", '/', '/', " ", -'a', " ", 'z' - 'a' + 1)
+    let digits = "2718"
+    var v = 0
+    for d in digits {
+        v = v * 10 + d - '0'
+    }
+    print(v)
+    let depth = ['(',
+        ')']
+    print(depth[0], depth[1])
+    print(digits[0] == '2', digits[1] != '7')
+}

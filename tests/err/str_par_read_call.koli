@@ -1,0 +1,13 @@
+// E0510 11:16
+fn load() -> str {
+    return read_input()
+}
+fn f() -> str {
+    return load()
+}
+fn main() {
+    var c = array(2, "")
+    par for i in 0..2, r in mut c by 1 {
+        r[0] = f()
+    }
+}

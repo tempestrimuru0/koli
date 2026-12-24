@@ -1,0 +1,8 @@
+// E0401
+fn main() {
+    var t = 0
+    let k = match 1 {
+        1 => t = 2
+        else => 3
+    }
+}

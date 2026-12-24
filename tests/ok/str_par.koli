@@ -1,0 +1,44 @@
+struct R { s: str, n: i64 }
+
+fn label(pre: str, i: i64) -> str {
+    return pre + to_str(i)
+}
+
+fn main() {
+    let shared = "item" + "-"
+    let names = array(1, "n" + "m")
+    var out = array(200, "")
+    par for i in 0..200, r in mut out by 1 {
+        var tmp = shared + shared
+        let parts = array(2, tmp)
+        if i % 3 == 0 {
+            let extra = slice(tmp, 0, 2)
+            r[0] = label(shared, i) + extra
+            continue
+        }
+        tmp = tmp + names[0]
+        r[0] = label(shared, i)
+        if len(tmp) == 0 {
+            r[0] = parts[0]
+        }
+    }
+    print(out[0])
+    print(out[1])
+    print(out[198])
+    print(out[199])
+    var rs = array(40, R(s: shared, n: 0))
+    par for i in 0..10, row in mut rs by 4 {
+        let mine = copy(row)
+        row[0] = R(s: label(mine[0].s, i), n: i)
+        row[1] = row[0]
+        row[2].s = row[1].s + "x"
+        row[3].s = shared
+    }
+    print(rs[37].s)
+    print(rs[38].s)
+    var total = 0
+    for i in 0..len(rs) {
+        total = total + len(rs[i].s)
+    }
+    print(total)
+}

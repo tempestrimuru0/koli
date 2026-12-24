@@ -1,0 +1,38 @@
+// `s = s + slice(t, a, b)`, con `t` diversa da `s` o `s` stessa, a cavallo dei 7 byte.
+struct T {
+    name: str,
+}
+fn make() -> str {
+    return "0123456789" + "abcdef"
+}
+fn main() {
+    let t = make()
+    var s = ""
+    for i in 0..len(t) {
+        s = s + slice(t, i, i + 1)
+        print(s)
+    }
+    var u = "ab"
+    for i in 0..5 {
+        u = u + slice(u, 0, len(u))
+        print(u)
+    }
+    var v = "abc"
+    let keep = v
+    v = v + slice(v, 1, 3)
+    v = v + slice(v, 1, 3)
+    v = v + slice(v, 0, len(v))
+    let other = v
+    v = v + slice(v, 2, 9)
+    v = v + slice(make(), 0, 16)
+    v = v + slice("", 0, 0)
+    print(keep)
+    print(other)
+    print(v)
+    var w = T(name: "x")
+    var z = w.name
+    z = z + slice(w.name, 0, 1)
+    z = z + slice(z + "123456", 0, 8)
+    print(z)
+    print(w.name)
+}

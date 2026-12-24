@@ -1,0 +1,26 @@
+// letterali, escape, byte UTF-8 copiati così come sono
+struct Name { first: str, n: i64 }
+
+fn main() {
+    print("ciao")
+    print("")
+    print("a\tb\nc\"d\\e")
+    print("a // b ( [ {")
+    print("è")
+    print(len("è"))
+    let s = "abc"
+    print(s[0])
+    print(s[2])
+    print(len(s))
+    let e = "è"
+    print(e[0])
+    print(e[1])
+    var t = s + "de"
+    print(t)
+    print(len(t + t))
+    let n = Name(first: t + "!", n: 1)
+    print(n.first)
+    print(len(n.first))
+    t = "x"
+    print(n.first + t)
+}

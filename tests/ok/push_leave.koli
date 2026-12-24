@@ -1,0 +1,45 @@
+// crescita dentro `if` e cicli, seguita da uscite: gli array si liberano
+fn grow(limit: i64) -> i64 {
+    var a = array(0, 0)
+    for i in 0..100 {
+        var b = array(1, i)
+        for k in 0..10 {
+            push(mut b, k)
+            if k == 8 {
+                break
+            }
+        }
+        push(mut a, b[0])
+        if i < 3 {
+            continue
+        }
+        if i == limit {
+            var c = array(0, 1)
+            push(mut c, 1)
+            return len(b)
+        }
+    }
+    return 0
+}
+
+fn moved() -> [i64] {
+    var a = array(0, 0)
+    push(mut a, 3)
+    return a
+}
+
+fn main() {
+    print(grow(5))
+    let m = moved()
+    print(m[0])
+    var total = array(4, 0)
+    par for i in 0..4, out in mut total by 1 {
+        var local = array(0, 0)
+        for k in 0..i + 5 {
+            push(mut local, k)
+        }
+        let x = pop(mut local)
+        out[0] = x
+    }
+    print(total[0])
+}

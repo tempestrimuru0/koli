@@ -1,0 +1,6 @@
+// E0515 3:12
+fn f(a: mut [i64]) -> [i64] {
+    return a
+}
+fn main() {
+}

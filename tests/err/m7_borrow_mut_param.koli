@@ -1,0 +1,7 @@
+// E0515 3:13
+fn f(a: mut [i64]) {
+    let b = a
+}
+fn main() {
+    print(1)
+}

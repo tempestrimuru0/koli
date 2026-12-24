@@ -1,0 +1,5 @@
+// E0302
+fn f(print: i64) {
+}
+fn main() {
+}

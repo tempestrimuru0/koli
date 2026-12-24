@@ -1,0 +1,12 @@
+// T03 8:11
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    let v = [E.a]
+    match v[5] {
+        a => print(1)
+        b(_) => print(2)
+    }
+}

@@ -1,0 +1,26 @@
+// Più valori sulla stessa riga, scritti di seguito; prima si calcolano tutti.
+struct P {
+    name: str,
+    on: bool,
+}
+fn loud(x: i64) -> i64 {
+    print("calcolo ", x)
+    return x * 2
+}
+fn change(w: mut [str]) -> str {
+    w[0] = "sostituita con una lunga"
+    return "-"
+}
+fn main() {
+    print(1, 2, 3)
+    print(-5, " ", 2.5, " ", -0.0, " ", 1.0 / 0.0, " ", true, false)
+    print("", "")
+    print("a=", loud(1), " b=", loud(2))
+    var w = ["la prima stringa, lunga"]
+    let p = P(name: "nome lungo del campo", on: true)
+    print(p.name, "|", p.on, "|", p.name + "!", "|", w[0])
+    let before = w[0]
+    let dash = change(mut w)
+    print(before, dash, w[0])
+    print(9223372036854775807, ' ', -9223372036854775808)
+}

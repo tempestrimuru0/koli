@@ -1,0 +1,7 @@
+// T03 5:11
+fn main() {
+    let a = [1, 7]
+    for x in a {
+    print(a[x])
+    }
+}

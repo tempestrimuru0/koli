@@ -1,0 +1,551 @@
+//! `koli build`: ogni eseguibile si comporta come `koli run` sullo stesso file.
+//!
+//! Nella suite gli eseguibili si compilano con `--fast` (Cranelift): LLVM sui
+//! programmi enormi impiega decine di secondi. Di LLVM entra un campione, se c'è.
+//! Nella suite entrano le prove brevi. Il confronto completo (tutti i programmi,
+//! quelli di `bench/` e molti casuali) è a parte, perché dura minuti:
+//! `cargo test --release --test exe -- --ignored`.
+
+// Il generatore è condiviso con `run.rs`: qui non serve tutto.
+#[allow(dead_code)]
+mod random;
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const DEADLINE: Duration = Duration::from_secs(240);
+/// Pochi insieme: il PC è in uso e l'antivirus analizza ogni eseguibile nuovo.
+const WORKERS: usize = 2;
+
+fn deadline(mut command: Command, input: &[u8], what: &str) -> Output {
+    fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.read_to_end(&mut bytes).expect("lettura dell'output");
+            bytes
+        })
+    }
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
+    let mut pipe = child.stdin.take().expect("stdin");
+    let bytes = input.to_vec();
+    // Il programma può non leggere: un errore di scrittura non interessa.
+    let writer = std::thread::spawn(move || {
+        let _ = pipe.write_all(&bytes);
+    });
+    let stdout = drain(child.stdout.take().expect("stdout"));
+    let stderr = drain(child.stderr.take().expect("stderr"));
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("attesa") {
+            break status;
+        }
+        if start.elapsed() > DEADLINE {
+            let _ = child.kill();
+            panic!("{what}: non termina entro {DEADLINE:?}");
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    writer.join().expect("stdin");
+    Output {
+        status,
+        stdout: stdout.join().expect("stdout"),
+        stderr: stderr.join().expect("stderr"),
+    }
+}
+
+/// Il messaggio di Rust per lo stack esaurito contiene il numero del thread,
+/// diverso a ogni esecuzione.
+fn without_thread_id(err: &[u8]) -> Vec<u8> {
+    let mut out = err.to_vec();
+    if text(err).contains("has overflowed its stack") {
+        out.retain(|b| !b.is_ascii_digit());
+    }
+    out
+}
+
+fn koli(args: &[&str]) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_koli"));
+    command.args(args);
+    deadline(command, b"", &format!("koli {args:?}"))
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn str_of(path: &Path) -> &str {
+    path.to_str().expect("percorso UTF-8")
+}
+
+/// Cartella nuova, con spazi e lettere accentate nel nome.
+fn fresh(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("koli build è qui {}", std::process::id()))
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("cartella di prova");
+    dir
+}
+
+/// A prova riuscita le cartelle si tolgono; se fallisce restano da guardare.
+fn clean(dirs: &[&Path]) {
+    for dir in dirs {
+        let _ = std::fs::remove_dir_all(dir);
+        // La cartella comune se ne va con l'ultima.
+        if let Some(parent) = dir.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+    }
+}
+
+/// L'eseguibile da una cartella vuota, con il solo ambiente di un Windows nudo.
+fn bare(exe: &Path, empty: &Path) -> Command {
+    let root = std::env::var("SystemRoot").expect("SystemRoot");
+    let mut command = Command::new(exe);
+    command
+        .current_dir(empty)
+        .env_clear()
+        .env("PATH", format!("{root}\\System32;{root}"))
+        .env("SystemRoot", &root);
+    command
+}
+
+/// Con quale generatore compilare un eseguibile.
+#[derive(Clone, Copy, PartialEq)]
+enum Engine {
+    Fast,
+    Llvm,
+}
+
+impl Engine {
+    fn build_args(self) -> &'static [&'static str] {
+        match self {
+            Engine::Fast => &["build", "--fast"],
+            Engine::Llvm => &["build"],
+        }
+    }
+
+    /// Ciò che `build` scrive su stderr quando riesce.
+    fn note(self) -> &'static str {
+        match self {
+            Engine::Fast => "koli: codice generato con Cranelift (--fast)",
+            Engine::Llvm => "koli: codice generato con LLVM",
+        }
+    }
+}
+
+/// Vero se `koli build` trova LLVM.
+fn llvm_available() -> bool {
+    let dir = fresh("sonda");
+    let file = source(&dir, "sonda.koli", "fn main() {\n}\n");
+    let exe = dir.join("sonda.exe");
+    let o = koli(&["build", str_of(&file), "-o", str_of(&exe)]);
+    let found = text(&o.stderr).trim_end() == Engine::Llvm.note();
+    clean(&[&dir]);
+    found
+}
+
+fn build(source: &Path, exe: &Path, engine: Engine) {
+    let mut args = engine.build_args().to_vec();
+    args.extend([str_of(source), "-o", str_of(exe)]);
+    let o = koli(&args);
+    assert!(
+        o.status.success() && o.stdout.is_empty() && text(&o.stderr).trim_end() == engine.note(),
+        "build di {}: {} {}",
+        source.display(),
+        o.status,
+        text(&o.stderr)
+    );
+}
+
+/// Compila ed esegue in entrambi i modi con lo stesso input.
+fn same(
+    source: &Path,
+    exe: &Path,
+    empty: &Path,
+    input: &[u8],
+    engine: Engine,
+) -> Result<Output, String> {
+    build(source, exe, engine);
+    let mut run = Command::new(env!("CARGO_BIN_EXE_koli"));
+    run.args(["run", str_of(source)]);
+    let want = deadline(run, input, &format!("run {}", source.display()));
+    let got = deadline(
+        bare(exe, empty),
+        input,
+        &format!("exe {}", source.display()),
+    );
+    if got.status.code() != want.status.code()
+        || got.stdout != want.stdout
+        || without_thread_id(&got.stderr) != without_thread_id(&want.stderr)
+    {
+        return Err(format!(
+            "run: {:?} {:?} {:?}\nexe: {:?} {:?} {:?}",
+            want.status.code(),
+            text(&want.stdout),
+            text(&want.stderr),
+            got.status.code(),
+            text(&got.stdout),
+            text(&got.stderr),
+        ));
+    }
+    Ok(got)
+}
+
+/// Un file per thread libero; `test` riceve anche il numero del thread.
+fn parallel(files: &[PathBuf], test: impl Fn(usize, &Path) -> Result<(), String> + Sync) {
+    let next = AtomicUsize::new(0);
+    let failures = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for worker in 0..WORKERS {
+            let (next, failures, test) = (&next, &failures, &test);
+            s.spawn(move || {
+                while let Some(f) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Err(e) = test(worker, f) {
+                        let line = format!("{}: {e}", f.display());
+                        failures.lock().expect("lock").push(line);
+                    }
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().expect("lock");
+    assert!(
+        failures.is_empty(),
+        "{} su {} falliti:\n{}",
+        failures.len(),
+        files.len(),
+        failures.join("\n")
+    );
+}
+
+/// I programmi di una cartella, relativa alla radice del progetto.
+fn files(dir: &str) -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(dir);
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .expect("cartella dei programmi")
+        .map(|e| e.expect("voce").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "koli"))
+        .collect();
+    out.sort();
+    assert!(!out.is_empty(), "nessun programma");
+    out
+}
+
+/// Due processi compilano tutti i programmi di `tests/` e ne confrontano le
+/// impronte. Un indirizzo di processo finito nel codice o nei dati cambia da un
+/// processo all'altro: qui si vede, senza eseguire né scrivere niente. E ogni
+/// programma passa dal collegatore.
+#[test]
+fn every_program_builds_the_same_twice() {
+    let mut programs = files("tests/ok");
+    programs.extend(files("tests/trap"));
+    same_twice("impronte", &programs, Engine::Fast);
+    if llvm_available() {
+        same_twice("impronte llvm", &sample(), Engine::Llvm);
+    }
+}
+
+fn same_twice(name: &str, programs: &[PathBuf], engine: Engine) {
+    let dir = fresh(name);
+    let list: Vec<&str> = programs.iter().map(|p| str_of(p)).collect();
+    let list = source(&dir, "elenco.txt", &list.join("\n"));
+    let once = || {
+        let mut args = engine.build_args().to_vec();
+        args.extend(["--digest", str_of(&list)]);
+        let o = koli(&args);
+        assert!(o.status.success(), "{}", text(&o.stderr));
+        text(&o.stdout)
+    };
+    let (first, second) = std::thread::scope(|s| {
+        let other = s.spawn(once);
+        (once(), other.join().expect("secondo processo"))
+    });
+    assert_eq!(first.lines().count(), programs.len());
+    let different: Vec<&str> = first
+        .lines()
+        .zip(second.lines())
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| a)
+        .collect();
+    assert!(different.is_empty(), "eseguibili diversi:\n{different:#?}");
+    clean(&[&dir]);
+}
+
+/// Compila ed esegue in entrambi i modi i programmi dati.
+fn same_all(name: &str, programs: &[PathBuf], engine: Engine) {
+    let (out, empty) = (fresh(name), fresh(&format!("vuota {name}")));
+    parallel(programs, |_, f| {
+        let exe = out.join(f.file_stem().expect("nome")).with_extension("exe");
+        same(f, &exe, &empty, b"", engine).map(|_| ())
+    });
+    clean(&[&out, &empty]);
+}
+
+/// Uno per famiglia: letterali, stringhe, array annidati (la tabella dei tipi),
+/// struct, `f64`, testo, `par for` e trap, anche con un blocco che non termina.
+fn sample() -> Vec<PathBuf> {
+    [
+        "ok/literals",
+        "ok/print_many",
+        "ok/split",
+        "ok/nested_tree",
+        "ok/nested_par",
+        "ok/m7b_enum",
+        "ok/m7b_exits",
+        "ok/str_par",
+        "ok/m7_math",
+        "trap/par_endless",
+        "trap/m7_row_bounds",
+    ]
+    .iter()
+    .map(|name| Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/{name}.koli")))
+    .collect()
+}
+
+#[test]
+fn a_few_of_each_kind() {
+    same_all("famiglie", &sample(), Engine::Fast);
+    if llvm_available() {
+        same_all("famiglie llvm", &sample(), Engine::Llvm);
+    }
+}
+
+/// Tutto: dura minuti.
+#[test]
+#[ignore = "dura minuti: si lancia con -- --ignored"]
+fn everything() {
+    assert!(llvm_available(), "il confronto completo vuole LLVM");
+    for engine in [Engine::Fast, Engine::Llvm] {
+        all_of(engine);
+    }
+}
+
+fn all_of(engine: Engine) {
+    for (name, dir) in [
+        ("ok", "tests/ok"),
+        ("trap", "tests/trap"),
+        ("bench", "bench/koli"),
+        ("difficili", "bench/difficili/koli"),
+        ("m7", "bench/ai/m7/koli"),
+    ] {
+        same_all(name, &files(dir), engine);
+    }
+    // Lo stack esaurito: stesso codice di sistema e stesso messaggio.
+    let (dir, empty) = (fresh("profondo"), fresh("vuota profondo"));
+    let deep = "fn down(n: i64) -> i64 {\n    let a = array(4, n)\n    if n == 0 {\n        \
+        return a[0]\n    }\n    return down(n - 1) + a[1]\n}\nfn main() {\n    \
+        print(down(100000000))\n}\n";
+    let file = source(&dir, "ricorsione.koli", deep);
+    same(&file, &dir.join("ricorsione.exe"), &empty, b"", engine).expect("ricorsione");
+    clean(&[&dir, &empty]);
+
+    // La corsa tra thread è rara: i trap in `par for` si ripetono.
+    for _ in 0..5 {
+        let traps: Vec<PathBuf> = files("tests/trap")
+            .into_iter()
+            .filter(|f| {
+                f.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("par_"))
+            })
+            .collect();
+        same_all("ripetuti", &traps, engine);
+    }
+    let count: u64 = std::env::var("KOLI_EXE_RANDOM")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(300);
+    let dir = fresh("casuali");
+    let sources: Vec<PathBuf> = (0..count)
+        .map(|seed| source(&dir, &format!("r{seed}.koli"), &random::program(seed)))
+        .collect();
+    same_all("casuali eseguiti", &sources, engine);
+    clean(&[&dir]);
+}
+
+fn source(dir: &Path, name: &str, src: &str) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, src).expect("sorgente di prova");
+    path
+}
+
+/// Ciò che nei test di `run` non è un file di `tests/`.
+#[test]
+fn special_programs() {
+    special(Engine::Fast);
+    if llvm_available() {
+        special(Engine::Llvm);
+    }
+}
+
+fn special(engine: Engine) {
+    let (dir, empty) = (fresh("speciali"), fresh("vuota speciali"));
+    let check = |name: &str, src: &str, input: &[u8]| {
+        let file = source(&dir, name, src);
+        same(&file, &file.with_extension("exe"), &empty, input, engine).unwrap_or_else(|e| {
+            panic!("{name}: {e}");
+        })
+    };
+
+    let read = "fn main() {\n    let a = read_input()\n    let b = read_input()\n    \
+                print(len(a))\n    print(len(b))\n    print(a)\n}\n";
+    let input = b"riga uno\r\nriga \xff\x00 due\n";
+    let got = check("input.koli", read, input);
+    assert!(got.stdout.ends_with(b"due\n\n"), "{:?}", text(&got.stdout));
+    check("input vuoto.koli", read, b"");
+
+    // Letterali oltre 15 byte: in una funzione integrata e in un corpo di `par for`.
+    let literals = "fn tag() -> str {\n    return \"un letterale lungo è\"\n}\n\
+        fn main() {\n    var v = array(64, \"\")\n    par for i in 0..64, part in mut v by 1 {\n        \
+        part[0] = tag() + \" e un altro letterale\"\n    }\n    for s in v {\n        \
+        print(s + tag())\n    }\n    print(\"abcdefgh\" == \"abcdefgh\")\n}\n";
+    let got = check("letterali.koli", literals, b"");
+    assert_eq!(got.status.code(), Some(0), "{}", text(&got.stderr));
+
+    // Molti rami sullo stesso intero: LLVM ne fa tabelle di salto, che stanno nei
+    // dati e si riferiscono al codice.
+    let arms: String = (0..8)
+        .map(|k| {
+            format!(
+                "    if k == {k} {{\n        print(\"ramo numero {k} di otto\")\n        \
+                 return {}\n    }}\n",
+                k * 13 + 1
+            )
+        })
+        .collect();
+    let switch = format!(
+        "fn pick(k: i64) -> i64 {{\n{arms}    return 0\n}}\nfn main() {{\n    var t = 0\n    \
+         for i in 0..20 {{\n        t += pick(i % 9)\n    }}\n    print(t)\n}}\n"
+    );
+    let got = check("rami.koli", &switch, b"");
+    assert_eq!(got.status.code(), Some(0), "{}", text(&got.stderr));
+
+    // Posizione di un trap dopo caratteri di più byte e con fine riga di Windows.
+    let wide = "fn main() {\r\n    var a = array(1, 0)\r\n    print(\"è €\") \r\n    \
+                print(len(\"è €𝄞\") + a[5])\r\n}\r\n";
+    let got = check("posizione è.koli", wide, b"");
+    assert_eq!(got.status.code(), Some(101));
+    let shown = text(&got.stderr);
+    assert!(shown.contains("posizione è.koli:4:"), "{shown}");
+    clean(&[&dir, &empty]);
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .expect("cartella")
+        .map(|e| e.expect("voce").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// Errori sul file di uscita: messaggio chiaro, codice 2, niente file a metà.
+#[test]
+fn output_file() {
+    let (dir, empty) = (fresh("uscita"), fresh("vuota uscita"));
+    let one = source(&dir, "uno è.koli", "fn main() {\n    print(1)\n}\n");
+    let two = source(&dir, "due.koli", "fn main() {\n    print(2)\n}\n");
+    let waiting = source(
+        &dir,
+        "attesa.koli",
+        "fn main() {\n    print(len(read_input()))\n}\n",
+    );
+    let exe = dir.join("programma con spazi è.exe");
+    let run = |exe: &Path| text(&deadline(bare(exe, &empty), b"", "exe").stdout);
+
+    // Un file già esistente si sostituisce.
+    std::fs::write(&exe, b"vecchio").expect("file");
+    build(&one, &exe, Engine::Fast);
+    assert_eq!(run(&exe), "1\n");
+    build(&two, &exe, Engine::Fast);
+    assert_eq!(run(&exe), "2\n");
+    let before = names(&dir);
+
+    let refused = |args: &[&str], code: i32, message: &str| {
+        let o = koli(args);
+        let err = text(&o.stderr);
+        assert_eq!(o.status.code(), Some(code), "{args:?}: {err}");
+        assert!(err.contains(message), "{args:?}: {err}");
+        assert_eq!(names(&dir), before, "{args:?}: la cartella è cambiata");
+    };
+    let one_s = str_of(&one);
+    let other = dir.join("altro.koli");
+    refused(
+        &["build", "--fast", one_s, "-o", str_of(&other)],
+        2,
+        "finire in .exe",
+    );
+    let missing = dir.join("non c'è").join("p.exe");
+    refused(
+        &["build", "--fast", one_s, "-o", str_of(&missing)],
+        2,
+        "non esiste",
+    );
+    let folder = dir.join("cartella.exe");
+    std::fs::create_dir(&folder).expect("cartella");
+    let o = koli(&["build", "--fast", one_s, "-o", str_of(&folder)]);
+    assert_eq!(o.status.code(), Some(2), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("è una cartella"));
+    std::fs::remove_dir(&folder).expect("cartella");
+    let broken = source(&dir, "rotto.koli", "fn main() {\n    print(x)\n}\n");
+    let before_broken = names(&dir);
+    let o = koli(&[
+        "build",
+        "--fast",
+        str_of(&broken),
+        "-o",
+        str_of(&dir.join("r.exe")),
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(text(&o.stderr).contains("error[E03"), "{}", text(&o.stderr));
+    assert_eq!(names(&dir), before_broken);
+    std::fs::remove_file(&broken).expect("file");
+
+    // Di sola lettura: resta quello di prima.
+    let bytes = std::fs::read(&exe).expect("eseguibile");
+    let mut permissions = std::fs::metadata(&exe).expect("dati").permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&exe, permissions.clone()).expect("sola lettura");
+    refused(
+        &["build", "--fast", one_s, "-o", str_of(&exe)],
+        2,
+        "in uso o di sola lettura",
+    );
+    assert_eq!(std::fs::read(&exe).expect("eseguibile"), bytes);
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&exe, permissions).expect("di nuovo scrivibile");
+
+    // In esecuzione: aspetta l'input finché non chiudiamo il suo stdin.
+    build(&waiting, &exe, Engine::Fast);
+    let bytes = std::fs::read(&exe).expect("eseguibile");
+    let mut child = bare(&exe, &empty)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("avvio");
+    let o = koli(&["build", "--fast", one_s, "-o", str_of(&exe)]);
+    drop(child.stdin.take());
+    child.wait().expect("fine");
+    let err = text(&o.stderr);
+    assert_eq!(o.status.code(), Some(2), "{err}");
+    assert!(err.contains("in uso"), "{err}");
+    assert_eq!(std::fs::read(&exe).expect("eseguibile"), bytes);
+    assert_eq!(names(&dir), before, "è rimasto un file temporaneo");
+
+    // Lo stesso sorgente dà lo stesso eseguibile.
+    build(&two, &exe, Engine::Fast);
+    let first = std::fs::read(&exe).expect("eseguibile");
+    build(&two, &exe, Engine::Fast);
+    assert_eq!(std::fs::read(&exe).expect("eseguibile"), first);
+    clean(&[&dir, &empty]);
+}

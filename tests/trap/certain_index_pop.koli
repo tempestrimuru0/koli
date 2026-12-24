@@ -1,0 +1,8 @@
+// T03 6:15
+fn main() {
+    var a = array(6, 1)
+    for i in 0..len(a) {
+        let x = pop(mut a)
+        print(a[i] + x)
+    }
+}

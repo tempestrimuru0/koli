@@ -1,0 +1,5 @@
+// E0506 4:20
+fn main() {
+    var a = array(1, 0)
+    a[0] = pop(mut a)
+}

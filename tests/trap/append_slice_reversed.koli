@@ -1,0 +1,6 @@
+// T03 4:13
+fn main() {
+    var s = "abcdefghij"
+    s = s + slice(s, 3, 2)
+    print(s)
+}

@@ -1,0 +1,9 @@
+// E0515 8:13
+struct P {
+    first: [i64],
+    n: i64,
+}
+fn main() {
+    let ps = [P(first: [1], n: 1)]
+    var q = ps[0]
+}

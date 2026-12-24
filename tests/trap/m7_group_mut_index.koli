@@ -1,0 +1,15 @@
+// T03 12:14
+fn bump(n: mut i64) {
+    n += 2
+}
+fn main() {
+    var a = [1, 2, 3, 4, 5, 6]
+    var b = [0]
+    var x = 0
+    var n = 0
+    for i in 0..4 {
+        bump(mut n)
+        x += a[i + n]
+    }
+    print(x)
+}

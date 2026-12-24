@@ -1,0 +1,6 @@
+// E0604
+fn f() -> i64 {
+    return
+}
+fn main() {
+}

@@ -1,0 +1,37 @@
+// `==` e `!=`: lunghezze, primo byte, resto; con prestiti e con temporanei
+struct W { s: str }
+
+fn make(a: str, b: str) -> str {
+    return a + b
+}
+
+fn show(a: str, b: str) {
+    print(a == b)
+    print(a != b)
+    print(make(a, "") == b)
+    print(a != make("", b))
+    print(make(a, "!") == make(b, "!"))
+    print(make(a, "!") != make(b, "!"))
+}
+
+fn main() {
+    show("", "")
+    show("", "a")
+    show("abc", "abd")
+    show("abc", "xbc")
+    show("abc", "abc")
+    show("ab", "abc")
+    show(make("lun", "ga"), make("lu", "nga"))
+    show("x", slice("yx", 1, 2))
+    let a = array(2, "q" + "q")
+    let w = array(1, W(s: "q" + "q"))
+    print(a[0] == a[1])
+    print(a[0] == w[0].s)
+    print(a[0] != make("q", "q"))
+    print(make("", "") == "")
+    var n = 0
+    while make("a", to_str(n)) != "a3" and n < 9 {
+        n = n + 1
+    }
+    print(n)
+}

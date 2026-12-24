@@ -1,0 +1,10 @@
+// E0509
+fn f(a: own [i64]) {
+}
+fn main() {
+    var a = [1]
+    var c = [0]
+    par for i in 0..1, r in mut c by 1 {
+        f(a)
+    }
+}

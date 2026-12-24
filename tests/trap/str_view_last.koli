@@ -1,0 +1,10 @@
+// T03 7:17
+// Fuori all'ultima iterazione, con un testo lungo.
+fn main() {
+    let s = "un testo lungo"
+    var t = 0
+    for i in 0..len(s) + 1 {
+        t = t + s[i]
+    }
+    print(t)
+}

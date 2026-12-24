@@ -1,0 +1,69 @@
+// fannkuch-redux n=10. Stampa checksum e flip massimi (una riga ciascuno).
+fn main() {
+    let n = 10
+    var perm1 = array(n, 0)
+    var perm = array(n, 0)
+    var count = array(n, 0)
+    for i in 0..n {
+        perm1[i] = i
+    }
+    var maxflips = 0
+    var checksum = 0
+    var r = n
+    var permcount = 0
+    var done = 0
+    while done == 0 {
+        while r != 1 {
+            count[r - 1] = r
+            r = r - 1
+        }
+        for i in 0..n {
+            perm[i] = perm1[i]
+        }
+        var flips = 0
+        var k = perm[0]
+        while k != 0 {
+            var lo = 0
+            var hi = k
+            while lo < hi {
+                let t = perm[lo]
+                perm[lo] = perm[hi]
+                perm[hi] = t
+                lo = lo + 1
+                hi = hi - 1
+            }
+            flips = flips + 1
+            k = perm[0]
+        }
+        if flips > maxflips {
+            maxflips = flips
+        }
+        if permcount % 2 == 0 {
+            checksum = checksum + flips
+        } else {
+            checksum = checksum - flips
+        }
+        var more = 1
+        while more == 1 {
+            if r == n {
+                done = 1
+                more = 0
+            } else {
+                let p0 = perm1[0]
+                for i in 0..r {
+                    perm1[i] = perm1[i + 1]
+                }
+                perm1[r] = p0
+                count[r] = count[r] - 1
+                if count[r] > 0 {
+                    more = 0
+                } else {
+                    r = r + 1
+                }
+            }
+        }
+        permcount = permcount + 1
+    }
+    print(checksum)
+    print(maxflips)
+}

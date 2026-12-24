@@ -1,0 +1,9 @@
+// E0401
+fn h() -> i64 {
+    return 1
+}
+fn main() {
+    h() else {
+        print(1)
+    }
+}

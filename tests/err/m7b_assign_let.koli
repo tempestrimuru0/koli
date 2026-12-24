@@ -1,0 +1,7 @@
+// E0502
+fn main() {
+    let x = 1
+    x = match 1 {
+        else => 2
+    }
+}

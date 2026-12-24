@@ -1,0 +1,5 @@
+// E0404
+fn main() {
+    var a = array(0, 0)
+    let x = push(mut a, 1)
+}

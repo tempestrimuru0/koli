@@ -1,0 +1,8 @@
+// E0706
+struct P { x: i64 }
+fn f() -> P? {
+    return none
+}
+fn main() {
+    print(f().x)
+}

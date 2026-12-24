@@ -1,0 +1,57 @@
+// Interprete di bytecode: codice in array i64, 4 valori per istruzione (op, a, b, c).
+// op: 0 HALT, 1 LOADI r[a]=b, 2 ADD r[a]=r[b]+r[c], 3 MULMOD r[a]=r[b]*r[c] mod 1000000007, 4 DEC r[a]-=1, 5 JNZ se r[a]!=0 salta a b, altro JMP a b.
+// Programma: ciclo di 13_000_000 giri da 4 istruzioni = circa 52 milioni di istruzioni eseguite.
+fn run(code: [i64], regs: mut [i64]) -> i64 {
+    var pc = 0
+    var steps = 0
+    var running = 1
+    while running == 1 {
+        let op = code[pc * 4]
+        let a = code[pc * 4 + 1]
+        let b = code[pc * 4 + 2]
+        let c = code[pc * 4 + 3]
+        steps = steps + 1
+        pc = pc + 1
+        if op == 0 {
+            running = 0
+        } else if op == 1 {
+            regs[a] = b
+        } else if op == 2 {
+            regs[a] = regs[b] + regs[c]
+        } else if op == 3 {
+            regs[a] = regs[b] * regs[c] % 1000000007
+        } else if op == 4 {
+            regs[a] = regs[a] - 1
+        } else if op == 5 {
+            if regs[a] != 0 {
+                pc = b
+            }
+        } else {
+            pc = a
+        }
+    }
+    return steps
+}
+
+fn set4(code: mut [i64], k: i64, op: i64, a: i64, b: i64, c: i64) {
+    code[k * 4] = op
+    code[k * 4 + 1] = a
+    code[k * 4 + 2] = b
+    code[k * 4 + 3] = c
+}
+
+fn main() {
+    var code = array(32, 0)
+    set4(mut code, 0, 1, 0, 13000000, 0)
+    set4(mut code, 1, 1, 1, 0, 0)
+    set4(mut code, 2, 1, 2, 7, 0)
+    set4(mut code, 3, 2, 1, 1, 0)
+    set4(mut code, 4, 3, 1, 1, 2)
+    set4(mut code, 5, 4, 0, 0, 0)
+    set4(mut code, 6, 5, 0, 3, 0)
+    set4(mut code, 7, 0, 0, 0, 0)
+    var regs = array(4, 0)
+    let steps = run(code, mut regs)
+    print(regs[1])
+    print(steps)
+}

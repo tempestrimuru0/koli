@@ -1,0 +1,11 @@
+// E0513 6:18
+fn grow(a: mut [i64]) {
+    push(mut a, 1)
+    for x in a {
+        if x == 0 {
+        grow(mut a)
+        }
+    }
+}
+fn main() {
+}

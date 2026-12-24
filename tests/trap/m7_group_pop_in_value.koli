@@ -1,0 +1,11 @@
+// T03 8:14
+fn main() {
+    var a = [1, 2, 3, 4, 5, 6]
+    var b = [0]
+    var x = 0
+    for i in 0..len(a) {
+        let v = 1 + pop(mut a)
+        x += a[i] + v
+    }
+    print(x)
+}

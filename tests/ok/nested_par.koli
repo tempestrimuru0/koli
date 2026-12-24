@@ -1,0 +1,57 @@
+// Regola 7 e `par for` su righe: l'esterno in sola lettura, la parte e i suoi
+// elementi si cambiano, e un elemento può crescere.
+struct Cell {
+    items: [i64],
+    name: str,
+}
+fn total(a: [i64]) -> i64 {
+    var s = 0
+    for x in a {
+        s += x
+    }
+    return s
+}
+fn fill(a: mut [i64], k: i64) {
+    for i in 0..len(a) {
+        a[i] += k
+    }
+}
+fn main() {
+    var grid = array(64, array(2, 1))
+    let weights = [[3, 4], [5]]
+    let names = ["una parola condivisa fra tutti", "due"]
+    par for i in 0..32, part in mut grid by 2 {
+        let w = weights[i % 2]
+        for k in 0..i % 5 {
+            push(mut part[0], w[0] + k)
+        }
+        fill(mut part[1], i)
+        var mine = copy(part[1])
+        push(mut mine, len(names[0]))
+        let moved = mine
+        part[1] = moved
+        pop(mut part[1])
+        sort(mut part[0])
+        let last = len(part[0]) - 1
+        swap(mut part[0], 0, last)
+        let n = len(part[0])
+        part[0][n - 1] += total(weights[0])
+    }
+    var sum = 0
+    for row in grid {
+        sum += total(row)
+    }
+    print(sum)
+    var cells = array(20, Cell(items: [], name: "cella con un nome lungo"))
+    par for i in 0..20, part in mut cells by 1 {
+        push(mut part[0].items, i)
+        push(mut part[0].items, i * i)
+        part[0].name = part[0].name + " " + to_str(i)
+        var local = [copy(part[0].items)]
+        push(mut local[0], 1)
+        part[0].items = copy(local[0])
+    }
+    for c in cells {
+        print(total(c.items), " ", c.name)
+    }
+}

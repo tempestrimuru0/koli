@@ -1,0 +1,6 @@
+// E0301 5:11
+fn main() {
+    for x in [1] {
+    }
+    print(x)
+}

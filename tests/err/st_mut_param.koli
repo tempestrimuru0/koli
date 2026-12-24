@@ -1,0 +1,8 @@
+// E0507
+struct P { x: i64 }
+fn f(p: mut P) {
+}
+fn main() {
+    let p = P(x: 1)
+    f(mut p)
+}

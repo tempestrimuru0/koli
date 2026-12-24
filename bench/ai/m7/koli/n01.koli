@@ -1,0 +1,23 @@
+fn main() {
+    var grid = array(20, array(30, 0))
+    for r in 0..20 {
+        for c in 0..30 {
+            grid[r][c] = (r * 7 + c * 3) % 10
+        }
+    }
+    var best = 0
+    var best_sum = 0
+    for r in 0..20 {
+        let row = grid[r]
+        var sum = 0
+        for x in row {
+            sum += x
+        }
+        if r == 0 or sum > best_sum {
+            best = r
+            best_sum = sum
+        }
+    }
+    print(best)
+    print(best_sum)
+}

@@ -1,0 +1,5 @@
+// E0401
+fn main() {
+    let a = 1
+    print(a[0])
+}

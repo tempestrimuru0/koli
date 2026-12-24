@@ -1,0 +1,7 @@
+// E0510
+fn main() {
+    var c = array(2, 0)
+    par for i in 0..2, r in mut c by 1 {
+        print("a")
+    }
+}

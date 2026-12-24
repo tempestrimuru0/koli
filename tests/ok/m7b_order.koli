@@ -1,0 +1,46 @@
+// Gli indici della destinazione si calcolano prima del valore esaminato, come in
+// ogni assegnazione. Un `enum` occupa il massimo dei casi, non la somma.
+struct Eight {
+    a: i64,
+    b: i64,
+    c: i64,
+    d: i64,
+    e: i64,
+    f: i64,
+    g: i64,
+    h: i64,
+}
+
+enum Wide {
+    left(x: Eight, y: Eight, z: Eight),
+    right(x: Eight, y: Eight, z: Eight),
+}
+
+fn say(k: i64) -> i64 {
+    print("chiamata ", k)
+    return k
+}
+
+fn eight(k: i64) -> Eight {
+    return Eight(a: k, b: k, c: k, d: k, e: k, f: k, g: k, h: k + 1)
+}
+
+fn main() {
+    var a = [0, 0, 0]
+    a[say(1)] = match say(2) {
+        else => say(3)
+    }
+    print(a[1])
+    var g = [[0, 0], [0, 0]]
+    let i = 1
+    g[i][say(0)] = match say(1) {
+        1 => 9
+        else => 8
+    }
+    print(g[1][0])
+    let w = Wide.right(eight(1), eight(2), eight(3))
+    match w {
+        left(x, _, _) => print("sinistra ", x.a)
+        right(_, _, z) => print("destra ", z.a, z.h)
+    }
+}

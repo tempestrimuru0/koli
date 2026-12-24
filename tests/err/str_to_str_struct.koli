@@ -1,0 +1,5 @@
+// E0401
+struct P { s: str }
+fn main() {
+    print(to_str(P(s: "a")))
+}

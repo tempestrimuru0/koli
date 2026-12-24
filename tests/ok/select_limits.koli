@@ -1,0 +1,84 @@
+// Scelta senza salti: ai due limiti di `3 * n + 1`, e rami non presi che andrebbero in overflow.
+fn step(start: i64) -> i64 {
+    var n = start
+    if n % 2 == 0 {
+        n = n / 2
+    } else {
+        n = 3 * n + 1
+    }
+    return n
+}
+fn times(start: i64, up: bool) -> i64 {
+    var n = start
+    if up {
+        n = 3 * n + 1
+    }
+    return n
+}
+fn both(start: i64, c: bool) -> i64 {
+    var n = start
+    if c {
+        n = n * 3 - n * 2
+    } else {
+        n = 2 - n * 5
+    }
+    return n
+}
+fn floats(x: f64, c: bool) -> f64 {
+    var y = x
+    if c {
+        y = y * 2.0 + 1.0
+    } else {
+        y = x - y * 0.5
+    }
+    return y
+}
+fn main() {
+    // L'ultimo valore che non va in overflow, da una parte e dall'altra.
+    print(times(3074457345618258602, true))
+    print(times(-3074457345618258602, true))
+    // Il ramo non preso andrebbe in overflow: nessun trap, e il risultato è giusto.
+    print(times(9223372036854775807, false))
+    print(times(-9223372036854775808, false))
+    print(step(9223372036854775806))
+    print(step(-9223372036854775808))
+    print(step(3074457345618258601))
+    print(step(-7))
+    print(step(-8))
+    print(step(0))
+    print(both(1000, true))
+    print(both(-1000, false))
+    // Divisioni per un letterale, di negativi e dispari, e rami `bool` e `f64`.
+    var q = -7
+    var flag = false
+    for i in 0..6 {
+        if i % 3 == 0 {
+            q = q / 2
+        } else {
+            q = q - 3
+        }
+        print(q)
+        if i % 4 != 0 {
+            flag = true
+        } else {
+            flag = false
+        }
+        print(flag)
+        print(floats(to_f64(i), flag))
+    }
+    var r = -17
+    if r % 4 == 0 {
+        r = r / 4
+    }
+    print(r)
+    r = -16
+    if r % 4 == 0 {
+        r = r / 4
+    }
+    print(r)
+    r = -9223372036854775808
+    if r % 1 == 0 {
+        r = r / 1
+    }
+    print(r)
+}

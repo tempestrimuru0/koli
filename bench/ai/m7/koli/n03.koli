@@ -1,0 +1,44 @@
+struct Tree {
+    name: str,
+    size: i64,
+    children: [Tree],
+}
+
+fn total(t: Tree) -> i64 {
+    var sum = t.size
+    for c in t.children {
+        sum += total(c)
+    }
+    return sum
+}
+
+fn depth(t: Tree) -> i64 {
+    var best = 0
+    for c in t.children {
+        let d = depth(c)
+        if d > best {
+            best = d
+        }
+    }
+    return best + 1
+}
+
+fn names(t: Tree) -> str {
+    var s = t.name
+    for c in t.children {
+        s = s + " " + names(c)
+    }
+    return s
+}
+
+fn main() {
+    let e = Tree(name: "e", size: 6, children: [])
+    let d = Tree(name: "d", size: 5, children: [e])
+    let c = Tree(name: "c", size: 4, children: [])
+    let a = Tree(name: "a", size: 2, children: [c, d])
+    let b = Tree(name: "b", size: 3, children: [])
+    let root = Tree(name: "root", size: 1, children: [a, b])
+    print(total(root))
+    print(depth(root))
+    print(names(root))
+}

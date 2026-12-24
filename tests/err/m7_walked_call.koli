@@ -1,0 +1,9 @@
+// E0513 7:14
+fn h(x: [i64], a: mut [[i64]]) {
+}
+fn main() {
+    var g = [[1]]
+    for r in g {
+    h(r, mut g)
+    }
+}

@@ -1,0 +1,8 @@
+// T03 5:9
+fn main() {
+    var a = array(2, 0)
+    for i in 0..8 {
+        a[i / 2] += 1
+    }
+    print(a[0])
+}

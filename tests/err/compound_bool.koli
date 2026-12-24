@@ -1,0 +1,5 @@
+// E0403 4:7
+fn main() {
+    var b = true
+    b += true
+}

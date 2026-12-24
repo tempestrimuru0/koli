@@ -1,0 +1,8 @@
+// E0513 6:14
+fn main() {
+    var g = [[1], [2]]
+    par for i in 0..2, row in mut g by 1 {
+    let r = row[0]
+    push(mut row[0], r[0])
+    }
+}

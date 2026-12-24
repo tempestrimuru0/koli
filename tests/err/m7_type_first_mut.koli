@@ -1,0 +1,7 @@
+// E0401 6:7
+fn w(a: mut [i64]) {
+}
+fn main() {
+    var s = "x"
+    w(s)
+}

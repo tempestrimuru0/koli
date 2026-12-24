@@ -1,0 +1,4 @@
+// E0401 3:24
+fn main() {
+    let a = split("a", 1)
+}

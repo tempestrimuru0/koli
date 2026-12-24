@@ -1,0 +1,47 @@
+fn neighbors(g: [[i64]], r: i64, c: i64) -> i64 {
+    var n = 0
+    for dr in 0..3 {
+        for dc in 0..3 {
+            let nr = r + dr
+            let nc = c + dc
+            if (dr != 1 or dc != 1) and nr >= 1 and nr <= 40 and nc >= 1 and nc <= 40 {
+                n += g[nr - 1][nc - 1]
+            }
+        }
+    }
+    return n
+}
+
+fn step(g: [[i64]]) -> [[i64]] {
+    var next = array(40, array(40, 0))
+    for r in 0..40 {
+        for c in 0..40 {
+            let n = neighbors(g, r, c)
+            if n == 3 or (g[r][c] == 1 and n == 2) {
+                next[r][c] = 1
+            }
+        }
+    }
+    return next
+}
+
+fn main() {
+    var cur = array(40, array(40, 0))
+    for r in 0..40 {
+        for c in 0..40 {
+            if (r * 5 + c * 7) % 3 == 0 {
+                cur[r][c] = 1
+            }
+        }
+    }
+    for s in 0..20 {
+        cur = step(cur)
+    }
+    var alive = 0
+    for r in 0..40 {
+        for c in 0..40 {
+            alive += cur[r][c]
+        }
+    }
+    print(alive)
+}

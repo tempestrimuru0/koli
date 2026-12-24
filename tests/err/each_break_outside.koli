@@ -1,0 +1,6 @@
+// E0601 5:5
+fn main() {
+    for x in [1] {
+    }
+    break
+}

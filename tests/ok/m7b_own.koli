@@ -1,0 +1,77 @@
+// `own`: la funzione tiene il valore. Lo modifica, lo cede, lo restituisce; ciò
+// che non cede lo libera a ogni uscita. Chi chiama cede senza scrivere niente.
+struct Dir {
+    name: str,
+    items: [str],
+}
+
+fn new_dir(name: own str, items: own [str]) -> Dir {
+    return Dir(name: name, items: items)
+}
+
+fn grow(a: own [str], extra: str) -> [str] {
+    push(mut a, extra)
+    a[0] += " (cresciuta)"
+    return a
+}
+
+fn longest(a: own [str], early: bool) -> i64 {
+    if early {
+        return len(a)
+    }
+    var best = 0
+    for s in a {
+        best = max(best, len(s))
+    }
+    return best
+}
+
+fn keep(box: mut Dir, items: own [str]) {
+    box.items = items
+}
+
+fn chain(a: own [i64], n: i64) -> [i64] {
+    if n == 0 {
+        return a
+    }
+    push(mut a, n)
+    return chain(a, n - 1)
+}
+
+fn scalar(k: own i64, s: own str) -> str {
+    k += 1
+    s += " piu un altro pezzo lungo"
+    return to_str(k) + ": " + s
+}
+
+fn swallow(a: own [[str]]) {
+    let taken = a
+    print(len(taken))
+}
+
+fn main() {
+    var files = ["primo file con un nome lungo", "secondo"]
+    let d = new_dir("cartella con un nome lungo", files)
+    print(d.name, " ", len(d.items), " ", d.items[1])
+    let bigger = grow(copy(d.items), "terzo file aggiunto")
+    print(len(bigger), " ", bigger[0])
+    let quick = longest(copy(bigger), true)
+    print(quick, " ", longest(bigger, false))
+    var b = new_dir("b", [])
+    var more = ["un elemento abbastanza lungo"]
+    keep(mut b, more)
+    more = ["riassegnata"]
+    keep(mut b, grow(more, "coda molto lunga di prova"))
+    print(len(b.items), " ", b.items[0])
+    let c = chain([], 5)
+    print(len(c), " ", c[0], c[4])
+    let k = 41
+    let s = "una stringa lunga"
+    print(scalar(k, s), " | ", k, " ", s)
+    swallow([["un testo lungo di prova"], []])
+    var rows = [[1], [2]]
+    for i in 0..len(rows) {
+        let row = chain(copy(rows[i]), i)
+        print(len(row))
+    }
+}

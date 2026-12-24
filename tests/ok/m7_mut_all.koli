@@ -1,0 +1,199 @@
+// `mut` per ogni tipo: riassegnazione, campi, ricorsione, ritorni anticipati e
+// riscrittura nel posto del chiamante.
+struct P {
+    keys: [i64],
+    name: str,
+    n: i64,
+    flag: bool,
+}
+
+struct Box {
+    p: P,
+    total: f64,
+}
+
+fn rename(s: mut str, k: i64) {
+    if k < 0 {
+        s = "neg"
+        return
+    }
+    for i in 0..k {
+        s += "x"
+        if i == 3 {
+            return
+        }
+    }
+    s = s + "!"
+}
+
+fn fill(a: mut [i64], n: i64) {
+    if n == 0 {
+        return
+    }
+    push(mut a, n)
+    fill(mut a, n - 1)
+}
+
+// Ricorsione mutua in cui solo una delle due fa crescere l'array.
+fn even(a: mut [i64], n: i64) {
+    if n > 0 {
+        odd(mut a, n - 1)
+    }
+}
+
+fn odd(a: mut [i64], n: i64) {
+    push(mut a, n)
+    if n > 0 {
+        even(mut a, n - 1)
+    }
+}
+
+fn add_key(p: mut P, k: i64) {
+    push(mut p.keys, k)
+    p.n += 1
+}
+
+fn forward(p: mut P) {
+    add_key(mut p, 10)
+    grow(mut p.keys)
+}
+
+fn grow(a: mut [i64]) {
+    let n = len(a)
+    push(mut a, n)
+}
+
+fn reset(p: mut P, early: bool) -> i64 {
+    if early {
+        p = P(keys: [1], name: "early and long name", n: 1, flag: true)
+        return 1
+    }
+    p.name = p.name + " renamed to something long"
+    p.flag = not p.flag
+    return 2
+}
+
+fn replace(a: mut [i64], when: i64) -> i64 {
+    var i = 0
+    while i < 10 {
+        if i == when {
+            a = [when, when]
+            return len(a)
+        }
+        i += 1
+    }
+    a = []
+    return 0
+}
+
+fn five(n: mut i64, x: mut f64, b: mut bool, s: mut str, a: mut [i64]) -> i64 {
+    n += 1
+    x = x * 2.0
+    b = not b
+    s += "?"
+    push(mut a, n)
+    return n * 10
+}
+
+fn flip(b: mut bool) {
+    b = not b
+}
+
+fn bump(n: mut i64) {
+    n += 1
+}
+
+fn drop_last(a: mut [str]) -> str {
+    let w = pop(mut a)
+    return w + "."
+}
+
+fn keep(s: mut str) -> str {
+    let before = s
+    s += " and then some more text"
+    return before
+}
+
+fn halve(a: mut [f64]) {
+    for i in 0..len(a) {
+        a[i] = a[i] / 2.0
+    }
+}
+
+fn pair(n: mut i64, m: mut i64) -> bool {
+    let t = n
+    n = m
+    m = t
+    return true
+}
+
+fn main() {
+    var s = "a"
+    rename(mut s, 2)
+    print(s)
+    rename(mut s, 9)
+    print(s)
+    rename(mut s, -1)
+    print(s)
+    var a: [i64] = []
+    fill(mut a, 4)
+    print(len(a), " ", a[0], " ", a[3])
+    var e: [i64] = []
+    even(mut e, 5)
+    print(len(e), " ", e[0], e[1], e[2])
+    var p = P(keys: [], name: "p", n: 0, flag: false)
+    forward(mut p)
+    print(len(p.keys), " ", p.keys[0], " ", p.keys[1], " ", p.n)
+    let first = reset(mut p, false)
+    print(first, " ", p.name, " ", p.flag)
+    let second = reset(mut p, true)
+    print(second, " ", p.name, " ", len(p.keys), " ", p.n)
+    var w = [9]
+    let r1 = replace(mut w, 3)
+    print(r1, " ", w[1])
+    let r2 = replace(mut w, 30)
+    print(r2, " ", len(w))
+    var b = Box(p: P(keys: [5], name: "box", n: 0, flag: false), total: 0.0)
+    add_key(mut b.p, 6)
+    grow(mut b.p.keys)
+    print(len(b.p.keys), " ", b.p.keys[2], " ", b.p.n)
+    var grid = [[1], [2, 3]]
+    grow(mut grid[0])
+    grow(mut grid[1])
+    print(len(grid[0]), len(grid[1]), " ", grid[0][1], grid[1][2])
+    var ps = [P(keys: [], name: "zero", n: 0, flag: false)]
+    add_key(mut ps[0], 7)
+    let third = reset(mut ps[0], false)
+    print(third, " ", ps[0].name, " ", ps[0].flag, " ", ps[0].keys[0], " ", ps[0].n)
+    let last = len(ps[0].keys) - 1
+    add_key(mut ps[last], 8)
+    print(ps[0].keys[1], " ", ps[0].n)
+    var flags = [false, false]
+    flip(mut flags[1])
+    print(flags[0], " ", flags[1])
+    var nums = [1, 2]
+    bump(mut nums[1])
+    print(nums[1])
+    var names = ["one", "two is a long string"]
+    rename(mut names[1], 1)
+    print(names[1])
+    let dropped = drop_last(mut names)
+    print(dropped, len(names))
+    let old = keep(mut names[0])
+    print(old, "|", names[0])
+    var n = 0
+    var x = 1.5
+    var on = false
+    var q = "q"
+    var list: [i64] = []
+    let got = five(mut n, mut x, mut on, mut q, mut list)
+    print(got, " ", n, " ", x, " ", on, " ", q, " ", len(list), " ", list[0])
+    var halves = [3.0, 5.0]
+    halve(mut halves)
+    print(halves[0], " ", halves[1])
+    var m = 2
+    var k = 3
+    let ready = on or q == "q"
+    let swapped = ready and pair(mut m, mut k)
+    print(swapped, m, k)
+}

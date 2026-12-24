@@ -1,0 +1,6 @@
+// E0302 2:4
+fn split() {
+}
+fn main() {
+    print(1)
+}

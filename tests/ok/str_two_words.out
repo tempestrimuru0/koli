@@ -1,0 +1,182 @@
+== 0  0
+||true
+0
+0
+true
+err  0 true
+ 0 !
+|?
+true
+xx 
+ y 1
+. 
+ z true false
+a,a, 2 0
+,a,a 2
+_a_a
+aa
+a2
+1 q
+ 0 true
+niente/
+h/0k+n
+ h/0k+n
+0
+truetruefalsetruetrue0
+0 1 2 3
+== 7 abcdefg -7
+abcdefg|abcdefg|true
+abcdefg7
+abcdefgabcdefg14
+true
+err abcdefg 7 true
+abcdefg 7 abcdefg!
+abcdefg|abcdefg?
+true
+abcdefgxabcdefgx abcdefg
+abcdefg abcdefgy 1
+abcdefg. abcdefg
+abcdefg abcdefgz true false
+defga,abcdefga,abcdefg 2 6
+abcdefg,abcdefga,defga 34
+abcdefg_abcdefga_defga
+abcdefgabcdefgabcdefgaabcdefgdefgaabcdefgabcdefg
+defga2
+2 abcdefg=abcdefgq
+abcdefg 7 true
+niente/abcdefg
+abcdefgh/abcdefg7abcdefgkabcdefg+n
+abcdefg abcdefgh/abcdefg7abcdefgkabcdefg+n
+281727
+truetruefalsetruefalse7
+abcdefgabcdefg0 abcdefgabcdefg1 abcdefgabcdefg2 abcdefgabcdefg3
+== 8 abcdefgh -8
+abcdefgh|abcdefgh|true
+abcdefgh8
+abcdefghabcdefgh16
+true
+err abcdefgh 8 true
+abcdefgh 8 abcdefgh!
+abcdefgh|abcdefgh?
+true
+abcdefghxabcdefghx abcdefgh
+abcdefgh abcdefghy 1
+abcdefgh. abcdefgh
+abcdefgh abcdefghz true false
+efgha,abcdefgha,abcdefgh 2 6
+abcdefgh,abcdefgha,efgha 38
+abcdefgh_abcdefgha_efgha
+abcdefghabcdefghabcdefghaabcdefghefghaabcdefghabcdefgh
+efgha2
+2 abcdefgh=abcdefghq
+abcdefgh 8 true
+niente/abcdefgh
+abcdefghh/abcdefgh8abcdefghkabcdefgh+n
+abcdefgh abcdefghh/abcdefgh8abcdefghkabcdefgh+n
+148019
+truetruefalsetruefalse8
+abcdefghabcdefgh0 abcdefghabcdefgh1 abcdefghabcdefgh2 abcdefghabcdefgh3
+== 14 abcdefghijklmn 14
+abcdefghijklmn|abcdefghijklmn|true
+abcdefghijklmn14
+abcdefghijklmnabcdefghijklmn28
+true
+err abcdefghijklmn 14 true
+abcdefghijklmn 14 abcdefghijklmn!
+abcdefghijklmn|abcdefghijklmn?
+true
+abcdefghijklmnxabcdefghijklmnx abcdefghijklmn
+abcdefghijklmn abcdefghijklmny 1
+abcdefghijklmn. abcdefghijklmn
+abcdefghijklmn abcdefghijklmnz true false
+hijklmna,abcdefghijklmna,abcdefghijklmn 2 9
+abcdefghijklmn,abcdefghijklmna,hijklmna 65
+abcdefghijklmn_abcdefghijklmna_hijklmna
+abcdefghijklmnabcdefghijklmnabcdefghijklmnaabcdefghijklmnhijklmnaabcdefghijklmnabcdefghijklmn
+hijklmna2
+2 abcdefghijklmn=abcdefghijklmnq
+abcdefghijklmn 14 true
+niente/abcdefghijklmn
+abcdefghijklmnh/abcdefghijklmn14abcdefghijklmnkabcdefghijklmn+n
+abcdefghijklmn abcdefghijklmnh/abcdefghijklmn14abcdefghijklmnkabcdefghijklmn+n
+275847
+truetruefalsetruefalse14
+abcdefghijklmnabcdefghijklmn0 abcdefghijklmnabcdefghijklmn1 abcdefghijklmnabcdefghijklmn2 abcdefghijklmnabcdefghijklmn3
+== 15 abcdefghijklmno 15
+abcdefghijklmno|abcdefghijklmno|true
+abcdefghijklmno15
+abcdefghijklmnoabcdefghijklmno30
+true
+err abcdefghijklmno 15 true
+abcdefghijklmno 15 abcdefghijklmno!
+abcdefghijklmno|abcdefghijklmno?
+true
+abcdefghijklmnoxabcdefghijklmnox abcdefghijklmno
+abcdefghijklmno abcdefghijklmnoy 1
+abcdefghijklmno. abcdefghijklmno
+abcdefghijklmno abcdefghijklmnoz true false
+hijklmnoa,abcdefghijklmnoa,abcdefghijklmno 2 10
+abcdefghijklmno,abcdefghijklmnoa,hijklmnoa 70
+abcdefghijklmno_abcdefghijklmnoa_hijklmnoa
+abcdefghijklmnoabcdefghijklmnoabcdefghijklmnoaabcdefghijklmnohijklmnoaabcdefghijklmnoabcdefghijklmno
+hijklmnoa2
+2 abcdefghijklmno=abcdefghijklmnoq
+abcdefghijklmno 15 true
+niente/abcdefghijklmno
+abcdefghijklmnoh/abcdefghijklmno15abcdefghijklmnokabcdefghijklmno+n
+abcdefghijklmno abcdefghijklmnoh/abcdefghijklmno15abcdefghijklmnokabcdefghijklmno+n
+113648
+truetruefalsetruefalse15
+abcdefghijklmnoabcdefghijklmno0 abcdefghijklmnoabcdefghijklmno1 abcdefghijklmnoabcdefghijklmno2 abcdefghijklmnoabcdefghijklmno3
+== 16 abcdefghijklmnop 16
+abcdefghijklmnop|abcdefghijklmnop|true
+abcdefghijklmnop16
+abcdefghijklmnopabcdefghijklmnop32
+true
+err abcdefghijklmnop 16 true
+abcdefghijklmnop 16 abcdefghijklmnop!
+abcdefghijklmnop|abcdefghijklmnop?
+true
+abcdefghijklmnopxabcdefghijklmnopx abcdefghijklmnop
+abcdefghijklmnop abcdefghijklmnopy 1
+abcdefghijklmnop. abcdefghijklmnop
+abcdefghijklmnop abcdefghijklmnopz true false
+ijklmnopa,abcdefghijklmnopa,abcdefghijklmnop 2 10
+abcdefghijklmnop,abcdefghijklmnopa,ijklmnopa 74
+abcdefghijklmnop_abcdefghijklmnopa_ijklmnopa
+abcdefghijklmnopabcdefghijklmnopabcdefghijklmnopaabcdefghijklmnopijklmnopaabcdefghijklmnopabcdefghijklmnop
+ijklmnopa2
+2 abcdefghijklmnop=abcdefghijklmnopq
+abcdefghijklmnop 16 true
+niente/abcdefghijklmnop
+abcdefghijklmnoph/abcdefghijklmnop16abcdefghijklmnopkabcdefghijklmnop+n
+abcdefghijklmnop abcdefghijklmnoph/abcdefghijklmnop16abcdefghijklmnopkabcdefghijklmnop+n
+290851
+truetruefalsetruefalse16
+abcdefghijklmnopabcdefghijklmnop0 abcdefghijklmnopabcdefghijklmnop1 abcdefghijklmnopabcdefghijklmnop2 abcdefghijklmnopabcdefghijklmnop3
+== 17 abcdefghijklmnopq -17
+abcdefghijklmnopq|abcdefghijklmnopq|true
+abcdefghijklmnopq17
+abcdefghijklmnopqabcdefghijklmnopq34
+true
+err abcdefghijklmnopq 17 true
+abcdefghijklmnopq 17 abcdefghijklmnopq!
+abcdefghijklmnopq|abcdefghijklmnopq?
+true
+abcdefghijklmnopqxabcdefghijklmnopqx abcdefghijklmnopq
+abcdefghijklmnopq abcdefghijklmnopqy 1
+abcdefghijklmnopq. abcdefghijklmnopq
+abcdefghijklmnopq abcdefghijklmnopqz true false
+ijklmnopqa,abcdefghijklmnopqa,abcdefghijklmnopq 2 11
+abcdefghijklmnopq,abcdefghijklmnopqa,ijklmnopqa 79
+abcdefghijklmnopq_abcdefghijklmnopqa_ijklmnopqa
+abcdefghijklmnopqabcdefghijklmnopqabcdefghijklmnopqaabcdefghijklmnopqijklmnopqaabcdefghijklmnopqabcdefghijklmnopq
+ijklmnopqa2
+2 abcdefghijklmnopq=abcdefghijklmnopqq
+abcdefghijklmnopq 17 true
+niente/abcdefghijklmnopq
+abcdefghijklmnopqh/abcdefghijklmnopq17abcdefghijklmnopqkabcdefghijklmnopq+n
+abcdefghijklmnopq abcdefghijklmnopqh/abcdefghijklmnopq17abcdefghijklmnopqkabcdefghijklmnopq+n
+589965
+truetruefalsetruefalse17
+abcdefghijklmnopqabcdefghijklmnopq0 abcdefghijklmnopqabcdefghijklmnopq1 abcdefghijklmnopqabcdefghijklmnopq2 abcdefghijklmnopqabcdefghijklmnopq3

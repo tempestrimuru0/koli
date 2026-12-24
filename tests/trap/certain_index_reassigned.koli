@@ -1,0 +1,10 @@
+// T03 8:15
+fn main() {
+    var a = array(6, 1)
+    for i in 0..len(a) {
+        if i == 2 {
+            a = array(1, 0)
+        }
+        print(a[i])
+    }
+}

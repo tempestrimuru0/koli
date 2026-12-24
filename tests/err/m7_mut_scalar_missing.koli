@@ -1,0 +1,7 @@
+// E0505 6:7
+fn f(n: mut i64) {
+}
+fn main() {
+    var n = 1
+    f(n)
+}

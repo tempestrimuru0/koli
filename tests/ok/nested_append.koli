@@ -1,0 +1,24 @@
+// `s = s + ...` su campi ed elementi: il vecchio si rilascia dopo aver letto.
+struct P {
+    text: str,
+    more: [str],
+}
+fn main() {
+    var p = P(text: "abcdefgh", more: ["ij"])
+    for i in 0..4 {
+        p.text = p.text + p.text
+        p.more[0] = p.more[0] + p.more[0] + p.text
+        p.more[0] += slice(p.more[0], 0, 3)
+    }
+    print(len(p.text), " ", len(p.more[0]), " ", slice(p.more[0], 0, 20))
+    let q = copy(p)
+    var ps = [q, p]
+    ps[1].text += ps[1].text
+    ps[0].more[0] += ps[1].more[0]
+    ps[1] = copy(ps[0])
+    print(len(ps[0].text), " ", len(ps[1].text), " ", len(ps[1].more[0]), " ", ps[1].text[3])
+    var s = "seme di partenza"
+    s = s + ps[0].more[0]
+    s += slice(ps[0].text, 0, 8)
+    print(len(s))
+}

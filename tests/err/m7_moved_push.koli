@@ -1,0 +1,6 @@
+// E0514 5:14
+fn main() {
+    var a = [1]
+    let b = a
+    push(mut a, 2)
+}

@@ -1,0 +1,48 @@
+// Il tipo scritto su `let` e `var`, `for i, x in a` e la piccola libreria.
+struct P {
+    name: str,
+    tags: [str],
+}
+
+fn main() {
+    var done: [bool] = array(3, false)
+    let n: i64 = len(done)
+    var grid: [[i64]] = [[], []]
+    let ps: [P] = []
+    var line: str = "  \t uno due\r tre  "
+    let one = [P(name: "a", tags: [])]
+    let first: P = copy(one[0])
+    let kind: str = match n {
+        3 => "tre"
+        else => "?"
+    }
+    done[1] = true
+    push(mut grid[1], 5)
+    print(n, " ", len(grid[0]), len(grid[1]), " ", len(ps), " ", first.name, " ", kind)
+    let words = fields(line)
+    print(len(words), "|", join(words, ","), "|")
+    print("[", trim(line), "]", len(trim(" \r\t ")), len(fields("")), len(fields("   ")))
+    print(starts_with(line, "  "), starts_with("ab", "abc"), starts_with("x", ""), ends_with("file.log", ".log"), ends_with("log", "file.log"))
+    print(chr(65), chr(122), len(chr(0)), chr(195) + chr(168))
+    print(join([1, -2, 3], " "), "|", join([0.5, 2.0], ";"), "|", join(done, ""), "|", join(copy(words), ""), "|")
+    var empty: [str] = []
+    print(len(join(empty, ",")))
+    print(join(["un pezzo lungo di testo", "e un altro pezzo lungo"], " - "))
+    print(all_in("Abc_9", "A-Za-z0-9_"), all_in("", "a-z"), all_in("ab-", "a-z-"), all_in("-", "-a"), all_in("b", "a-c"), all_in("d", "a-c"))
+    let s = "a0 \t-"
+    for i, c in s {
+        print(i, ":", all_in(c, "a-z"), all_in(c, "0-9"), all_in(c, " \t"), all_in(c, "-"))
+    }
+    print(all_in(-1, "a-z"), all_in(256, "a-z"), all_in(353, "a-z"), all_in(195, "a"))
+    for i, w in words {
+        print(i, "=", w)
+    }
+    var total = 0
+    for i, _ in words {
+        total += i
+    }
+    for _, w in words {
+        total += len(w)
+    }
+    print(total)
+}

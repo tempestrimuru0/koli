@@ -1,0 +1,219 @@
+// `enum` e `match`: posti condivisi, prestiti dai posti, valori propri dai
+// temporanei, `match` come valore, uscite dai rami.
+struct P {
+    name: str,
+    ok: bool,
+    w: f64,
+}
+
+enum Item {
+    empty,
+    num(n: i64),
+    real(x: f64),
+    flag(on: bool),
+    text(s: str),
+    list(vals: [i64], names: [str]),
+    pair(a: str, b: str, k: i64),
+    boxed(p: P, extra: f64),
+    push(print: [f64]),
+}
+
+enum Color {
+    red,
+    green,
+    blue,
+}
+
+enum Wrap {
+    one(inner: Color),
+    many(items: [Item]),
+}
+
+fn describe(it: Item) -> str {
+    return match it {
+        empty => "empty"
+        num(n) => "num " + to_str(n)
+        real(x) => "real " + to_str(x)
+        flag(on) => "flag " + to_str(on)
+        text(s) => "text " + s
+        list(vals, names) => "list " + to_str(len(vals)) + " " + to_str(len(names))
+        pair(a, b, k) => a + b + to_str(k)
+        boxed(p, extra) => p.name + " " + to_str(p.ok) + " " + to_str(p.w + extra)
+        push(v) => "push " + to_str(len(v))
+    }
+}
+
+fn make(k: i64) -> Item {
+    match k % 9 {
+        0 => return Item.empty
+        1 => return Item.num(k)
+        2 => return Item.real(to_f64(k) / 4.0)
+        3 => return Item.flag(k > 3)
+        4 => return Item.text("un testo abbastanza lungo " + to_str(k))
+        5 => return Item.list([k, k + 1], ["a lungo nome di prova", "b"])
+        6 => return Item.pair("primo pezzo lungo ", "secondo ", k)
+        7 => return Item.boxed(P(name: "dentro una scatola " + to_str(k), ok: true, w: 0.5), -0.25)
+        else => return Item.push([1.5, 2.5])
+    }
+}
+
+fn next(c: Color) -> Color {
+    return match c {
+        red => Color.green
+        green => Color.blue
+        blue => Color.red
+    }
+}
+
+fn reset(it: mut Item, early: bool) {
+    if early {
+        it = Item.num(-1)
+        return
+    }
+    it = Item.text("riassegnato da un parametro mut " + to_str(1))
+}
+
+fn find(items: [Item], key: i64) -> i64 {
+    for i in 0..len(items) {
+        match items[i] {
+            num(n) => {
+                if n == key {
+                    return i
+                }
+            }
+            else => continue
+        }
+    }
+    return -1
+}
+
+fn count_text(items: [Item]) -> i64 {
+    var total = 0
+    for it in items {
+        let k = match it {
+            text(s) => len(s)
+            pair(a, _, _) => len(a)
+            empty => break
+            num(_) => continue
+            else => 0
+        }
+        total += k
+    }
+    return total
+}
+
+fn main() {
+    var all: [Item] = []
+    for k in 0..27 {
+        push(mut all, make(k))
+    }
+    for it in all {
+        print(describe(it))
+    }
+    print(find(all, 10), " ", find(all, 3), " ", count_text(all))
+    all[0] = Item.num(100)
+    print(count_text(all), " ", describe(all[0]))
+
+    var c = Color.red
+    var turns = 0
+    while c != Color.blue {
+        c = next(c)
+        turns += 1
+    }
+    print(turns, " ", c == Color.blue, " ", c == next(next(next(c))))
+
+    var x = make(5)
+    x = match x {
+        list(vals, _) => Item.num(vals[0] + vals[1])
+        else => Item.empty
+    }
+    print(describe(x))
+    var grid = [make(4), make(5)]
+    grid[0] = match grid[1] {
+        list(_, names) => Item.text(names[0] + "!")
+        else => Item.empty
+    }
+    print(describe(grid[0]), " | ", describe(grid[1]))
+    reset(mut grid[1], true)
+    print(describe(grid[1]))
+    reset(mut grid[1], false)
+    print(describe(grid[1]))
+
+    // Un valore senza nome: i nomi se lo dividono e lo possono cedere.
+    var stash: [[str]] = []
+    for k in 0..12 {
+        match make(k) {
+            list(vals, names) => {
+                push(mut stash, names)
+                print("list ", len(vals))
+            }
+            text(s) => print(s)
+            boxed(p, _) => print(p.name)
+            else => print("-")
+        }
+    }
+    print(len(stash), " ", stash[0][0])
+    let owned = match pop(mut all) {
+        push(v) => v
+        else => [0.0]
+    }
+    print(len(owned), " ", owned[0], " ", len(all))
+
+    // Prestiti che finiscono all'ultimo uso: poi la radice si può cambiare.
+    var w = Wrap.many([make(5), make(6)])
+    match w {
+        many(items) => {
+            print(len(items))
+            w = Wrap.one(Color.green)
+        }
+        one(_) => print("no")
+    }
+    match w {
+        one(inner) => print(inner == Color.green)
+        many(_) => print("no")
+    }
+
+    for n in -2..6 {
+        let word = match n {
+            -1 => "meno uno"
+            0, 2, 4 => "pari"
+            1 => "uno"
+            else => "altro"
+        }
+        print(n, " ", word)
+    }
+    let s = "ab"
+    for i in 0..len(s) {
+        match s[i] {
+            'a' => print("vocale")
+            else => print("consonante")
+        }
+    }
+    let keys = ["add", "una chiave molto lunga di prova", "", "sub"]
+    for key in keys {
+        match key {
+            "add", "sub" => print("op")
+            "una chiave molto lunga di prova" => print("lunga")
+            "" => print("vuota")
+            else => print("?")
+        }
+    }
+    var on = false
+    match on {
+        true => print("si")
+        false => on = true
+    }
+    match on {
+        true => print("si")
+        else => print("no")
+    }
+
+    var v = array(8, make(1))
+    par for i in 0..8, part in mut v by 1 {
+        part[0] = make(i + 3)
+        match part[0] {
+            text(t) => part[0] = Item.text(t + " nel par")
+            else => {}
+        }
+    }
+}

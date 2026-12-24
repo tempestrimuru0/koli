@@ -1,0 +1,9 @@
+// E0513
+fn h(x: own [[i64]]) {
+}
+fn main() {
+    var g = [[1]]
+    let r = g[0]
+    h(g)
+    print(r[0])
+}

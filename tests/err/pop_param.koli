@@ -1,0 +1,6 @@
+// E0507
+fn f(a: [i64]) {
+    let x = pop(mut a)
+}
+fn main() {
+}

@@ -1,0 +1,17 @@
+fn main() {
+    print(0.1 + 0.2)
+    print(to_f64(1))
+    print(10000000000000000000000.0)
+    print(1.0 / 0.0)
+    print(-1.0 / 0.0)
+    let n = 0.0 / 0.0
+    print(n)
+    print(7.0 / 2.0)
+    print(to_i64(2.9))
+    print(to_i64(-2.9))
+    print(n != n)
+    print(n == n)
+    print(1.5 < 2.5)
+    let z = 0.0
+    print(-z)
+}

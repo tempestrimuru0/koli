@@ -1,0 +1,26 @@
+// stringhe costruite a runtime: il confronto è sui byte, non sui puntatori
+fn make(a: str, b: str) -> str {
+    return a + b
+}
+
+fn main() {
+    let x = make("ab", "c")
+    let y = make("a", "bc")
+    print(x == y)
+    print(x != y)
+    print(make("a", "b") == make("a", "c"))
+    print(make("a", "b") < make("a", "c"))
+    print(make("a", "") < make("a", "a"))
+    print(make("b", "") > make("a", "z"))
+    print(x <= y)
+    print(x >= y)
+    print(make("", "") == "")
+    print(make("é", "") > make("z", ""))
+    if (make("q", "1") == "q1" and make("q", "2") != "q1") or false_of(x) {
+        print(1)
+    }
+}
+
+fn false_of(s: str) -> bool {
+    return s == ""
+}

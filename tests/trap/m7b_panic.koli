@@ -1,0 +1,11 @@
+// T08 4:5
+fn f(k: i64) -> i64 {
+    if k > 2 {
+    panic("troppo grande: " + to_str(k))
+    }
+    return k
+}
+fn main() {
+    print(f(1))
+    print(f(5))
+}

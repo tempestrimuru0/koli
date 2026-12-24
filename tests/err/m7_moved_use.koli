@@ -1,0 +1,6 @@
+// E0514 5:11
+fn main() {
+    let a = [1]
+    let b = a
+    print(a[0])
+}

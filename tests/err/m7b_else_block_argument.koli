@@ -1,0 +1,7 @@
+// E0201
+fn f() -> i64? {
+    return 1
+}
+fn main() {
+    print(f() else return)
+}

@@ -1,0 +1,12 @@
+// T01 8:14
+fn g(n: i64, c: bool) -> i64 {
+    if c {
+        if n > 5 {
+            return 0
+        }
+    }
+    return n + 1
+}
+fn main() {
+    print(g(9223372036854775807, false))
+}

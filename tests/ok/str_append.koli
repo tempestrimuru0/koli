@@ -1,0 +1,51 @@
+fn id(s: str) -> str {
+    return s
+}
+
+struct W { t: str }
+
+fn idw(w: W) -> W {
+    return w
+}
+
+fn main() {
+    var s = ""
+    for i in 0..40 {
+        s = s + "a"
+    }
+    print(len(s))
+    // a cavallo della capacità, con `s` fra gli operandi
+    var t = "0123456789"
+    t = t + "abcde"
+    t = t + t
+    print(t)
+    t = t + t
+    print(len(t))
+    var u = "xy" + "z"
+    u = u + u + "-" + u
+    print(u)
+    var v = "k" + "v"
+    for i in 0..6 {
+        v = v + id(v)
+    }
+    print(len(v))
+    print(slice(v, 120, 128))
+    // una copia resta com'era
+    var w = "base" + "!"
+    let keep = w
+    w = w + "1"
+    w = w + "2"
+    print(keep)
+    print(w)
+    let lit = "lit"
+    var x = lit
+    x = x + "eral"
+    print(lit)
+    print(x)
+    var y = w
+    y = y
+    y = id(y)
+    print(y)
+    let z = idw(idw(W(t: y + "?")))
+    print(z.t)
+}

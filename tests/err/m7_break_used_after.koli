@@ -1,0 +1,10 @@
+// E0514 9:11
+fn main() {
+    var buf = [1]
+    var res = [0]
+    for i in 0..3 {
+    res = buf
+    break
+    }
+    print(buf[0])
+}

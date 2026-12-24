@@ -1,0 +1,103 @@
+// I testi letti per byte nei cicli: lunghezze attorno al confine della forma corta, e
+// testi che nel ciclo cambiano, di cui non si può tenere puntatore e lunghezza.
+fn grow(s: mut str) {
+    s = s + "x"
+}
+
+fn forward(s: str) -> i64 {
+    var t = 0
+    for i in 0..len(s) {
+        t = (t * 31 + s[i]) % 1000003
+    }
+    return t
+}
+
+fn backward(s: str) -> i64 {
+    var t = 0
+    for i in 0..len(s) {
+        t = (t * 7 + s[len(s) - 1 - i]) % 1000003
+    }
+    return t
+}
+
+fn main() {
+    let texts = ["", "a", "abcdefg", "abcdefgh", "una stringa ben più lunga di otto byte", "è"]
+    for one in texts {
+        print(len(one), " ", forward(one), " ", backward(one))
+    }
+
+    // Riassegnato e accodato nel corpo: passa da corto a lungo durante il ciclo.
+    var s = "abc"
+    var t = 0
+    for i in 0..12 {
+        t = t + s[i % 3] + s[len(s) - 1]
+        s = s + "d"
+    }
+    print(t, " ", len(s), " ", s)
+
+    // Passato `mut`.
+    var u = "abc"
+    for i in 0..10 {
+        grow(mut u)
+        t = t + u[i] + u[len(u) - 1]
+    }
+    print(t, " ", u)
+
+    // Sostituito da un altro testo a ogni giro.
+    var v = "12345678"
+    for i in 0..8 {
+        v = slice(v, 1, len(v)) + slice(v, 0, 1)
+        t = t + v[0] + v[7] + i
+    }
+    print(t, " ", v)
+
+    // In un `while`, e con il testo cambiato dopo il ciclo.
+    var w = "parole e ancora parole"
+    var j = 0
+    var spaces = 0
+    while j < len(w) {
+        if w[j] == 32 {
+            spaces = spaces + 1
+        }
+        j = j + 1
+    }
+    w = w + " ancora"
+    var after = 0
+    for i in 0..len(w) {
+        after = after + w[i]
+    }
+    print(spaces, " ", after)
+
+    // Cicli annidati: la vista di quello esterno serve quello interno.
+    let a = "kitten"
+    let b = "sitting, e una coda lunga"
+    var same = 0
+    for i in 0..len(a) {
+        for k in 0..len(b) {
+            if a[i] == b[k] {
+                same = same + 1
+            }
+        }
+    }
+    print(same)
+
+    // Un indice che non segue il ciclo.
+    let order = [3, 0, 2, 1]
+    let z = "wxyz"
+    for i in 0..4 {
+        print(z[order[i]])
+    }
+
+    // Un testo condiviso dai thread di un `par for`.
+    var out = array(16, 0)
+    par for i in 0..16, part in mut out by 1 {
+        for k in 0..len(w) {
+            part[0] = part[0] + w[k] * (i + 1)
+        }
+    }
+    var total = 0
+    for x in out {
+        total = total + x
+    }
+    print(total)
+}

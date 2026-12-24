@@ -1,0 +1,9 @@
+// E0302
+fn total() -> i64 {
+    return 1
+}
+fn main() {
+    var total = 0
+    total += 5
+    print(total)
+}

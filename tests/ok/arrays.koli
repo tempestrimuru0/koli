@@ -1,0 +1,47 @@
+fn make(n: i64, v: i64) -> [i64] {
+    var a = array(n, v)
+    return a
+}
+
+fn fresh() -> [bool] {
+    return array(2, true)
+}
+
+fn dup(a: [i64]) -> [i64] {
+    return copy(a)
+}
+
+fn fill(a: mut [i64], v: i64) {
+    for i in 0..len(a) {
+        a[i] = v
+    }
+}
+
+fn outer(a: mut [i64]) {
+    fill(mut a, 7)
+}
+
+fn first(a: [i64], b: [i64]) -> i64 {
+    return a[0] + b[0] * 0
+}
+
+fn main() {
+    var a = make(3, 0)
+    print(len(a))
+    var b = copy(a)
+    outer(mut a)
+    print(b[2])
+    print(a[2])
+    print(first(a, a))
+    b = dup(a)
+    b[0] = 9
+    print(b[0])
+    let f = fresh()
+    print(f[1])
+    let g = array(4, 2.5)
+    print(g[3])
+    let e = array(0, 1)
+    print(len(e))
+    let e2 = copy(e)
+    print(len(e2))
+}

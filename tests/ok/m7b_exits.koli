@@ -1,0 +1,96 @@
+// Uscite dai rami con valori propri e prestiti aperti: tutto va liberato una
+// volta, e i nomi di un `match` su un temporaneo possono cedere il valore.
+enum T {
+    none,
+    bag(items: [str], extra: str),
+}
+
+struct Hold {
+    bags: [T],
+}
+
+fn fresh(k: i64) -> T {
+    if k % 4 == 3 {
+        return T.none
+    }
+    return T.bag(["elemento piuttosto lungo " + to_str(k)], "coda piuttosto lunga " + to_str(k))
+}
+
+fn first(k: i64) -> [str] {
+    for x in [fresh(k), fresh(k + 1)] {
+        match fresh(k) {
+            bag(items, extra) => {
+                if len(extra) > 0 {
+                    return items
+                }
+            }
+            none => {
+                match x {
+                    bag(items, _) => return copy(items)
+                    none => continue
+                }
+            }
+        }
+    }
+    return []
+}
+
+fn walk(n: i64) -> i64 {
+    var total = 0
+    for k in 0..n {
+        let keep = match fresh(k) {
+            bag(items, extra) => {
+                if k == 5 {
+                    continue
+                }
+                if k == 9 {
+                    break
+                }
+                return_if(mut total, len(items) + len(extra))
+                total += 0
+                continue
+            }
+            none => [fresh(k + 1)]
+        }
+        total += len(keep)
+    }
+    return total
+}
+
+fn return_if(total: mut i64, n: i64) {
+    total += n
+}
+
+fn pick(h: Hold, i: i64) -> str {
+    return match h.bags[i] {
+        bag(items, _) => items[0]
+        none => "vuoto"
+    }
+}
+
+fn main() {
+    for k in 0..8 {
+        let got = first(k)
+        if len(got) > 0 {
+            print(got[0])
+        }
+    }
+    print(walk(12))
+    var h = Hold(bags: [])
+    for k in 0..6 {
+        push(mut h.bags, fresh(k))
+    }
+    print(pick(h, 0), " / ", pick(h, 3))
+    var kept: [[str]] = []
+    while len(h.bags) > 0 {
+        match pop(mut h.bags) {
+            bag(items, extra) => {
+                var mine = items
+                push(mut mine, extra)
+                push(mut kept, mine)
+            }
+            none => print("none")
+        }
+    }
+    print(len(kept), " ", len(kept[0]), " ", kept[0][1])
+}

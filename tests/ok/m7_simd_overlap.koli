@@ -1,0 +1,42 @@
+// Letture dallo stesso array scritto: il ciclo vettoriale parte solo se le zone
+// coincidono o sono separate. Sovrapposizioni di 1, 2 e 3 elementi, in avanti e
+// all'indietro, devono dare il risultato del ciclo scalare.
+fn show(a: [f64]) {
+    var s = 0.0
+    for i in 0..len(a) {
+        s += a[i] * to_f64(i + 1)
+    }
+    print(s, " ", a[len(a) - 1])
+}
+fn fresh(n: i64) -> [f64] {
+    var a = array(n, 0.0)
+    for i in 0..n {
+        a[i] = to_f64(i % 7) + 0.5
+    }
+    return a
+}
+// Le letture stanno `gap` elementi prima o dopo le scritture.
+fn shift(a: mut [f64], to: i64, from: i64, n: i64) {
+    for j in 0..n {
+        a[to + j] = a[from + j] * 0.5 + 1.0
+    }
+}
+fn main() {
+    for gap in 0..5 {
+        var a = fresh(64)
+        shift(mut a, gap, 0, 40)
+        show(a)
+        var b = fresh(64)
+        shift(mut b, 0, gap, 40)
+        show(b)
+    }
+    // Zone che si toccano senza sovrapporsi, e sovrapposte di un elemento.
+    for gap in 39..42 {
+        var a = fresh(100)
+        shift(mut a, gap, 0, 40)
+        show(a)
+        var b = fresh(100)
+        shift(mut b, 0, gap, 40)
+        show(b)
+    }
+}

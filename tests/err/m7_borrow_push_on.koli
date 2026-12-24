@@ -1,0 +1,6 @@
+// E0507 5:14
+fn main() {
+    var g = [[1]]
+    let r = g[0]
+    push(mut r, 2)
+}

@@ -1,0 +1,4 @@
+// E0302
+struct len { x: i64 }
+fn main() {
+}

@@ -1,0 +1,33 @@
+// Regola 10: `[]` dove il tipo è noto.
+struct Node {
+    edges: [i64],
+    names: [str],
+}
+fn empty_grid() -> [[f64]] {
+    return []
+}
+fn size(a: [[i64]]) -> i64 {
+    return len(a)
+}
+fn main() {
+    var a: [i64] = []
+    var b: [[str]] = ([])
+    var n = Node(edges: [], names: [])
+    print(len(a), len(b), len(n.edges), len(n.names), len(empty_grid()), size([]))
+    push(mut a, 1)
+    a = []
+    push(mut b, [])
+    push(mut b[0], "una parola piuttosto lunga")
+    n.edges = []
+    n = Node(edges: [1], names: [])
+    let c = [[], [1], []]
+    let d = [[[]], [[2]]]
+    let e = [[], [[]], [[3]]]
+    print(len(a), len(b[0]), b[0][0], len(n.edges))
+    print(len(c[0]), c[1][0], len(d[0][0]), d[1][0][0], len(e[0]), len(e[1][0]), e[2][0][0])
+    let none_at_all: [Node] = []
+    for x in none_at_all {
+        print(len(x.edges))
+    }
+    print(len(none_at_all))
+}

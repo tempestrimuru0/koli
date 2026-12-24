@@ -1,0 +1,8 @@
+// E0403
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    print(E.a == E.a)
+}

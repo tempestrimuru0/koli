@@ -1,0 +1,44 @@
+// `pop` in qualsiasi punto, anche da solo: ciò che si scarta si libera.
+struct Bag {
+    things: [str],
+    name: str,
+}
+fn size(s: str) -> i64 {
+    return len(s)
+}
+fn main() {
+    var words = ["una parola piuttosto lunga", "un'altra parola lunga", "c", "d" + "e"]
+    pop(mut words)
+    let gone = size(pop(mut words))
+    print(gone, len(words))
+    let x = 10 + len(pop(mut words))
+    print(x, " ", len(words))
+    var bags = [Bag(things: ["roba", "roba molto ingombrante"], name: "borsa da viaggio")]
+    push(mut bags, Bag(things: [], name: "vuota ma dal nome lungo"))
+    pop(mut bags[0].things)
+    pop(mut bags)
+    print(len(bags), len(bags[0].things), bags[0].name)
+    var deep = [[[1], [2, 3]], [[4]]]
+    let lost = len(pop(mut deep[0]))
+    print(lost, len(deep[0]))
+    let taken = pop(mut deep)
+    print(taken[0][0], len(deep))
+    var nums = [5, 6, 7]
+    var other = [0]
+    other[0] = pop(mut nums)
+    if pop(mut nums) > 0 {
+        print(other[0], len(nums))
+    }
+    var rest = len(nums)
+    while rest > 0 {
+        rest -= 1
+        if pop(mut nums) > 0 {
+            print("svuotato")
+        }
+    }
+    for i in 0..3 {
+        push(mut nums, i)
+        pop(mut nums)
+    }
+    print(len(nums))
+}

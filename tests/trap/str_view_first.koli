@@ -1,0 +1,8 @@
+// T03 6:19
+// Fuori alla prima iterazione, con un testo corto.
+fn main() {
+    let s = "abc"
+    for i in 0..5 {
+        print(i + s[i + 3])
+    }
+}

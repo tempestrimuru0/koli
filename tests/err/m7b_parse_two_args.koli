@@ -1,0 +1,4 @@
+// E0402
+fn main() {
+    let x = parse_i64("1", 0)
+}

@@ -1,0 +1,58 @@
+// `sort`, `swap`, `index_of`.
+struct P {
+    name: str,
+    n: i64,
+}
+fn dump(a: [str]) {
+    for s in a {
+        print("<", s, ">")
+    }
+}
+fn main() {
+    var a = [5, -3, 9223372036854775807, 0, -9223372036854775808, 5]
+    sort(mut a)
+    for x in a {
+        print(x)
+    }
+    var f = [1.0, 0.0, -0.0, -1.0 / 0.0, 1.0 / 0.0, -2.5]
+    sort(mut f)
+    for x in f {
+        print(x)
+    }
+    var s = ["beta", "", "alfa lunghissima", "alfa", "B", "beta", "alfa lunghissimo"]
+    sort(mut s)
+    dump(s)
+    var empty = array(0, 1)
+    sort(mut empty)
+    print(len(empty), (index_of(empty, 1) else -1))
+    print((index_of(a, 5) else -1), " ", (index_of(a, 4) else -1), " ", (index_of(a, -3) else -1))
+    print((index_of(f, 0.0) else -1), " ", (index_of(f, -0.0) else -1), " ", (index_of(f, 0.0 / 0.0) else -1))
+    let nan = [0.0 / 0.0]
+    print((index_of(nan, 0.0 / 0.0) else -1))
+    print((index_of(s, "alfa") else -1), " ", (index_of(s, "alfa" + " lunghissima") else -1), " ", (index_of(s, "z") else -1))
+    let b = [false, false, true]
+    print((index_of(b, true) else -1), (index_of(b, false) else -1))
+    swap(mut s, 0, 3)
+    swap(mut s, 4, 4)
+    dump(s)
+    var p = [P(name: "il primo nome lungo", n: 1), P(name: "b", n: 2)]
+    swap(mut p, 0, 1)
+    print(p[0].name, p[0].n, p[1].name, p[1].n)
+    var flags = [true, false]
+    swap(mut flags, 1, 0)
+    print(flags[0], flags[1])
+    for i in 0..len(a) {
+        swap(mut a, 0, i)
+    }
+    for x in a {
+        print(x)
+    }
+    var grid = [3, 1, 2, 9, 7, 8]
+    par for i in 0..2, row in mut grid by 3 {
+        sort(mut row)
+        swap(mut row, 0, 2)
+    }
+    for x in grid {
+        print(x)
+    }
+}

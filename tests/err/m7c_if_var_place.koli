@@ -1,0 +1,11 @@
+// E0515
+struct Box {
+    a: [i64]?,
+}
+fn f(b: mut Box) {
+    if var e = b.a {
+        push(mut e, 1)
+    }
+}
+fn main() {
+}

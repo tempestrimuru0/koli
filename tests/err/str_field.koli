@@ -1,0 +1,5 @@
+// E0308
+fn main() {
+    let s = "a"
+    print(s.x)
+}

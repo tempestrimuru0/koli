@@ -1,0 +1,6 @@
+// E0506 4:22
+fn main() {
+    var a = [1]
+    for i in pop(mut a)..len(a) {
+    }
+}

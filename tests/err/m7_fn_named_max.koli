@@ -1,0 +1,6 @@
+// E0302
+fn max(a: i64) -> i64 {
+    return a
+}
+fn main() {
+}

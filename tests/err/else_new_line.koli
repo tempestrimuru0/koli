@@ -1,0 +1,9 @@
+// E0201 6:5
+fn main() {
+    if true {
+        print(1)
+    }
+    else {
+        print(2)
+    }
+}

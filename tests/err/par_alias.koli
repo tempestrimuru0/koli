@@ -1,0 +1,9 @@
+// E0506 7:15
+fn f(a: mut [i64], b: [i64]) {
+}
+fn main() {
+    var c = array(4, 0)
+    par for i in 0..4, r in mut c by 1 {
+        f(mut r, r)
+    }
+}

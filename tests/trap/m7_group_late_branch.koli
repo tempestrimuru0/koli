@@ -1,0 +1,12 @@
+// T03 8:18
+fn main() {
+    var a = array(5, 0)
+    var x = 0
+    for i in 0..9 {
+        print(i)
+        if i > 4 {
+            x += a[i]
+        }
+    }
+    print(x)
+}

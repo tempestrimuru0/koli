@@ -1,0 +1,14 @@
+// Fibonacci ricorsivo ingenuo. Output: fib(40) = 102334155.
+fn fib(n: i64) -> i64 {
+    if n < 2 {
+        return n
+    } else {
+        return fib(n - 1) + fib(n - 2)
+    }
+}
+
+fn main() {
+    let input = split(read_input(), "\n")
+    let n = parse_i64(input[0]) else 0
+    print(fib(n))
+}

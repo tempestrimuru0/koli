@@ -1,0 +1,7 @@
+// E0506
+fn f(a: own [i64], n: i64) {
+}
+fn main() {
+    var a = [1]
+    f(a, len(a))
+}

@@ -1,0 +1,6 @@
+// E0302
+fn main() {
+    let i = 1
+    for i in 0..2 {
+    }
+}

@@ -1,0 +1,8 @@
+// E0509 6:5
+fn main() {
+    var v = 0
+    var a = [1]
+    par for i in 0..1, row in mut a by 1 {
+    v += 1
+    }
+}

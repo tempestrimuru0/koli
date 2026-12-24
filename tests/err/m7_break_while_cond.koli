@@ -1,0 +1,11 @@
+// E0514 10:11
+fn main() {
+    var buf = [1]
+    var res = [0]
+    var k = 0
+    while len([buf]) > 0 and k < 3 {
+    buf = [k]
+    k += 1
+    }
+    print(buf[0])
+}

@@ -1,0 +1,15 @@
+// T03 11:14
+fn shrink(a: mut [i64]) {
+    let v = pop(mut a)
+}
+fn main() {
+    var a = [1, 2, 3, 4, 5, 6]
+    var b = [0]
+    var x = 0
+    var c = [1, 2, 3]
+    for i in 0..5 {
+        x += a[len(c) - 1]
+        shrink(mut c)
+    }
+    print(x)
+}

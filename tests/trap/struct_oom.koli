@@ -1,0 +1,5 @@
+// T04
+struct P { x: i64 }
+fn main() {
+    let a = array(1_000_000_000_000_000, P(x: 0))
+}

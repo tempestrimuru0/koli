@@ -1,0 +1,5 @@
+// E0502
+fn main() {
+    let a = array(1, 0)
+    a[0] = 1
+}

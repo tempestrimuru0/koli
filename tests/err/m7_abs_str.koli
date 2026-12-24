@@ -1,0 +1,4 @@
+// E0401
+fn main() {
+    let x = abs("a")
+}

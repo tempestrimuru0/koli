@@ -1,0 +1,6 @@
+// E0514 4:16
+fn main() {
+    var a = [1]
+    while len([a]) < 0 {
+    }
+}

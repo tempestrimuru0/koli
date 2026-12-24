@@ -1,0 +1,22 @@
+// Contatori: passi fino a 16 da un letterale piccolo; il risultato non cambia.
+fn main() {
+    var up = 2305843009213693952
+    var down = -2305843009213693952
+    var c = 0
+    for i in 0..100 {
+        up = up + 16
+        down = down - 16
+        c = c + 1
+        if i % 7 == 0 {
+            c = 5
+        }
+    }
+    print(up)
+    print(down)
+    print(c)
+    print(c + 16)
+    print(c - 0)
+    var far = 9223372036854775000
+    far = far + 16
+    print(far)
+}

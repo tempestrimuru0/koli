@@ -1,0 +1,5 @@
+// E0401 4:20
+fn main() {
+    let g = [[1]]
+    print(index_of(g, 1))
+}

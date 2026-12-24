@@ -1,0 +1,13 @@
+// T01 10:19
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    let e = E.b(9223372036854775807)
+    let k = match e {
+        a => 0
+        b(n) => n + 1
+    }
+    print(k)
+}

@@ -1,0 +1,7 @@
+// E0602
+fn h() -> ! {
+    fail "x"
+    print(1)
+}
+fn main() {
+}

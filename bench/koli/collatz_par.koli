@@ -1,0 +1,33 @@
+// Come collatz.koli: i passi si calcolano in parallelo in un array, il massimo dopo.
+fn steps(start: i64) -> i64 {
+    var n = start
+    var s = 0
+    while n != 1 {
+        if n % 2 == 0 {
+            n = n / 2
+        } else {
+            n = 3 * n + 1
+        }
+        s = s + 1
+    }
+    return s
+}
+
+fn main() {
+    let limit = 3_000_000
+    var lengths = array(limit, 0)
+    par for i in 0..limit, out in mut lengths by 1 {
+        if i > 0 {
+            out[0] = steps(i)
+        }
+    }
+    var best_start = 1
+    var best_len = 0
+    for start in 1..limit {
+        if lengths[start] > best_len {
+            best_len = lengths[start]
+            best_start = start
+        }
+    }
+    print(best_start)
+}

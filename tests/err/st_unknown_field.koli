@@ -1,0 +1,7 @@
+// E0308 6:13
+struct P { x: i64, y: f64 }
+fn main() {
+    var p = P(x: 1, y: 2.0)
+    let q = 1
+    print(p.z)
+}

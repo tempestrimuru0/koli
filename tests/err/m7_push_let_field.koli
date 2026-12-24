@@ -1,0 +1,9 @@
+// E0507 8:14
+struct P {
+    first: [i64],
+    n: i64,
+}
+fn main() {
+    let p = P(first: [1], n: 1)
+    push(mut p.first, 1)
+}

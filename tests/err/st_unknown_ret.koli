@@ -1,0 +1,7 @@
+// E0307
+fn f() -> [Nope] {
+    return array(0, 0)
+}
+fn main() {
+    let a = f()
+}

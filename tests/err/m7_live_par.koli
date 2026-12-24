@@ -1,0 +1,8 @@
+// E0513 5:36
+fn main() {
+    var g = [[1], [2]]
+    let r = g[0]
+    par for i in 0..2, part in mut g by 1 {
+    part[0][0] = r[0]
+    }
+}

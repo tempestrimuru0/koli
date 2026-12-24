@@ -1,0 +1,6 @@
+// E0201
+fn main() {
+    print(match 1 {
+        else => 2
+    })
+}

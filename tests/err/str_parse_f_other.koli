@@ -1,0 +1,4 @@
+// E0402
+fn main() {
+    print(parse_f64("1", 0))
+}

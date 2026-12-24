@@ -1,0 +1,7 @@
+// E0506
+fn f(a: mut [str], s: str) {
+}
+fn main() {
+    var a = ["x"]
+    f(mut a, a[0])
+}

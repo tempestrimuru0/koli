@@ -1,0 +1,6 @@
+// E0506 4:29
+fn main() {
+    var g = [1, 2]
+    par for i in 0..pop(mut g), row in mut g by 1 {
+    }
+}

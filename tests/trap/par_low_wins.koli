@@ -1,0 +1,23 @@
+// T02 11:32
+fn slow(n: i64) -> i64 {
+    var s = 0
+    for k in 0..n {
+        s = (s + k) % 1000
+    }
+    return s
+}
+fn body(i: i64, z: i64) -> i64 {
+    if i == 100 {
+        return slow(3_000_000) / z
+    }
+    if i == 900 {
+        return 9223372036854775807 + i
+    }
+    return i
+}
+fn main() {
+    var c = array(1000, 0)
+    par for i in 0..1000, r in mut c by 1 {
+        r[0] = body(i, 0)
+    }
+}

@@ -1,0 +1,127 @@
+// `T?`: `none`, un `T` che diventa `T?`, `if let`, `while let`, `else` in tutte
+// le forme, e le funzioni che ora danno `T?`.
+struct Item {
+    name: str,
+    tags: [str],
+}
+
+struct Slot {
+    item: Item?,
+    score: i64?,
+}
+
+fn find(items: [Item], name: str) -> i64? {
+    for i, it in items {
+        if it.name == name {
+            return i
+        }
+    }
+    return none
+}
+
+fn make(k: i64) -> Item? {
+    if k % 3 == 0 {
+        return none
+    }
+    return Item(name: "oggetto dal nome lungo " + to_str(k), tags: ["etichetta lunga " + to_str(k)])
+}
+
+fn number(s: str) -> i64 {
+    let n = parse_i64(s) else return -1
+    return n
+}
+
+fn doubled(s: str) -> f64? {
+    let x = parse_f64(s) else {
+        print("non e un numero: ", s)
+        return none
+    }
+    return x * 2.0
+}
+
+fn total(words: [str]) -> i64 {
+    var t = 0
+    for w in words {
+        let v = parse_i64(w) else continue
+        if v < 0 {
+            break
+        }
+        t = v + t
+    }
+    return t
+}
+
+fn popped(a: mut [Item]) -> Item? {
+    if len(a) == 0 {
+        return none
+    }
+    return pop(mut a)
+}
+
+fn main() {
+    var items = [Item(name: "a", tags: []), Item(name: "b", tags: ["t"])]
+    print(find(items, "b") else -1, " ", find(items, "z") else -1)
+    if let i = find(items, "a") {
+        print("trovato ", i)
+    } else {
+        print("no")
+    }
+    if let i = find(items, "z") {
+        print("trovato ", i)
+    } else {
+        print("no")
+    }
+    print(find(items, "z") == none, find(items, "a") == none, find(items, "a") != none)
+    print(number("12"), number("x12"), " ", total(["1", "due", "3", "-1", "50"]))
+    print(doubled("1.5") else 0.0, " ", doubled("zz") else -1.0)
+    print(index_of([5, 6, 7], 6) else -1, index_of("abcabc", "ca") else -1, index_of("abc", "z") else -1, index_of("abc", "") else -1)
+
+    var slot = Slot(item: none, score: none)
+    print(slot.score == none, " ", slot.score else 100)
+    slot.score = 5
+    slot.item = make(1)
+    print(slot.score else 100)
+    if let it = slot.item {
+        print(it.name, " ", it.tags[0])
+    }
+    slot.item = none
+    slot.item = Item(name: "nuovo", tags: [])
+    let kept = slot.item else return
+    print(kept.name)
+
+    var all: [Item?] = [none, make(1), make(2), none]
+    var seen = 0
+    for o in all {
+        if let it = o {
+            seen += len(it.name)
+        }
+    }
+    print(len(all), " ", seen)
+    let second: Item? = copy(all[1])
+    var mine = second else Item(name: "vuoto", tags: [])
+    push(mut mine.tags, "aggiunta")
+    print(mine.name, " ", len(mine.tags))
+
+    var stack = [Item(name: "primo lungo abbastanza", tags: []), Item(name: "secondo", tags: ["x"])]
+    while let it = popped(mut stack) {
+        print(it.name)
+    }
+    var k = 0
+    while var it = make(k + 1) {
+        push(mut it.tags, "altra etichetta")
+        print(len(it.tags))
+        k += 1
+    }
+    var v = 0
+    v = parse_i64("7") else 0
+    v += (parse_i64("8") else 0)
+    print(v)
+    if var w = make(4) {
+        w.name += "!"
+        print(w.name)
+    }
+    let word: str? = "una parola"
+    let text = word else "niente"
+    print(text, " ", len(word else ""))
+}
+

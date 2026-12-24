@@ -1,0 +1,6 @@
+// E0514 5:13
+fn main() {
+    let a = [1]
+    let b = a
+    let c = a
+}

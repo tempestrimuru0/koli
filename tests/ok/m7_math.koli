@@ -1,0 +1,18 @@
+// Regola 14: `sqrt`, `abs`, `min`, `max`. Con un NaN, `min` e `max` danno
+// l'altro valore.
+fn main() {
+    print(sqrt(16.0), " ", sqrt(2.0) * sqrt(2.0) > 2.0)
+    print(abs(-5), " ", abs(5), " ", abs(0), " ", abs(-2.5), " ", abs(2.5))
+    print(min(3, -4), " ", max(3, -4), " ", min(2.0, 1.5), " ", max(2.0, 1.5))
+    let nan = 0.0 / 0.0
+    print(min(nan, 1.0), " ", min(1.0, nan), " ", max(nan, 2.0), " ", max(2.0, nan))
+    print(min(nan, nan), " ", max(nan, -nan), " ", sqrt(-1.0))
+    let low = -9223372036854775807 - 1
+    print(min(low, 0), " ", max(low, 0))
+    var a = [4, 9, 2]
+    var best = a[0]
+    for v in a {
+        best = max(best, v)
+    }
+    print(best, " ", min(a[0], a[2]))
+}

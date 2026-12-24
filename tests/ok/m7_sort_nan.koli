@@ -1,0 +1,22 @@
+// `sort` mette in fondo ogni NaN, di entrambi i segni, anche quando li produce
+// un ciclo che il compilatore vettorizza.
+fn show(a: [f64]) {
+    for v in a {
+        print(v)
+    }
+}
+fn main() {
+    let nan = 0.0 / 0.0
+    var a = [nan, 1.0, -nan, -1.0, 0.0, -0.0]
+    sort(mut a)
+    show(a)
+    var m = array(8, -nan)
+    var b = array(8, nan)
+    for j in 0..8 {
+        b[j] = m[j] + b[j]
+    }
+    b[1] = 2.0
+    b[6] = -3.0
+    sort(mut b)
+    show(b)
+}

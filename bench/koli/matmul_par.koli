@@ -1,0 +1,29 @@
+// Come matmul.koli, con il ciclo esterno del prodotto in `par for`: una riga di C per giro.
+fn main() {
+    let n = 512
+    var a = array(n * n, 0.0)
+    var b = array(n * n, 0.0)
+    var c = array(n * n, 0.0)
+
+    for i in 0..n {
+        for j in 0..n {
+            a[i * n + j] = to_f64((i * j) % 7)
+            b[i * n + j] = to_f64((i + 2 * j) % 5)
+        }
+    }
+
+    par for i in 0..n, row in mut c by n {
+        for k in 0..n {
+            let aik = a[i * n + k]
+            for j in 0..n {
+                row[j] = row[j] + aik * b[k * n + j]
+            }
+        }
+    }
+
+    var sum = 0.0
+    for i in 0..len(c) {
+        sum = sum + c[i]
+    }
+    print(to_i64(sum))
+}

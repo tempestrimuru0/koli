@@ -1,0 +1,7 @@
+// E0704
+fn g() -> i64? {
+    return 1
+}
+fn main() {
+    let x = try g()
+}

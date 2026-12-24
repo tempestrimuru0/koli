@@ -1,0 +1,5 @@
+// T03
+fn main() {
+    var a = array(0, "a" + "b")
+    let x = pop(mut a)
+}

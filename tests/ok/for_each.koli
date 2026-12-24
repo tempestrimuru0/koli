@@ -1,0 +1,102 @@
+// `for x in a`: array, testo, array nuovo; `break`, `continue`, `return`.
+struct P {
+    name: str,
+    n: i64,
+}
+fn keep(s: str) -> str {
+    return s
+}
+fn first_long(words: [str]) -> str {
+    for w in words {
+        if len(w) > 7 {
+            return w
+        }
+    }
+    return ""
+}
+fn pick(stop: i64) -> str {
+    for w in ["alfa alfa alfa", "beta beta beta", "gamma"] {
+        for c in w + "!" {
+            if c == stop {
+                return w
+            }
+        }
+    }
+    return "niente"
+}
+fn main() {
+    let words = ["a", "parola molto lunga", "bc", "altra parola lunga"]
+    var kept = ["x"]
+    var all = ""
+    for w in words {
+        if w == "bc" {
+            continue
+        }
+        push(mut kept, w)
+        let copy_of = keep(w)
+        var other = w
+        other += "?"
+        all += copy_of + other
+    }
+    print(all)
+    print(len(kept), kept[3])
+    print(first_long(words))
+    print(pick('e'), "/", pick('z'), "/", pick('!'))
+    for c in "ciao" {
+        print(c)
+    }
+    for c in "" {
+        print(c)
+    }
+    var sum = 0
+    for c in "una stringa lunga" + " costruita qui" {
+        sum += c
+    }
+    print(sum)
+    var ps = array(3, P(name: "nome abbastanza lungo", n: 1))
+    ps[2].n = 5
+    var last = ps[0]
+    for p in ps {
+        print(p.name, " ", p.n)
+        last = p
+    }
+    print(last.name, last.n)
+    for p in [P(name: "temporaneo lungo lungo", n: 2)] {
+        last = p
+        break
+    }
+    print(last.name)
+    var total = 0.0
+    for x in [0.5, 1.5] {
+        for y in [true, false] {
+            if y {
+                total += x
+            }
+        }
+    }
+    print(total)
+    var w = P(name: "a b c d e f g h", n: 0)
+    for part in split(w.name, " ") {
+        print(part)
+    }
+    var grid = array(6, 0)
+    var src = [1, 2, 3]
+    par for i in 0..2, row in mut grid by 3 {
+        var k = 0
+        for x in src {
+            row[k] = x * (i + 1)
+            k += 1
+        }
+        for c in "par for" {
+            row[0] += c
+        }
+    }
+    for x in grid {
+        print(x)
+    }
+    for i in 0..len(src) {
+        print(src[i])
+    }
+    src = [9]
+    print(src[0])
+}

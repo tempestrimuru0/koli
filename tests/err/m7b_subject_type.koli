@@ -1,0 +1,6 @@
+// E0401
+fn main() {
+    match 1.5 {
+        else => print(2)
+    }
+}

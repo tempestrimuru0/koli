@@ -1,0 +1,10 @@
+fn say(n: i64, v: bool) -> bool {
+    print(n)
+    return v
+}
+
+fn main() {
+    print(say(1, false) and say(9, true))
+    print(say(2, true) or say(9, true))
+    print(say(3, true) and say(4, true))
+}

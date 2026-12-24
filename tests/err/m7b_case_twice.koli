@@ -1,0 +1,11 @@
+// E0309
+enum C {
+    x,
+    y,
+}
+fn main() {
+    match C.x {
+        x => print(1)
+        x, y => print(2)
+    }
+}

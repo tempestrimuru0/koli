@@ -1,0 +1,11 @@
+// E0513 7:35
+fn fill(a: mut [i64]) {
+}
+fn main() {
+    var a = [1]
+    for x in a {
+    par for i in 0..1, row in mut a by 1 {
+    row[0] = 0
+    }
+    }
+}

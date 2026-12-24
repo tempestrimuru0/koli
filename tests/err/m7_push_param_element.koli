@@ -1,0 +1,7 @@
+// E0507 3:14
+fn f(g: [[i64]]) {
+    push(mut g[0], 1)
+}
+fn main() {
+    print(1)
+}

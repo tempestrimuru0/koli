@@ -1,0 +1,8 @@
+// E0704
+fn f() -> i64! {
+    return 1
+}
+fn main() {
+    while let x = f() {
+    }
+}

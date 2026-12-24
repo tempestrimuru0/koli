@@ -1,0 +1,9 @@
+// E0506 8:22
+struct P {
+    first: [i64],
+    n: i64,
+}
+fn main() {
+    let a = [1]
+    let p = P(first: a, n: len(a))
+}

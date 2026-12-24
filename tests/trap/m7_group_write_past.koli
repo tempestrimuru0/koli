@@ -1,0 +1,9 @@
+// T03 6:9
+fn main() {
+    var a = array(5, 0)
+    for i in 0..5 {
+        a[i] = i
+        a[i + 1] = i
+    }
+    print(a[0])
+}

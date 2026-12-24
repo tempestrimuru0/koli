@@ -1,0 +1,6 @@
+// E0401
+fn main() {
+    let x: str = match 1 {
+        else => 2
+    }
+}

@@ -1,0 +1,6 @@
+// T03 5:11
+struct P { x: i64 }
+fn main() {
+    let a = array(2, P(x: 1))
+    print(a[2].x)
+}

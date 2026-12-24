@@ -1,0 +1,4 @@
+// E0401
+fn main() {
+    print(parse_i64(1))
+}

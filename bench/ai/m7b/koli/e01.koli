@@ -1,0 +1,50 @@
+enum Expr {
+    num(v: f64),
+    neg(of: Expr),
+    add(l: Expr, r: Expr),
+    mul(l: Expr, r: Expr),
+    div(l: Expr, r: Expr),
+}
+
+fn eval(e: Expr) -> f64! {
+    return match e {
+        num(v) => {
+            return v
+        }
+        neg(of) => {
+            let x = try eval(of)
+            return -x
+        }
+        add(l, r) => {
+            let a = try eval(l)
+            let b = try eval(r)
+            return a + b
+        }
+        mul(l, r) => {
+            let a = try eval(l)
+            let b = try eval(r)
+            return a * b
+        }
+        div(l, r) => {
+            let a = try eval(l)
+            let b = try eval(r)
+            if b == 0.0 { fail "divisione per zero" }
+            return a / b
+        }
+    }
+}
+
+fn main() {
+    let e1 = Expr.mul(Expr.add(Expr.num(2.0), Expr.num(3.0)), Expr.neg(Expr.num(4.0)))
+    let v = eval(e1) else err {
+        print("errore: ", err)
+        return
+    }
+    print(v)
+    let e2 = Expr.div(Expr.num(1.0), Expr.add(Expr.num(2.0), Expr.neg(Expr.num(2.0))))
+    let w = eval(e2) else err {
+        print("errore: ", err)
+        return
+    }
+    print(w)
+}

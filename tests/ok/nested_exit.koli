@@ -1,0 +1,58 @@
+// `return`, `break` e `continue` con prestiti aperti e variabili cedute.
+struct Log {
+    lines: [str],
+}
+fn find(rows: [[str]], want: str) -> str {
+    for row in rows {
+        let first = row[0]
+        for w in row {
+            if w == want {
+                return first + "/" + w
+            }
+        }
+    }
+    return "niente di niente"
+}
+fn early(k: i64) -> [i64] {
+    var a = [k]
+    var b = [k + 1]
+    if k == 0 {
+        return a
+    }
+    let held = a
+    for x in held {
+        var c = [x]
+        if k == 1 {
+            return b
+        }
+        let gone = c
+        c = [gone[0]]
+    }
+    return held
+}
+fn main() {
+    var rows = [["prima riga lunga", "bersaglio lungo"], ["seconda"]]
+    print(find(rows, "bersaglio lungo"))
+    print(find(rows, "assente"))
+    print(early(0)[0], early(1)[0], early(2)[0])
+    var log = Log(lines: [])
+    for i in 0..10 {
+        let row = rows[i % 2]
+        var mine = copy(row)
+        if i == 2 {
+            continue
+        }
+        if i == 7 {
+            break
+        }
+        push(mut mine, to_str(i) + " volte, una dopo l'altra")
+        for w in mine {
+            if len(w) > 30 {
+                break
+            }
+        }
+        let last = pop(mut mine)
+        push(mut log.lines, last)
+    }
+    print(len(log.lines), " ", log.lines[5])
+}

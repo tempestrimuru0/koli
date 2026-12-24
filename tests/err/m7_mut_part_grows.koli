@@ -1,0 +1,11 @@
+// E0511 10:51
+fn grow(a: mut [i64]) {
+    push(mut a, 1)
+}
+fn pass(a: mut [i64]) {
+    grow(mut a)
+}
+fn main() {
+    var c = array(2, 0)
+    par for i in 0..2, r in mut c by 1 { pass(mut r) }
+}

@@ -1,0 +1,10 @@
+// E0513 4:9
+fn f(a: mut [i64]) {
+    for x in a {
+        a[0] = x
+    }
+}
+fn main() {
+    var a = [1]
+    f(mut a)
+}

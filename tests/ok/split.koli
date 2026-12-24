@@ -1,0 +1,31 @@
+// `split` come quello di Rust.
+fn show(s: str, sep: str) {
+    let parts = split(s, sep)
+    print(len(parts))
+    for p in parts {
+        print("[", p, "]")
+    }
+}
+fn main() {
+    show("a,,b", ",")
+    show("", ",")
+    show(",", ",")
+    show(",a,", ",")
+    show("aaaaa", "aa")
+    show("uno due  tre", " ")
+    show("abc", "abc")
+    show("abc", "abcd")
+    show("una parte molto lunga::un'altra parte lunga::fine", "::")
+    show("abababac", "abac")
+    show("è à ò", " ")
+    var total = 0
+    for line in split("1,2,x,40", ",") {
+        total += (parse_i64(line) else 1000)
+    }
+    print(total)
+    var kept = split("primo elemento lungo;secondo", ";")
+    push(mut kept, "terzo")
+    let other = copy(kept)
+    kept = split(kept[0], " ")
+    print(other[0], "/", kept[2])
+}

@@ -1,0 +1,61 @@
+// Regole 2-4: un posto si prende in prestito senza copia; finito l'ultimo uso
+// la radice torna libera.
+struct Store {
+    name: str,
+    items: [i64],
+}
+struct Shop {
+    stores: [Store],
+}
+fn total(a: [i64]) -> i64 {
+    var sum = 0
+    for x in a {
+        sum += x
+    }
+    return sum
+}
+fn first_name(s: Shop) -> str {
+    let one = s.stores[0]
+    return one.name
+}
+fn main() {
+    var shop = Shop(stores: [Store(name: "primo negozio in centro", items: [1, 2])])
+    push(mut shop.stores, Store(name: "secondo negozio in periferia", items: [3]))
+    let store = shop.stores[0]
+    let items = store.items
+    let again = items
+    print(total(again), total(shop.stores[1].items), " ", first_name(shop))
+    // Qui `store`, `items` e `again` non servono più: la radice si può cambiare.
+    push(mut shop.stores[0].items, 10)
+    print(total(shop.stores[0].items))
+    var grid = [[1, 2], [3, 4]]
+    let row = grid[1]
+    grid[0][0] = row[1]
+    print(grid[0][0])
+    let top = grid[0]
+    grid[1][1] += top[0]
+    print(grid[1][1])
+    let other = grid[0]
+    grid = [copy(other), [total(other)]]
+    print(grid[1][0])
+    // Un prestito dichiarato in un ciclo dura solo il giro.
+    for i in 0..3 {
+        let r = grid[0]
+        grid[1][0] += r[0]
+        push(mut grid[0], i)
+    }
+    print(grid[1][0], len(grid[0]))
+    // `for` su un posto: la `x` è in prestito e la radice è ferma.
+    for s in shop.stores {
+        let inner = s.items
+        for x in inner {
+            print(s.name, " ", x, " ", len(shop.stores))
+        }
+    }
+    push(mut shop.stores, Store(name: "terzo", items: []))
+    print(len(shop.stores), len(shop.stores[2].items))
+    let copied = copy(shop.stores[0].items)
+    var mine = copy(copied)
+    mine[0] = 99
+    print(copied[0], mine[0])
+}

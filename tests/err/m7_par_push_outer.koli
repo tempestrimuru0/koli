@@ -1,0 +1,8 @@
+// E0509 6:14
+fn main() {
+    var a = [1]
+    var g = [0]
+    par for i in 0..1, part in mut g by 1 {
+    push(mut a, i)
+    }
+}

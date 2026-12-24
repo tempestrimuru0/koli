@@ -1,0 +1,8 @@
+// E0514 6:19
+fn main() {
+    var a = [1]
+    var all: [[i64]] = []
+    for i in 0..2 {
+    push(mut all, a)
+    }
+}

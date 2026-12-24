@@ -1,0 +1,83 @@
+// `+=` e simili su variabili, elementi e campi; l'indice si calcola una volta.
+struct P {
+    name: str,
+    n: i64,
+    x: f64,
+}
+fn next(k: mut [i64]) -> i64 {
+    k[0] += 1
+    return k[0]
+}
+fn main() {
+    var v = 10
+    v += 5
+    v -= 3
+    v *= 7
+    v /= 2
+    v %= 11
+    print(v)
+    var f = 2.0
+    f += 1.0
+    f *= 3.0
+    f -= 0.5
+    f /= 4.0
+    print(f)
+    var s = "a"
+    s += "b"
+    s += s
+    s += "c" + "d" + s
+    s += slice(s, 1, 4)
+    s += to_str(v) + to_str(f)
+    print(s)
+    var a = [10, 20, 30, 40]
+    var k = [0]
+    a[next(mut k)] += 1
+    let at = next(mut k)
+    a[at] *= next(mut k)
+    print(k[0])
+    var i = 3
+    a[i] -= next(mut k)
+    a[0] /= next(mut k)
+    a[a[0] + 2 - 2] += 100
+    a[i] %= a[1] + a[2]
+    for x in a {
+        print(x)
+    }
+    // Con `+=` il valore si calcola a parte: `a` compare una volta sola.
+    let more = next(mut a)
+    a[0] += more
+    print(a[0])
+    var p = P(name: "p", n: 1, x: 1.0)
+    p.name += "q"
+    p.name += p.name + "coda lunga"
+    p.n += p.n
+    p.x /= 8.0
+    print(p.name, " ", p.n, " ", p.x)
+    var ps = [p, p]
+    ps[1].n += 40
+    ps[k[0] - 4].x -= 1.0
+    ps[0].name += "!"
+    ps[p.n - 1].name += "?"
+    print(ps[0].name, " ", ps[1].name)
+    print(ps[0].x, " ", ps[1].x, " ", ps[0].n, " ", ps[1].n)
+    var words = ["x", "y"]
+    words[1] += "z"
+    words[len(words) - 2] += "una coda lunga"
+    print(words[0], words[1])
+    var out = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+    let add = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+    for j in 0..len(out) {
+        out[j] += add[j]
+    }
+    for x in out {
+        print(x)
+    }
+    var c = 0
+    let flags = array(100, true)
+    for j in 0..len(flags) {
+        if flags[j] {
+            c += 1
+        }
+    }
+    print(c)
+}

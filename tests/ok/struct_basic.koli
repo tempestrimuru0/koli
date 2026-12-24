@@ -1,0 +1,33 @@
+// struct dichiarate dopo l'uso, a capo liberi fra le graffe, virgola finale
+struct Body {
+    at: Point, mass: i64,
+    live
+    : bool,
+}
+
+struct Point {
+    x: f64,
+    y: f64
+}
+
+fn main() {
+    var b = Body(
+        at: Point(x: 1.5, y: 2.5),
+        mass: 7,
+        live: true
+    )
+    print(b.at.x)
+    print(b.at.y)
+    let copy_of = b
+    b.at.x = 10.0
+    print(copy_of.at.x)
+    print(b.at.x)
+    print(b.mass)
+    print(b.live)
+    b.mass = b.mass + 2
+    print(b.mass)
+    var p = copy_of.at
+    print(p.x)
+    p = Point(x: 3.0, y: 0.0)
+    print(to_i64(p.x))
+}

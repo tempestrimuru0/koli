@@ -1,0 +1,8 @@
+// E0401
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    let e = E.b(true)
+}

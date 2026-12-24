@@ -1,0 +1,14 @@
+// T03 8:14
+fn walk(a: mut [i64], b: [i64]) {
+    var s = 0
+    for i in 0..len(a) {
+        if i == 1 {
+            a = copy(b)
+        }
+        s += a[i]
+    }
+}
+fn main() {
+    var a = [1, 2, 3, 4]
+    walk(mut a, [9])
+}

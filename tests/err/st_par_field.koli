@@ -1,0 +1,9 @@
+// E0509 7:9
+struct P { x: i64 }
+fn main() {
+    var p = P(x: 1)
+    var c = array(2, 0)
+    par for i in 0..2, r in mut c by 1 {
+        p.x = 1
+    }
+}

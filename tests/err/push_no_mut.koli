@@ -1,0 +1,5 @@
+// E0505
+fn main() {
+    var a = array(0, 0)
+    push(a, 1)
+}

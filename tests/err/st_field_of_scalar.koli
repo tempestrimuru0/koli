@@ -1,0 +1,6 @@
+// E0308
+struct P { x: i64, y: f64 }
+fn main() {
+    let a = 1
+    print(a.x)
+}

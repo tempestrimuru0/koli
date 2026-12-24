@@ -1,0 +1,5 @@
+// E0201
+fn main() {
+    par for i in 0..4 {
+    }
+}

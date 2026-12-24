@@ -1,0 +1,26 @@
+// T02
+// Il giro 500 va in trap subito, il giro 0 (più basso) più tardi e vince; il 999 non termina.
+fn slow(n: i64) -> i64 {
+    var s = 0
+    for k in 0..n {
+        s = (s + k) % 1000
+    }
+    return s
+}
+fn main() {
+    var c = array(1000, 0)
+    var z = 0
+    par for i in 0..1000, r in mut c by 1 {
+        if i == 0 {
+            r[0] = slow(5_000_000) / z
+        }
+        if i == 500 {
+            r[0] = 9223372036854775807 + i
+        }
+        if i == 999 {
+            while true {
+                r[0] = (r[0] + 1) % 1000
+            }
+        }
+    }
+}

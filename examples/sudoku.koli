@@ -1,0 +1,74 @@
+// Sudoku: backtracking ingenuo (prima cella vuota, cifre 1..9). 3 puzzle difficili (17-21 indizi).
+// Per ogni puzzle stampa: esito (1 risolto), tentativi di cifra, checksum della griglia.
+fn can_place(b: [i64], pos: i64, v: i64) -> bool {
+    let r = pos / 9
+    let c = pos % 9
+    for i in 0..9 {
+        if b[r * 9 + i] == v {
+            return false
+        }
+        if b[i * 9 + c] == v {
+            return false
+        }
+    }
+    let br = r / 3 * 3
+    let bc = c / 3 * 3
+    for i in 0..3 {
+        for j in 0..3 {
+            if b[(br + i) * 9 + bc + j] == v {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+fn solve(b: mut [i64], pos: i64, cnt: mut [i64]) -> bool {
+    if pos == 81 {
+        return true
+    }
+    if b[pos] != 0 {
+        return solve(mut b, pos + 1, mut cnt)
+    }
+    for v in 1..10 {
+        cnt[0] = cnt[0] + 1
+        if can_place(b, pos, v) {
+            b[pos] = v
+            if solve(mut b, pos + 1, mut cnt) {
+                return true
+            }
+            b[pos] = 0
+        }
+    }
+    return false
+}
+
+fn load(s: str, b: mut [i64]) {
+    for i in 0..81 {
+        b[i] = s[i] - 48
+    }
+}
+
+fn main() {
+    var ps = array(3, "")
+    ps[0] = "800000000003600000070090200050007000000045700000100030001000068008500010090000400"
+    ps[1] = "008000400000000078000008000000094060104000000002080000800000000900607001000050040"
+    ps[2] = "200500000010000000000000000000090000190062000000080004801900020000007000000051943"
+    for k in 0..3 {
+        var b = array(81, 0)
+        load(ps[k], mut b)
+        var cnt = array(1, 0)
+        let ok = solve(mut b, 0, mut cnt)
+        var digest = 0
+        for i in 0..81 {
+            digest = digest + b[i] * ((i * i) % 13 + 1)
+        }
+        if ok {
+            print(1)
+        } else {
+            print(0)
+        }
+        print(cnt[0])
+        print(digest)
+    }
+}

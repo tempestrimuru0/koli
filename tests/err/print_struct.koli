@@ -1,0 +1,7 @@
+// E0401 6:14
+struct P {
+    n: i64,
+}
+fn main() {
+    print(1, P(n: 1))
+}

@@ -1,0 +1,37 @@
+struct Node {
+    val: i64,
+    next: Node?,
+}
+
+fn push_front(head: mut Node?, v: i64) {
+    let old = take(mut head)
+    head = Node(val: v, next: old)
+}
+
+fn reverse(head: mut Node?) {
+    var prev: Node? = none
+    while var n = take(mut head) {
+        head = take(mut n.next)
+        n.next = prev
+        prev = n
+    }
+    head = prev
+}
+
+fn collect(head: Node?, out: mut [i64]) {
+    if let n = head {
+        push(mut out, n.val)
+        collect(n.next, mut out)
+    }
+}
+
+fn main() {
+    var head: Node? = none
+    for v in [5, 4, 3, 2, 1] {
+        push_front(mut head, v)
+    }
+    reverse(mut head)
+    var out: [i64] = []
+    collect(head, mut out)
+    print(join(out, " "))
+}

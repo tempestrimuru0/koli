@@ -1,0 +1,19 @@
+3 01 0 a tre
+3|uno,due,tre|
+[uno due tre]000
+truefalsetruetruefalse
+Az1è
+1 -2 3|0.5;2.0|falsetruefalse|unoduetre|
+0
+un pezzo lungo di testo - e un altro pezzo lungo
+truefalsetruetruetruefalse
+0:truefalsefalsefalse
+1:falsetruefalsefalse
+2:falsefalsetruefalse
+3:falsefalsetruefalse
+4:falsefalsefalsetrue
+falsefalsefalsefalse
+0=uno
+1=due
+2=tre
+12

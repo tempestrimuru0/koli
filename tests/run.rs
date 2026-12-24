@@ -1,0 +1,1787 @@
+//! Esegue il binario `koli` su ogni file di `tests/ok`, `tests/err` e `tests/trap`.
+
+#[path = "random/bounds.rs"]
+mod bounds;
+mod random;
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+fn koli(args: &[&str], file: &Path) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_koli"));
+    command.args(args).arg(file);
+    let what = format!("koli {args:?} {}", file.display());
+    deadline(command, limit(), &what)
+}
+
+/// Oltre questo tempo il processo è considerato bloccato e il test fallisce.
+/// Con `KOLI_ENGINE=llvm` tutta la suite passa dal secondo motore.
+fn second_engine() -> bool {
+    std::env::var("KOLI_ENGINE").is_ok_and(|v| v == "llvm")
+}
+
+/// Il ciclo vettoriale scritto a mano c'è solo con Cranelift.
+fn simd_count(n: u64) -> u64 {
+    if second_engine() {
+        0
+    } else {
+        n
+    }
+}
+
+/// LLVM ottimizza i programmi enormi in decine di secondi.
+fn limit() -> Duration {
+    Duration::from_secs(if second_engine() { 240 } else { 30 })
+}
+
+fn deadline(command: Command, limit: Duration, what: &str) -> Output {
+    deadline_with_input(command, None, limit, what)
+}
+
+/// Un posto fra i processi vivi, quando `KOLI_TEST_WORKERS` ne fissa il numero:
+/// alcuni test ne lanciano molti insieme, e il tetto vale per tutta la suite.
+struct Slot;
+
+static RUNNING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+impl Slot {
+    fn take() -> Option<Slot> {
+        let most: usize = std::env::var("KOLI_TEST_WORKERS").ok()?.parse().ok()?;
+        let (running, freed) = &RUNNING;
+        let mut running = running.lock().unwrap_or_else(|e| e.into_inner());
+        while *running >= most.max(1) {
+            running = freed.wait(running).unwrap_or_else(|e| e.into_inner());
+        }
+        *running += 1;
+        Some(Slot)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let (running, freed) = &RUNNING;
+        *running.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        freed.notify_one();
+    }
+}
+
+/// Senza `input` lo standard input è vuoto; con `input` lo scrive un thread a parte.
+fn deadline_with_input(
+    mut command: Command,
+    input: Option<&[u8]>,
+    limit: Duration,
+    what: &str,
+) -> Output {
+    fn drain(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.read_to_end(&mut bytes).expect("lettura dell'output");
+            bytes
+        })
+    }
+    // Il limite di tempo parte dopo l'attesa del posto.
+    let _slot = Slot::take();
+    let mut child = command
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("avvio di koli");
+    let writer = input.map(|bytes| {
+        let mut pipe = child.stdin.take().expect("stdin");
+        let bytes = bytes.to_vec();
+        // Il programma può non leggere: un errore di scrittura non interessa.
+        std::thread::spawn(move || {
+            let _ = pipe.write_all(&bytes);
+        })
+    });
+    let stdout = drain(child.stdout.take().expect("stdout"));
+    let stderr = drain(child.stderr.take().expect("stderr"));
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("attesa") {
+            break status;
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            panic!("{what}: non termina entro {limit:?}");
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    if let Some(writer) = writer {
+        writer.join().expect("stdin");
+    }
+    Output {
+        status,
+        stdout: stdout.join().expect("stdout"),
+        stderr: stderr.join().expect("stderr"),
+    }
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).replace("\r\n", "\n")
+}
+
+fn files(dir: &str) -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(dir);
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .expect("cartella dei test")
+        .map(|e| e.expect("voce").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "koli"))
+        .collect();
+    out.sort();
+    assert!(!out.is_empty(), "nessun file di test");
+    out
+}
+
+/// Un file per thread libero; raccoglie tutti i fallimenti.
+fn each(dir: &str, test: impl Fn(&Path) -> Result<(), String> + Sync) {
+    parallel(files(dir), test);
+}
+
+fn parallel(files: Vec<PathBuf>, test: impl Fn(&Path) -> Result<(), String> + Sync) {
+    let next = AtomicUsize::new(0);
+    let failures = Mutex::new(Vec::new());
+    // `KOLI_TEST_WORKERS` li limita quando sul PC si sta anche misurando.
+    let workers = std::env::var("KOLI_TEST_WORKERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, |n| n.get()));
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                while let Some(f) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Err(e) = test(f) {
+                        failures
+                            .lock()
+                            .expect("lock")
+                            .push(format!("{}: {e}", f.display()));
+                    }
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().expect("lock");
+    assert!(
+        failures.is_empty(),
+        "{} su {} falliti:\n{}",
+        failures.len(),
+        files.len(),
+        failures.join("\n")
+    );
+}
+
+/// Opzioni di `run` con cui ogni programma deve dare lo stesso risultato.
+fn modes(f: &Path) -> Vec<Vec<&'static str>> {
+    let src = std::fs::read_to_string(f).expect("lettura");
+    let mut modes = vec![vec![], vec!["--no-opt"], vec!["--check-memory"]];
+    if src.contains("par for") {
+        for t in ["1", "2", "12"] {
+            modes.push(vec!["--threads", t]);
+            modes.push(vec!["--threads", t, "--no-opt"]);
+        }
+    }
+    modes
+}
+
+fn run(f: &Path, first: &[&str], mode: &[&str]) -> Output {
+    let args: Vec<&str> = first.iter().chain(mode).copied().collect();
+    koli(&args, f)
+}
+
+/// Toglie `simd=N`, che dipende dalle opzioni, dalla riga delle statistiche.
+fn without_simd(err: &str) -> String {
+    match err.split_once(" simd=") {
+        Some((head, tail)) => {
+            let rest = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+            format!("{head}{rest}")
+        }
+        None => err.to_string(),
+    }
+}
+
+/// La riga delle statistiche senza `simd=N`, divisa in blocchi allocati e il resto.
+fn split_allocs(err: &str) -> (u64, String) {
+    let err = without_simd(err);
+    let Some((head, tail)) = err.split_once("allocs=") else {
+        return (0, err);
+    };
+    let digits = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+    let n = tail[..tail.len() - digits.len()].parse().unwrap_or(0);
+    (n, format!("{head}{digits}"))
+}
+
+/// Vero se le statistiche con ottimizzazione concordano con quelle di `--no-opt`.
+/// L'ottimizzazione può solo risparmiare blocchi: `s + slice(...)` non crea la fetta.
+fn agrees(fast: &str, slow: &str) -> bool {
+    let (fast, slow) = (split_allocs(fast), split_allocs(slow));
+    fast.0 <= slow.0 && fast.1 == slow.1
+}
+
+/// Prima riga: `// CODICE [riga:col]`.
+fn expectation(f: &Path) -> (String, Option<String>) {
+    let src = std::fs::read_to_string(f).expect("lettura");
+    let mut words = src
+        .lines()
+        .next()
+        .expect("file vuoto")
+        .strip_prefix("// ")
+        .expect("manca il commento atteso")
+        .split_whitespace();
+    let code = words.next().expect("codice").to_string();
+    (code, words.next().map(String::from))
+}
+
+#[test]
+fn ok() {
+    each("ok", |f| {
+        let want = text(&std::fs::read(f.with_extension("out")).map_err(|e| e.to_string())?);
+        // Uguali fra le modalità ottimizzate e fra quelle con `--no-opt`.
+        let mut first_stats = [None, None];
+        for mode in modes(f) {
+            let o = run(f, &["run", "--stats"], &mode);
+            let (out, err) = (text(&o.stdout), text(&o.stderr));
+            if o.status.code() != Some(0) {
+                return Err(format!("{mode:?}: uscita {:?}: {err}", o.status.code()));
+            }
+            if out != want {
+                return Err(format!("{mode:?}: output {out:?}, atteso {want:?}"));
+            }
+            let stats = err.trim().to_string();
+            if !stats.starts_with("stats allocs=") || !stats.contains(" live=0 ") {
+                return Err(format!("{mode:?}: statistiche: {stats:?}"));
+            }
+            // `simd=N` dipende da `--no-opt`: il resto deve coincidere.
+            let stats = without_simd(&stats);
+            let group = usize::from(mode.contains(&"--no-opt"));
+            if *first_stats[group].get_or_insert_with(|| stats.clone()) != stats {
+                return Err(format!("{mode:?}: statistiche diverse: {stats:?}"));
+            }
+        }
+        if let [Some(fast), Some(slow)] = &first_stats {
+            if !agrees(fast, slow) {
+                return Err(format!("statistiche: {fast:?} contro {slow:?}"));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// Quanti file per processo: la riga di comando di Windows è corta, e con qualche
+/// processo insieme si usano più core.
+const PER_PROCESS: usize = 64;
+
+/// `koli` su molti file di `dir`, chiamati per nome, a gruppi: l'uscita di ogni
+/// gruppo, che deve finire con codice 1.
+fn in_groups(dir: &Path, args: &[&str], names: &[String]) -> Vec<Output> {
+    let groups: Vec<&[String]> = names.chunks(PER_PROCESS).collect();
+    std::thread::scope(|s| {
+        let running: Vec<_> = groups
+            .iter()
+            .map(|group| {
+                s.spawn(move || {
+                    let mut command = Command::new(env!("CARGO_BIN_EXE_koli"));
+                    command.current_dir(dir).args(args).args(*group);
+                    let what = format!("koli {args:?} {}...", group[0]);
+                    let o = deadline(command, limit(), &what);
+                    assert_eq!(o.status.code(), Some(1), "{what}: {}", text(&o.stderr));
+                    o
+                })
+            })
+            .collect();
+        running
+            .into_iter()
+            .map(|r| r.join().expect("gruppo"))
+            .collect()
+    })
+}
+
+#[test]
+fn err() {
+    let files = files("err");
+    let dir = files[0].parent().expect("cartella");
+    let names: Vec<String> = files
+        .iter()
+        .map(|f| f.file_name().expect("nome").to_string_lossy().into_owned())
+        .collect();
+
+    // Di ogni file, le righe JSON che lo riguardano.
+    let mut json: Vec<Vec<String>> = vec![Vec::new(); names.len()];
+    let mut last = 0;
+    for o in in_groups(dir, &["check", "--json"], &names) {
+        for line in text(&o.stdout).lines() {
+            let fields = object(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+            let Some((key, Json::Str(name))) = fields.first() else {
+                panic!("manca il file: {line}");
+            };
+            assert_eq!(key, "file", "{line}");
+            let k = names.iter().position(|n| n == name).expect("file noto");
+            // Un gruppo di righe per file, nell'ordine dato.
+            assert!(k >= last, "righe fuori ordine: {line}");
+            last = k;
+            let prefix = format!("{{\"file\":\"{name}\",");
+            let rest = line
+                .strip_prefix(&prefix)
+                .expect("il file è il primo campo");
+            json[k].push(format!("{{{rest}"));
+        }
+    }
+    // `run` rifiuta gli stessi file e usa il formato testuale.
+    let mut shown: Vec<Option<String>> = vec![None; names.len()];
+    let mut exits: Vec<Option<String>> = vec![None; names.len()];
+    for o in in_groups(dir, &["run", "--refuse"], &names) {
+        assert!(o.stdout.is_empty(), "{}", text(&o.stdout));
+        for line in text(&o.stderr).lines() {
+            if let Some(rest) = line.strip_prefix("exit ") {
+                let (code, name) = rest.split_once(' ').expect("esito e file");
+                let k = names.iter().position(|n| n == name).expect("file noto");
+                exits[k] = Some(code.to_string());
+            }
+            let Some(rest) = line.strip_prefix("error[") else {
+                continue;
+            };
+            let (code, at) = rest.split_once("] ").expect("codice");
+            let name = at.split(':').next().expect("file");
+            let k = names.iter().position(|n| n == name).expect("file noto");
+            shown[k].get_or_insert_with(|| code.to_string());
+        }
+    }
+
+    let mut failures = Vec::new();
+    for (k, f) in files.iter().enumerate() {
+        let (code, at) = expectation(f);
+        let lines = &json[k];
+        let out = lines.join("\n");
+        let mut fail = |what: String| failures.push(format!("{}: {what}", names[k]));
+        // Ogni riga, non solo la prima, è un oggetto con i campi giusti.
+        lines.iter().for_each(|line| {
+            check_fields(line);
+        });
+        let Some(line) = lines.first() else {
+            fail("nessun errore".to_string());
+            continue;
+        };
+        let first = object(line).expect("appena controllata");
+        if get(&first, "code") != Some(&Json::Str(code.clone())) {
+            fail(format!("atteso {code}, ottenuto {out}"));
+        }
+        if let Some(at) = at {
+            let (l, c) = at.split_once(':').expect("riga:col");
+            let pos = |k| match get(&first, k) {
+                Some(Json::Num(n)) => n.to_string(),
+                _ => String::new(),
+            };
+            if pos("line") != l || pos("col") != c {
+                fail(format!("attesa posizione {at}, ottenuto {out}"));
+            }
+        }
+        if shown[k].as_ref() != Some(&code) || exits[k].as_deref() != Some("1") {
+            fail(format!("run: uscita {:?}, errore {:?}", exits[k], shown[k]));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} su {} falliti:\n{}",
+        failures.len(),
+        files.len(),
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn trap() {
+    each("trap", |f| {
+        let (code, at) = expectation(f);
+        let at = at.map_or(String::new(), |a| format!("{a}: "));
+        for mode in modes(f) {
+            let o = run(f, &["run"], &mode);
+            let err = text(&o.stderr);
+            if o.status.code() != Some(101) {
+                return Err(format!("{mode:?}: uscita {:?}: {err}", o.status.code()));
+            }
+            if !err.starts_with(&format!("trap[{code}] ")) || !err.contains(&at) {
+                return Err(format!("{mode:?}: atteso {code} {at}, ottenuto {err}"));
+            }
+            if f.ends_with("print_then_trap.koli") && text(&o.stdout) != "7\n" {
+                return Err(format!(
+                    "{mode:?}: l'output precedente al trap è andato perso"
+                ));
+            }
+        }
+        Ok(())
+    });
+}
+
+#[derive(Debug, PartialEq)]
+enum Json {
+    Str(String),
+    Num(u64),
+    Null,
+}
+
+fn get<'a>(o: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
+    o.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+/// Parser JSON minimo e rigoroso per un oggetto piatto: stringhe, interi, `null`.
+fn object(line: &str) -> Result<Vec<(String, Json)>, String> {
+    fn expect(c: &mut std::str::Chars, want: char) -> Result<(), String> {
+        match c.next() {
+            Some(x) if x == want => Ok(()),
+            x => Err(format!("JSON: atteso {want:?}, trovato {x:?}")),
+        }
+    }
+    fn string(c: &mut std::str::Chars) -> Result<String, String> {
+        let mut s = String::new();
+        loop {
+            match c.next().ok_or("stringa non chiusa")? {
+                '"' => return Ok(s),
+                '\\' => match c.next().ok_or("escape troncato")? {
+                    x @ ('"' | '\\' | '/') => s.push(x),
+                    'n' => s.push('\n'),
+                    'r' => s.push('\r'),
+                    't' => s.push('\t'),
+                    'u' => {
+                        let hex: String = c.by_ref().take(4).collect();
+                        let n = u32::from_str_radix(&hex, 16).map_err(|e| e.to_string())?;
+                        s.push(char::from_u32(n).ok_or("escape unicode")?);
+                    }
+                    x => return Err(format!("escape non valido {x}")),
+                },
+                x if (x as u32) < 0x20 => return Err("carattere di controllo".into()),
+                x => s.push(x),
+            }
+        }
+    }
+    let mut c = line.chars();
+    let mut out = Vec::new();
+    expect(&mut c, '{')?;
+    loop {
+        expect(&mut c, '"')?;
+        let key = string(&mut c)?;
+        expect(&mut c, ':')?;
+        let rest = c.as_str();
+        let value = if let Some(r) = rest.strip_prefix('"') {
+            c = r.chars();
+            Json::Str(string(&mut c)?)
+        } else if let Some(r) = rest.strip_prefix("null") {
+            c = r.chars();
+            Json::Null
+        } else {
+            let n = rest
+                .find(|x: char| !x.is_ascii_digit())
+                .unwrap_or(rest.len());
+            c = rest[n..].chars();
+            Json::Num(rest[..n].parse().map_err(|_| format!("valore in {rest}"))?)
+        };
+        out.push((key, value));
+        match c.next() {
+            Some(',') => {}
+            Some('}') if c.as_str().is_empty() => return Ok(out),
+            x => return Err(format!("JSON: dopo il valore trovato {x:?}")),
+        }
+    }
+}
+
+fn check_fields(line: &str) -> Vec<(String, Json)> {
+    let o = object(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+    let keys: Vec<&str> = o.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["code", "line", "col", "end_line", "end_col", "msg", "help"],
+        "{line}"
+    );
+    for (k, v) in &o {
+        let ok = match k.as_str() {
+            "code" | "msg" => matches!(v, Json::Str(_)),
+            "help" => matches!(v, Json::Str(_) | Json::Null),
+            _ => matches!(v, Json::Num(n) if *n >= 1),
+        };
+        assert!(ok, "campo {k} errato: {line}");
+    }
+    o
+}
+
+/// Il formato di tutti i file di `tests/err` lo controlla `err`.
+#[test]
+fn json() {
+    // Più errori, un oggetto per riga; `col` conta caratteri, `end_col` è esclusa.
+    let f = temp("json.koli", "fn main() {\n    let é = 1\n}\n");
+    let o = koli(&["check", "--json"], &f);
+    let first = check_fields(text(&o.stdout).lines().next().expect("errore"));
+    assert_eq!(get(&first, "col"), Some(&Json::Num(9)));
+    assert_eq!(get(&first, "end_col"), Some(&Json::Num(10)));
+    let f = temp(
+        "json2.koli",
+        "fn main() {\n    print(nome + 1) // è\n    print(\n  altro)\n}\n",
+    );
+    let out = text(&koli(&["check", "--json"], &f).stdout);
+    let lines: Vec<_> = out.lines().map(check_fields).collect();
+    assert_eq!(lines.len(), 2, "{out}");
+    assert_eq!(get(&lines[1], "line"), Some(&Json::Num(4)));
+    assert_eq!(get(&lines[1], "col"), Some(&Json::Num(3)));
+    assert_eq!(get(&lines[1], "end_col"), Some(&Json::Num(8)));
+    // Messaggi con virgolette e barre rovesciate restano JSON valido.
+    for src in ["fn main() { \"x\" }", "fn main() { \\ }"] {
+        let out = text(&koli(&["check", "--json"], &temp("json3.koli", src)).stdout);
+        check_fields(out.lines().next().expect("errore"));
+    }
+}
+
+fn temp(name: &str, content: &str) -> PathBuf {
+    let p = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&p, content).expect("scrittura");
+    p
+}
+
+#[test]
+fn cli() {
+    let good = temp("cli.koli", "fn main() {\n    print(1)\n}\n");
+    let code = |args: &[&str]| koli(args, &good).status.code();
+    assert_eq!(code(&["check"]), Some(0));
+    assert_eq!(code(&["check", "--json"]), Some(0));
+    assert_eq!(code(&["run", "--threads", "256", "--no-opt"]), Some(0));
+    assert!(koli(&["check", "--json"], &good).stdout.is_empty());
+    for bad in [
+        &["build"][..],
+        &["run", "--json"],
+        &["check", "--time"],
+        &["check", "--no-opt"],
+        &["check", "--check-memory"],
+        &["check", "--threads", "2"],
+        &["run", "--threads"],
+        &["run", "--threads", "0"],
+        &["run", "--threads", "257"],
+        &["run", "--threads", "x"],
+    ] {
+        assert_eq!(code(bad), Some(2), "{bad:?}");
+    }
+    assert_eq!(
+        koli(&["run"], Path::new("non-esiste.koli")).status.code(),
+        Some(2)
+    );
+    // Più file in un solo `check`: basta uno sbagliato, e uno che manca.
+    let bad = temp("cli_bad.koli", "fn main() {\n    print(x)\n}\n");
+    let (g, b) = (good.to_str().expect("UTF-8"), bad.to_str().expect("UTF-8"));
+    let both = koli(&["check", g, g], &good);
+    assert_eq!((both.status.code(), both.stdout.len()), (Some(0), 0));
+    assert_eq!(koli(&["check", g, b], &good).status.code(), Some(1));
+    assert_eq!(
+        koli(&["check", "non-esiste.koli", b], &good).status.code(),
+        Some(2)
+    );
+    let shown = text(&koli(&["check", b, g], &bad).stderr);
+    assert_eq!(shown.matches("error[E0301]").count(), 2, "{shown}");
+    assert_eq!(shown.matches("cli_bad.koli:2:11:").count(), 2, "{shown}");
+    // Con più file la riga JSON dice di quale parla, e il nome è una stringa JSON.
+    let listed = text(&koli(&["check", "--json", g, b], &good).stdout);
+    let line = object(listed.trim()).unwrap_or_else(|e| panic!("{e}: {listed}"));
+    assert_eq!(get(&line, "file"), Some(&Json::Str(b.to_string())));
+    // `run` e `build` vogliono un file solo.
+    assert_eq!(code(&["run", g]), Some(2));
+    assert_eq!(code(&["build", g]), Some(2));
+
+    let o = koli(&["run", "--time", "--stats"], &good);
+    let err = text(&o.stderr);
+    let lines: Vec<&str> = err.lines().collect();
+    assert_eq!(text(&o.stdout), "1\n");
+    assert!(lines[0].starts_with("time frontend_us="), "{err}");
+    assert!(lines[0].contains(" codegen_us=") && lines[0].contains(" run_us="));
+    assert_eq!(lines[1], "stats allocs=0 live=0 simd=0");
+}
+
+/// Input ostili: un errore o il risultato giusto, mai un crash.
+#[test]
+fn hostile() {
+    let run = |name: &str, src: String| {
+        let o = koli(&["run"], &temp(name, &src));
+        (o.status.code(), text(&o.stdout), text(&o.stderr))
+    };
+    let main = |body: String| format!("fn main() {{\n{body}\n}}\n");
+    let nest = |open: &str, mid: &str, close: &str, n: usize| {
+        format!("{}{mid}{}", open.repeat(n), close.repeat(n))
+    };
+    let deep = [
+        main(format!("print({})", nest("(", "1", ")", 100_000))),
+        main(format!("print({}true)", "not ".repeat(100_000))),
+        main(format!("print({}x)", "- ".repeat(100_000))),
+        main(nest("if true {\n", "", "}\n", 100_000)),
+        main(format!(
+            "print({})",
+            nest("to_i64(to_f64(", "1", "))", 10_000)
+        )),
+        main(format!("print({})", nest("a[", "0", "]", 10_000))),
+    ];
+    // Ogni caso è un processo a sé, e girano insieme: un caso fallito fa fallire
+    // il test quando il gruppo finisce.
+    std::thread::scope(|s| {
+        for (i, src) in deep.into_iter().enumerate() {
+            s.spawn(move || {
+                let (code, _, err) = run(&format!("deep{i}.koli"), src);
+                assert_eq!(code, Some(1), "caso {i}: {err}");
+                assert!(err.starts_with("error[E0202]"), "caso {i}: {err}");
+            });
+        }
+        s.spawn(move || {
+            // Entro il limite di 256 (il corpo di `main` è il primo livello).
+            let (code, out, err) = run(
+                "d255.koli",
+                main(format!("print({})", nest("(", "1", ")", 254))),
+            );
+            assert_eq!((code, out.as_str()), (Some(0), "1\n"), "{err}");
+        });
+        s.spawn(move || {
+            let (code, _, err) = run("b256.koli", main(nest("if true {\n", "", "}\n", 255)));
+            assert_eq!(code, Some(0), "{err}");
+        });
+        s.spawn(move || {
+            let (code, _, err) = run("b257.koli", main(nest("if true {\n", "", "}\n", 256)));
+            assert_eq!(code, Some(1), "{err}");
+        });
+        s.spawn(move || {
+            // Catene lunghe: non sono annidamento e non devono esaurire lo stack.
+            let (code, out, err) = run(
+                "sum.koli",
+                main(format!("print(0{})", " + 1".repeat(20_000))),
+            );
+            assert_eq!((code, out.as_str()), (Some(0), "20000\n"), "{err}");
+        });
+        s.spawn(move || {
+            let (code, out, err) = run(
+                "and.koli",
+                main(format!("print(true{})", " and true".repeat(5_000))),
+            );
+            assert_eq!((code, out.as_str()), (Some(0), "true\n"), "{err}");
+        });
+        s.spawn(move || {
+            let (code, out, err) = run(
+                "elif.koli",
+                main(format!(
+                    "if false {{\n}}{} else {{\nprint(2)\n}}",
+                    " else if false {\n}".repeat(5_000)
+                )),
+            );
+            assert_eq!((code, out.as_str()), (Some(0), "2\n"), "{err}");
+        });
+        // Struct ostili: raddoppi, catene, cicli lunghi e moltissimi campi.
+        let structs = |body: String| format!("{body}fn main() {{\n}}\n");
+        let mut doubling = "struct S0 { a: i64 }\n".to_string();
+        let mut chain = "struct S0 { a: i64 }\n".to_string();
+        let mut cycle = "struct S0 { a: S20000 }\n".to_string();
+        for k in 1..=64 {
+            doubling += &format!("struct S{k} {{ a: S{0}, b: S{0} }}\n", k - 1);
+        }
+        for k in 1..=50_000 {
+            chain += &format!("struct S{k} {{ a: S{} }}\n", k - 1);
+        }
+        for k in 1..=20_000 {
+            cycle += &format!("struct S{k} {{ a: S{} }}\n", k - 1);
+        }
+        let fields: String = (0..100_000).map(|k| format!("g{k}: i64, ")).collect();
+        for (name, body, want) in [
+            ("doubling.koli", doubling, "error[E0407]"),
+            ("cycle.koli", cycle, "error[E0406]"),
+            (
+                "fields.koli",
+                format!("struct S {{ {fields} }}\n"),
+                "error[E0407]",
+            ),
+            (
+                // Il costruttore che li nomina tutti non deve costare un tempo quadratico.
+                "ctor.koli",
+                format!(
+                    "struct S {{ {fields} }}\nfn use_it() {{\n    let s = S({})\n}}\n",
+                    (0..100_000)
+                        .map(|k| format!("g{k}: 1"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                "error[E0407]",
+            ),
+        ] {
+            s.spawn(move || {
+                let (code, _, err) = run(name, structs(body));
+                assert_eq!(code, Some(1), "{name}: {err}");
+                assert!(err.starts_with(want), "{name}: {err}");
+                assert_eq!(err.matches("error[").count(), 1, "{name}: {err}");
+            });
+        }
+        s.spawn(move || {
+            let (code, _, err) = run("chain.koli", structs(chain));
+            assert_eq!(code, Some(0), "{err}");
+        });
+        s.spawn(move || {
+            let (code, out, err) = run(
+                "concat.koli",
+                main(format!("print(len(\"a\"{}))", " + \"a\"".repeat(20_000))),
+            );
+            assert_eq!((code, out.as_str()), (Some(0), "20001\n"), "{err}");
+        });
+        for (i, src) in ["", "(", "fn", "fn main(", "}}}}", "fn main() {", "\u{0}"]
+            .into_iter()
+            .enumerate()
+        {
+            s.spawn(move || {
+                let (code, _, err) = run(&format!("junk{i}.koli"), src.to_string());
+                assert_eq!(code, Some(1), "{src:?}: {err}");
+                assert!(err.starts_with("error[E"), "{src:?}: {err}");
+            });
+        }
+    });
+}
+
+const RANDOM_PROGRAMS: u64 = 240;
+
+/// Programmi casuali con seme fisso: ogni modalità deve comportarsi come `--no-opt`.
+#[test]
+fn differential() {
+    let sources: Vec<String> = (0..RANDOM_PROGRAMS).map(random::program).collect();
+    // Il generatore deve davvero produrre stringhe in tutte le loro forme.
+    for (what, mark, least) in [
+        ("accodamenti", " = z", 60),
+        ("array di stringhe", "var zl", 100),
+        ("campi stringa", " = mkt(", 60),
+        ("campi stringa riscritti", ".name = cut(", 20),
+        ("scelte senza salti", " = 3 * v", 50),
+        ("resti per potenze di due", " % 4 == 0 {", 10),
+        ("conteggi dei `true`", "var fl", 20),
+        ("indici certi", "..len(", 100),
+        ("fette accodate", "+ slice(z", 20),
+        ("intervalli dei parametri", "guard(", 100),
+        ("contatori", " = 5\n", 20),
+        ("array per elementi", " = [", 60),
+        ("for in", "for e", 80),
+        ("operatori composti", " += ", 80),
+        ("caratteri", "'a'", 30),
+        ("print con più valori", "print(\"m\", ", 20),
+        ("split", "split(", 30),
+        ("sort", "sort(mut ", 20),
+        ("swap", "swap(mut ", 20),
+        ("index_of", "index_of(", 20),
+        ("parse che può mancare", "!= none", 20),
+        ("griglie", "var gd", 150),
+        ("struct con array", " = B(vals: ", 150),
+        ("prestiti", "let bw", 50),
+        ("cessioni", "let tm", 40),
+        ("cessioni prima di `break`", "var bk", 30),
+        ("righe che crescono", "push(mut gd", 60),
+        ("`par for` sulle righe", "push(mut row", 30),
+        ("`mut` su una struct", "= mm(mut ", 60),
+        ("ricorsione con `mut`", "(mut mm", 40),
+        ("più di quattro valori `mut`", "= mfive(mut ", 30),
+        ("`mut` su elementi scalari", "mflip(mut mf", 30),
+        ("`mut` su un posto in memoria", "mg(mut mm", 40),
+        ("alias quasi vietati", "push(mut ma", 40),
+        ("accodamenti su posti", ".s += mf", 20),
+        ("funzioni matematiche", "sqrt(to_f64(", 20),
+        ("`match` su un `enum` in un ciclo", "match ex", 20),
+        ("nomi ceduti da un `match`", "match pop(mut el", 20),
+        ("`match` come valore", "= match es", 20),
+        ("casi senza campi", "kn(ee", 20),
+        ("`for i, x in`", "for li", 40),
+        ("funzioni sui testi", "= trim(", 20),
+        ("parametri `own`", "own_push(", 20),
+        ("`if let`", "if let mt", 15),
+        ("`T!` con `else err`", "else err {", 40),
+        ("`try` a metà di un letterale", "rlit(", 20),
+        ("`else` su un valore che manca", ") else ", 40),
+        ("forme di velocità", "let sz", 120),
+        ("indici nascosti in un ciclo", "% 8 + 8) % 8] += 1", 120),
+        ("`mut` sull'indice del ciclo", "mn(mut gn", 120),
+    ] {
+        let n = sources.iter().filter(|s| s.contains(mark)).count();
+        assert!(n >= least, "{what}: solo {n} programmi");
+    }
+    let files: Vec<PathBuf> = sources
+        .iter()
+        .enumerate()
+        .map(|(seed, src)| temp(&format!("random{seed}.koli"), src))
+        .collect();
+    let (passed, trapped) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let vectorized = AtomicUsize::new(0);
+    parallel(files, |f| {
+        let observe = |mode: &[&str]| {
+            let o = run(f, &["run", "--stats"], mode);
+            (o.status.code(), text(&o.stdout), text(&o.stderr))
+        };
+        let plain = |mode: &[&str]| {
+            let (code, out, err) = observe(mode);
+            (code, out, without_simd(&err))
+        };
+        let want = plain(&["--no-opt"]);
+        match want.0 {
+            Some(0) if want.2.contains(" live=0") => passed.fetch_add(1, Ordering::Relaxed),
+            Some(101) => trapped.fetch_add(1, Ordering::Relaxed),
+            code => return Err(format!("uscita {code:?}: {}", want.2)),
+        };
+        // La modalità normale usa tutti i thread disponibili. Ogni processo costa:
+        // qui bastano questi confronti, le combinazioni complete sono nei test `ok` e `trap`.
+        // Deve anche entrare davvero nel ciclo vettoriale.
+        let normal = observe(&[]);
+        if normal.2.contains(" simd=") && !normal.2.contains(" simd=0") {
+            vectorized.fetch_add(1, Ordering::Relaxed);
+        }
+        let normal = (normal.0, normal.1, without_simd(&normal.2));
+        if (normal.0, &normal.1) != (want.0, &want.1) || !agrees(&normal.2, &want.2) {
+            return Err(format!("normale: {normal:?} diverso da {want:?}"));
+        }
+        let modes: [&[&str]; 2] = [&["--check-memory", "--threads", "2"], &["--threads", "1"]];
+        for mode in modes {
+            let got = plain(mode);
+            if got != normal {
+                return Err(format!("{mode:?}: {got:?} diverso da {normal:?}"));
+            }
+        }
+        Ok(())
+    });
+    let (passed, trapped) = (passed.into_inner(), trapped.into_inner());
+    println!("programmi casuali: {RANDOM_PROGRAMS}, completati {passed}, in trap {trapped}");
+    assert!(
+        passed >= 100 && trapped >= 50,
+        "{passed} completati, {trapped} in trap"
+    );
+    let vectorized = vectorized.into_inner();
+    println!("nel ciclo vettoriale: {vectorized}");
+    assert!(
+        second_engine() || vectorized >= 50,
+        "solo {vectorized} programmi vettorizzati"
+    );
+}
+
+/// La corsa tra thread non deve cambiare quale trap si vede.
+#[test]
+fn trap_is_deterministic() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trap");
+    for name in ["par_low_wins", "par_nested_trap"] {
+        let f = dir.join(format!("{name}.koli"));
+        let want = text(&koli(&["run", "--threads", "1"], &f).stderr);
+        for threads in ["2", "12"] {
+            for _ in 0..8 {
+                let o = koli(&["run", "--threads", threads], &f);
+                assert_eq!(o.status.code(), Some(101), "{name}");
+                assert_eq!(text(&o.stderr), want, "{name} con {threads} thread");
+            }
+        }
+    }
+}
+
+/// E0510 mostra il percorso fino a `print`.
+#[test]
+fn print_path() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/err");
+    for (name, path) in [
+        ("par_print_call", "show → print"),
+        ("par_print_cycle", "f → g → print"),
+    ] {
+        let o = koli(&["check", "--json"], &dir.join(format!("{name}.koli")));
+        let out = text(&o.stdout);
+        assert!(out.contains(path), "{name}: {out}");
+    }
+}
+
+/// Il massimo di thread ammesso, con il pool davvero creato.
+#[test]
+fn most_threads() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let o = koli(
+        &["run", "--stats", "--threads", "256"],
+        &root.join("bench/koli/matmul_par.koli"),
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout), "687564297\n");
+    assert!(text(&o.stderr).contains(" live=0 "));
+    let f = root.join("tests/trap/par_low_wins.koli");
+    let o = koli(&["run", "--threads", "256"], &f);
+    assert_eq!(o.status.code(), Some(101), "{}", text(&o.stderr));
+    assert_eq!(
+        text(&o.stderr),
+        text(&koli(&["run", "--threads", "1"], &f).stderr)
+    );
+}
+
+/// Trap con blocchi che non terminano mai: si esce con 101 entro 5 secondi.
+#[test]
+fn trap_with_endless_block() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trap");
+    for name in ["par_endless", "par_endless_alloc", "par_endless_three"] {
+        let f = dir.join(format!("{name}.koli"));
+        let want = text(&koli(&["run", "--threads", "1"], &f).stderr);
+        for threads in ["2", "12"] {
+            for _ in 0..5 {
+                let mut command = Command::new(env!("CARGO_BIN_EXE_koli"));
+                command.args(["run", "--threads", threads]).arg(&f);
+                let o = deadline(command, Duration::from_secs(5), name);
+                assert_eq!(o.status.code(), Some(101), "{name} con {threads} thread");
+                assert_eq!(text(&o.stderr), want, "{name} con {threads} thread");
+            }
+        }
+    }
+}
+
+const BIG_FUNCTIONS: u64 = 320;
+
+/// Molte funzioni, alcune oltre il limite di inlining, con chiamate in avanti,
+/// ricorsione e `par for`: le rilocazioni attraversano i thread di compilazione.
+fn big_program(trap: bool) -> String {
+    let mut src = String::new();
+    for k in 0..BIG_FUNCTIONS {
+        let next = (k + 1) % BIG_FUNCTIONS;
+        let far = (k * 7 + 3) % BIG_FUNCTIONS;
+        let body = if k % 3 == 0 {
+            // Grande: non viene integrata.
+            let steps: String = (0..8)
+                .map(|j| format!("    s = (s * {} + {j}) % 100003\n", j + 2))
+                .collect();
+            format!("    var s = x\n{steps}    return s\n")
+        } else if k % 3 == 1 {
+            format!("    return (x % 1000) * {k} + 1\n")
+        } else {
+            format!(
+                "    var a = array(4, x % 100)\n    par for i in 0..4, r in mut a by 1 {{\n        r[0] = r[0] + i + {k}\n    }}\n    return a[0] + a[3]\n"
+            )
+        };
+        src += &format!(
+            "fn fun{k}(x: i64, depth: i64) -> i64 {{\n    if depth > 0 {{\n        return fun{next}(x + 1, depth - 1) + fun{far}(x, 0)\n    }}\n    return g{k}(x)\n}}\nfn g{k}(x: i64) -> i64 {{\n{body}}}\n"
+        );
+    }
+    src += "fn main() {\n    var total = 0\n";
+    for k in 0..BIG_FUNCTIONS {
+        src += &format!("    total = total + fun{k}({k}, 3)\n    print(total)\n");
+        if trap && k == 250 {
+            src += "    let a = array(3, total)\n    print(fun250(a[total % 1000 + 3], 1))\n";
+        }
+    }
+    src + "}\n"
+}
+
+/// Il risultato non dipende da quanti thread compilano.
+#[test]
+fn parallel_compilation() {
+    // I due programmi, e le modalità di ciascuno, girano insieme.
+    std::thread::scope(|s| {
+        for (name, trap, code) in [("big.koli", false, 0), ("big_trap.koli", true, 101)] {
+            s.spawn(move || {
+                let f = temp(name, &big_program(trap));
+                let observe = |mode: &[&str]| {
+                    let o = run(&f, &["run", "--stats"], mode);
+                    (o.status.code(), text(&o.stdout), text(&o.stderr))
+                };
+                let observe = &observe;
+                let modes: [&[&str]; 4] = [&["--threads", "1"], &[], &[], &["--no-opt"]];
+                let got: Vec<_> = std::thread::scope(|t| {
+                    let running: Vec<_> = modes
+                        .iter()
+                        .map(|&mode| t.spawn(move || observe(mode)))
+                        .collect();
+                    running
+                        .into_iter()
+                        .map(|r| r.join().expect("modalità"))
+                        .collect()
+                });
+                let want = &got[0];
+                assert_eq!(want.0, Some(code), "{}", want.2);
+                assert!(trap || want.2.contains(" live=0 "), "{}", want.2);
+                for (mode, got) in modes.iter().zip(&got).skip(1) {
+                    assert_eq!(got, want, "{name} {mode:?}");
+                }
+            });
+        }
+    });
+}
+
+/// `particles` è il benchmark di M4a: stesso risultato di `bench/rust/particles.rs`.
+#[test]
+fn particles() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench/koli/particles.koli");
+    for mode in [&[][..], &["--no-opt"], &["--check-memory"]] {
+        let o = run(&f, &["run", "--stats"], mode);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        assert_eq!(text(&o.stdout), "278281315\n", "{mode:?}");
+        assert!(text(&o.stderr).contains(" live=0 "), "{mode:?}");
+    }
+}
+
+/// Esegue un programma dato come testo, con lo standard input e le opzioni date.
+fn program(name: &str, src: &str, input: &[u8], mode: &[&str]) -> Output {
+    let f = temp(name, src);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_koli"));
+    command.args(["run", "--stats"]).args(mode).arg(&f);
+    let o = deadline_with_input(command, Some(input), limit(), name);
+    assert_eq!(o.status.code(), Some(0), "{name}: {}", text(&o.stderr));
+    o
+}
+
+const MODES: [&[&str]; 3] = [&[], &["--no-opt"], &["--check-memory"]];
+
+/// `read_input` legge tutto, byte per byte, e la seconda volta è vuota.
+#[test]
+fn read_input() {
+    let src = "fn main() {\n    let a = read_input()\n    let b = read_input()\n    print(len(a))\n    print(len(b))\n    print(a)\n}\n";
+    let inputs: [&[u8]; 4] = [b"", b"ciao\n", b"a\r\nb\0c", b"\xff\xfe\x80 z"];
+    for input in inputs {
+        for mode in MODES {
+            let o = program("input.koli", src, input, mode);
+            let mut want = format!("{}\n0\n", input.len()).into_bytes();
+            want.extend_from_slice(input);
+            want.push(b'\n');
+            assert_eq!(o.stdout, want, "{input:?} {mode:?}");
+            assert!(text(&o.stderr).contains(" live=0 "));
+        }
+    }
+    // Una riga spezzata a metà di un carattere esce così com'è.
+    let src = "fn main() {\n    print(slice(\"è\", 0, 1))\n}\n";
+    assert_eq!(program("half.koli", src, b"", &[]).stdout, b"\xc3\n");
+}
+
+/// Quante allocazioni: una per una concatenazione, poche per un accodamento ripetuto.
+#[test]
+fn string_allocations() {
+    let allocs = |name: &str, body: &str, mode: &[&str]| {
+        let src = format!("fn main() {{\n{body}\n}}\n");
+        let err = text(&program(name, &src, b"", mode).stderr);
+        assert!(err.contains(" live=0 "), "{err}");
+        let n = err.strip_prefix("stats allocs=").expect("statistiche");
+        n.split(' ')
+            .next()
+            .and_then(|n| n.parse::<u64>().ok())
+            .expect("numero")
+    };
+    for mode in MODES {
+        assert_eq!(allocs("lit.koli", "let a = \"abc\"\nprint(a)", mode), 0);
+        let one = "let x = \"abcdefgh\" + \"ijklmno\" + \"p\"\nprint(x)";
+        assert_eq!(allocs("one.koli", one, mode), 1, "{mode:?}");
+        // Fino a 15 byte la stringa sta nel valore.
+        let short = "var s = \"ab\" + \"cd\"\ns = s + \"efghijklmno\"\nprint(s + slice(s, 0, 0))\nprint(to_str(123456789012345))";
+        assert_eq!(allocs("short.koli", short, mode), 0, "{mode:?}");
+        // Sul posto (`s` fra gli operandi) finché c'è capacità, poi un blocco nuovo:
+        // uno per il primo accodamento e uno per lo sconfinamento.
+        // Con `s` due volte il totale supera sempre il doppio: un blocco a ogni giro.
+        for (twice, want) in [
+            ("s = s + s\ns = s + s\ns = s + s", 5),
+            ("s = s + \"-\" + s\ns = s + \"+\" + s", 4),
+        ] {
+            let body =
+                format!("var s = \"abcdefghijklmno\" + \"p\"\ns = s + \"q\"\n{twice}\nprint(s)");
+            assert_eq!(allocs("self.koli", &body, mode), want, "{twice} {mode:?}");
+        }
+        // Una stringa corta che cresce oltre i 15 byte ha un blocco suo.
+        let grown = "var s = slice(\"abc\", 1, 2)\ns = s + \"!234567890123456\"\nprint(s)\nprint(slice(\"abc\", 1, 2))";
+        assert_eq!(allocs("grown.koli", grown, mode), 1, "{mode:?}");
+        let out = program(
+            "grown.koli",
+            &format!("fn main() {{\n{grown}\n}}\n"),
+            b"",
+            mode,
+        );
+        assert_eq!(text(&out.stdout), "b!234567890123456\nb\n", "{mode:?}");
+        let big = "var s = \"\"\nfor i in 0..10_000_000 {\ns = s + \"a\"\n}\nprint(len(s))";
+        let n = allocs("append.koli", big, mode);
+        assert!(n < 100, "{n} allocazioni, {mode:?}");
+        // `+=` accoda sul posto come la forma lunga, anche una fetta.
+        let compound = "var s = \"\"\nfor i in 0..100_000 {\ns += \"a\"\ns += slice(s, i, i + 1)\n}\nprint(len(s))";
+        let n = allocs("compound.koli", compound, mode);
+        assert!(n < 100, "{n} allocazioni, {mode:?}");
+    }
+}
+
+/// `words` è il benchmark di M4b: stesso risultato di `bench/rust/words.rs`.
+#[test]
+fn words() {
+    let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench/koli/words.koli");
+    for mode in [
+        &[][..],
+        &["--no-opt"],
+        &["--check-memory"],
+        &["--threads", "1"],
+    ] {
+        let o = run(&f, &["run", "--stats"], mode);
+        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+        assert_eq!(text(&o.stdout), "84 26771134\n", "{mode:?}");
+        // Le parole, tutte di al più 15 byte, non allocano.
+        let allocs: u64 = text(&o.stderr)
+            .split("allocs=")
+            .nth(1)
+            .and_then(|s| s.split(' ').next()?.parse().ok())
+            .expect("statistiche");
+        assert!(allocs < 200_000, "{allocs} allocazioni");
+        assert!(text(&o.stderr).contains(" live=0 "), "{mode:?}");
+    }
+}
+
+/// Un ciclo di `simd_rules`: dichiarazioni, intestazione del `for` e scrittura.
+struct Loop {
+    write: &'static str,
+    /// Vero se il ciclo è ammesso ed entra in quello vettoriale.
+    vector: bool,
+}
+
+/// Esegue `src` e ritorna (codice di uscita, standard output, standard error
+/// senza `simd=N`, `N`).
+fn simd_run(name: &str, src: &str, mode: &[&str]) -> (Option<i32>, String, String, u64) {
+    let o = run(&temp(name, src), &["run", "--stats"], mode);
+    let err = text(&o.stderr);
+    let simd = err
+        .split(" simd=")
+        .nth(1)
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    (o.status.code(), text(&o.stdout), without_simd(&err), simd)
+}
+
+/// Il programma dà con e senza ottimizzazione lo stesso risultato; `N` di `simd=N`.
+/// Dopo un trap non c'è la riga delle statistiche, e `N` vale 0 qualunque cosa sia
+/// successo: per quei casi conta solo il confronto con il codice di uscita e il trap.
+fn simd_same(name: &str, src: &str) -> (Option<i32>, u64) {
+    let fast = simd_run(name, src, &[]);
+    let slow = simd_run(name, src, &["--no-opt"]);
+    let checked = simd_run(name, src, &["--check-memory"]);
+    assert_eq!(slow.3, 0, "{name}: `--no-opt` non vettorizza\n{src}");
+    for other in [&fast, &checked] {
+        assert_eq!(
+            (&other.0, &other.1, &other.2),
+            (&slow.0, &slow.1, &slow.2),
+            "{name}\n{src}"
+        );
+    }
+    (fast.0, fast.3)
+}
+
+/// Quattro array di 16 elementi con valori diversi, alcuni interi e una struct.
+const SIMD_SETUP: &str = "struct P { x: f64 }
+fn fill(a: mut [f64], s: f64) {
+    for i in 0..len(a) {
+        a[i] = to_f64(i) * s + 1.0 / (to_f64(i) + 3.0)
+    }
+}
+fn main() {
+    var a = array(16, 0.0)
+    var b = array(16, 0.0)
+    var c = array(16, 0.0)
+    var d = array(16, 0)
+    var ps = array(16, P(x: 1.0))
+    fill(mut a, 0.1)
+    fill(mut b, -0.7)
+    fill(mut c, 3.3)
+    let k = 1.5
+    let base = 2
+    let two = 2
+    let p = P(x: 2.0)
+";
+
+const SIMD_DUMP: &str = "
+    for i in 0..16 {
+        print(a[i])
+        print(b[i])
+        print(c[i])
+        print(ps[i].x)
+    }
+}
+";
+
+/// Per ogni regola della sezione 2 di `docs/m5.md` un caso ammesso e uno escluso.
+#[test]
+fn simd_rules() {
+    let yes = |write| Loop {
+        write,
+        vector: true,
+    };
+    let no = |write| Loop {
+        write,
+        vector: false,
+    };
+    let loops = [
+        // L'indice: `j`, `base + j` con `j` ultimo, `j + x`.
+        yes("a[j] = b[j]"),
+        yes("a[base + j] = b[j]"),
+        yes("a[base * two + j] = b[j + base]"),
+        yes("a[base - two + base + j] = b[j]"),
+        yes("a[(base - two) * 3 + j] = c[base + 1 + j]"),
+        yes("a[j + two] = b[j]"),
+        yes("a[j + (base - two)] = b[j + base * two]"),
+        no("a[j + base + 1] = b[j]"),
+        no("a[j - 1 + 1] = b[j]"),
+        no("a[j * 1] = b[j]"),
+        no("a[two + j + 0] = b[j]"),
+        no("a[base + j] = b[j + j]"),
+        no("a[d[0] + j] = b[j]"),
+        no("a[len(d) - 16 + j] = b[j]"),
+        no("a[base / 2 + j] = b[j]"),
+        // L'espressione.
+        yes("a[j] = 2.0"),
+        yes("a[j] = k"),
+        yes("a[j] = -b[j]"),
+        yes("a[j] = (b[j] + c[j]) * k - b[j] / c[j] + 0.25"),
+        yes("a[j] = -(k - b[j]) * -1.0"),
+        no("a[j] = p.x"),
+        no("a[j] = b[j] + p.x"),
+        no("a[j] = ps[j].x"),
+        no("a[j] = to_f64(d[j])"),
+        no("a[j] = to_f64(j)"),
+        no("a[j] = b[d[0]]"),
+        no("a[j] = b[0]"),
+        no("a[j] = twice(b[j])"),
+        // La scrittura: un elemento `f64` di un array, uno solo.
+        no("ps[j].x = b[j]"),
+        no("d[j] = d[j] + 1"),
+        no("a[j] = b[j]\n        c[j] = b[j]"),
+        no("if j > 0 {\n            a[j] = b[j]\n        }"),
+        no("let t = b[j]\n        a[j] = t"),
+        // Letture dall'array scritto: solo allo stesso indice.
+        yes("a[j] = a[j] * a[j] + b[j]"),
+        yes("a[base + j] = a[base + j] + b[j]"),
+        // La forma con `+=` e simili è ammessa come quella lunga.
+        yes("a[j] += b[j]"),
+        yes("a[base * two + j] *= k"),
+        yes("a[j + two] -= b[j] / c[j]"),
+        no("a[d[0] + j] += b[j]"),
+        no("a[base + j] = a[j] + b[j]"),
+        no("a[j] = a[j + 1]"),
+        no("a[j + 1] = a[j] + b[j]"),
+        // Un altro indice dello stesso array è ammesso se a tempo di esecuzione
+        // la zona è la stessa (`base == two`) o separata.
+        yes("a[base + j] = a[two + j] + b[j]"),
+        yes("a[j] = a[j + 8] + b[j]"),
+        no("a[j] = a[j + 7] + b[j]"),
+        no("a[j + 7] = a[j] * 2.0"),
+    ];
+    // Un thread per caso: ognuno avvia tre processi.
+    let check = |n: usize, l: &Loop| {
+        let src = format!(
+            "fn twice(x: f64) -> f64 {{\n    return x * 2.0\n}}\n{SIMD_SETUP}    for j in 0..8 {{\n        {}\n    }}{SIMD_DUMP}",
+            l.write
+        );
+        let (code, simd) = simd_same(&format!("simd_rule{n}.koli"), &src);
+        assert_eq!(code, Some(0), "{}", l.write);
+        assert_eq!(simd, simd_count(u64::from(l.vector)), "{}", l.write);
+    };
+    std::thread::scope(|s| {
+        for (n, l) in loops.iter().enumerate() {
+            let check = &check;
+            s.spawn(move || check(n, l));
+        }
+    });
+}
+
+/// Lunghezze, basi ai limiti, accessi che escono di un solo elemento.
+#[test]
+fn simd_limits() {
+    let program = |body: &str| format!("{SIMD_SETUP}{body}{SIMD_DUMP}");
+    // I casi si raccolgono e poi si eseguono in parallelo: (nome, sorgente, atteso).
+    let mut cases: Vec<(String, String, (Option<i32>, u64))> = Vec::new();
+    let mut case = |name: &str, src: String, want| cases.push((name.to_string(), src, want));
+    // Da 0 a 9 giri: sotto 4 resta il ciclo normale.
+    for giri in 0..10 {
+        let src = program(&format!(
+            "    for j in 3..{} {{\n        a[j] = b[j] * k\n    }}",
+            3 + giri
+        ));
+        let want = (Some(0), u64::from(giri >= 4));
+        case(&format!("simd_len{giri}.koli"), src, want);
+    }
+    // Basi negative con `lo` che le compensa.
+    let src = program("    let m = -5\n    for j in 5..13 {\n        a[m + j] = b[j + m]\n    }");
+    case("simd_negative.koli", src, (Some(0), 1));
+    // Intervallo vuoto o invertito, anche agli estremi di `i64`.
+    let src = program(
+        "    for j in 9223372036854775807..-9223372036854775808 {\n        a[j] = k\n    }",
+    );
+    case("simd_reversed.koli", src, (Some(0), 0));
+    // Un solo elemento fuori, alla fine e all'inizio, per ogni resto da 0 a 3.
+    for rest in 0..4 {
+        let giri = 8 + rest;
+        for (n, write) in ["a[base + j] = b[j]", "c[j] = a[base + j]"]
+            .iter()
+            .enumerate()
+        {
+            let inside = program(&format!(
+                "    let from = 14 - {giri}\n    for j in from..14 {{\n        {write}\n    }}"
+            ));
+            let name = format!("simd_edge{n}_{rest}.koli");
+            case(&name, inside, (Some(0), 1));
+            let beyond = program(&format!(
+                "    let from = 15 - {giri}\n    for j in from..15 {{\n        {write}\n    }}"
+            ));
+            let name = format!("simd_beyond{n}_{rest}.koli");
+            case(&name, beyond, (Some(101), 0));
+        }
+        for (n, write) in ["a[j - 0 + j] = b[j]", "a[m + j] = b[j]", "c[j] = a[j + m]"]
+            .iter()
+            .enumerate()
+            .skip(1)
+        {
+            let before = program(&format!(
+                "    let m = -1\n    for j in 0..{giri} {{\n        {write}\n    }}"
+            ));
+            let name = format!("simd_before{n}_{rest}.koli");
+            case(&name, before, (Some(101), 0));
+        }
+    }
+    // Base che va in overflow: nel prodotto, nella somma con `lo` e con `hi`.
+    for (n, (setup, write, range)) in [
+        (
+            "let big = 4611686018427387904",
+            "a[big * 4 + j] = b[j]",
+            "0..8",
+        ),
+        (
+            "let big = 9223372036854775807",
+            "a[big + 1 + j] = b[j]",
+            "0..8",
+        ),
+        ("let big = 9223372036854775807", "a[big + j] = b[j]", "1..9"),
+        ("let big = 9223372036854775800", "a[big + j] = b[j]", "0..8"),
+        ("let big = 9223372036854775807", "a[j + big] = b[j]", "1..9"),
+        (
+            "let big = -9223372036854775807",
+            "a[big - 2 + j] = b[j]",
+            "0..8",
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let src = program(&format!(
+            "    {setup}\n    for j in {range} {{\n        {write}\n    }}"
+        ));
+        let name = format!("simd_overflow{n}.koli");
+        case(&name, src, (Some(101), 0));
+    }
+    // Il trap avviene dopo le stesse iterazioni anche con un valore che ne ha uno.
+    let src =
+        program("    var zero = 0\n    for j in 0..8 {\n        a[1 / zero + j] = b[j]\n    }");
+    case("simd_divide.koli", src, (Some(101), 0));
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                while let Some((name, src, want)) = cases.get(next.fetch_add(1, Ordering::Relaxed))
+                {
+                    let want = (want.0, simd_count(want.1));
+                    assert_eq!(simd_same(name, src), want, "{name}");
+                }
+            });
+        }
+    });
+}
+
+/// Valori speciali, `par for` e funzioni integrate.
+#[test]
+fn simd_values() {
+    let src = "fn scale(out: mut [f64], a: [f64], k: f64) {
+    for j in 0..len(a) {
+        out[j] = a[j] * k
+    }
+}
+fn main() {
+    var a = array(8, 0.0)
+    a[1] = -0.0
+    a[2] = 1.0 / 0.0
+    a[3] = -1.0 / 0.0
+    a[4] = 0.0 / 0.0
+    a[5] = 5e
+    var b = array(8, 0.0)
+    scale(mut b, a, -1.0)
+    for j in 0..8 {
+        print(b[j])
+    }
+    for j in 0..8 {
+        b[j] = -a[j]
+    }
+    for j in 0..8 {
+        print(b[j])
+    }
+    for j in 0..8 {
+        b[j] = a[j] / a[j] - a[j]
+    }
+    for j in 0..8 {
+        print(b[j])
+    }
+    var grid = array(64, 0.0)
+    par for i in 0..8, row in mut grid by 8 {
+        for j in 0..8 {
+            row[j] = row[j] + a[j] * to_f64(i)
+        }
+        let x = to_f64(i)
+        for j in 0..len(row) {
+            row[j] = row[j] * x + a[j]
+        }
+    }
+    for j in 0..64 {
+        print(grid[j])
+    }
+}
+"
+    .replace("a[5] = 5e", "a[5] = 0.1");
+    // `scale`, due cicli in `main` e, in ognuno degli 8 giri del `par for`, il
+    // secondo: il primo ha una conversione.
+    assert_eq!(
+        simd_same("simd_values.koli", &src),
+        (Some(0), simd_count(11))
+    );
+    for threads in ["1", "2", "12"] {
+        let got = simd_run("simd_values.koli", &src, &["--threads", threads]);
+        assert_eq!(
+            (got.0, got.3),
+            (Some(0), simd_count(11)),
+            "{threads} thread"
+        );
+    }
+}
+
+/// Stringhe a cavallo fra le due parole (7, 8) e fra valore e blocco (15, 16), con byte 0
+/// e 255 presi dallo standard input, per ogni operazione.
+#[test]
+fn short_strings() {
+    const LENS: [usize; 8] = [0, 1, 7, 8, 14, 15, 16, 17];
+    let input: &[u8] = b"\x00\xff234567\x00\xffabcdef\x00\xff";
+    let src = "struct W {
+    s: str,
+    n: i64,
+}
+fn check(all: str, n: i64, m: i64) {
+    let s = slice(all, 0, n)
+    let t = slice(all, 0, m)
+    let cat = slice(all, 0, n / 2) + slice(all, n / 2, n)
+    var grown = \"\"
+    for i in 0..n {
+        grown = grown + slice(all, i, i + 1)
+    }
+    var sliced = slice(all, 0, n / 3)
+    sliced = sliced + slice(all, n / 3, n)
+    print(s)
+    print(len(s))
+    print(s == cat)
+    print(s != grown)
+    print(s == sliced)
+    print(s == t)
+    print(s != t)
+    print(s < t)
+    print(s <= t)
+    print(s > t)
+    print(s >= t)
+    print(s == all)
+    for i in 0..len(s) {
+        print(s[i])
+    }
+    var a = array(2, s)
+    a[1] = a[1] + t
+    var w = W(s: s, n: m)
+    w.s = w.s + t
+    var ws = array(2, w)
+    print(a[0] == s)
+    print(a[1])
+    print(len(ws[1].s))
+    print(ws[1].s == a[1])
+    let first = ws[0].s
+    print(first[0 * ws[0].n] + len(a[0]))
+}
+fn main() {
+    let all = read_input()
+    let lens = array(8, 0)
+    var ls = copy(lens)
+    ls[1] = 1
+    ls[2] = 7
+    ls[3] = 8
+    ls[4] = 14
+    ls[5] = 15
+    ls[6] = 16
+    ls[7] = 17
+    for i in 0..8 {
+        for j in 0..8 {
+            if ls[i] > 0 {
+                check(all, ls[i], ls[j])
+            }
+        }
+    }
+    var parts = array(64, \"\")
+    par for i in 0..8, row in mut parts by 8 {
+        for j in 0..8 {
+            var p = slice(all, 0, ls[i])
+            p = p + slice(all, 0, ls[j])
+            row[j] = p
+        }
+    }
+    for i in 0..len(parts) {
+        print(parts[i])
+    }
+}
+";
+    let mut want = Vec::new();
+    let mut line = |bytes: &[u8]| {
+        want.extend_from_slice(bytes);
+        want.push(b'\n');
+    };
+    for n in LENS {
+        for m in LENS {
+            if n == 0 {
+                continue;
+            }
+            let (s, t) = (&input[..n], &input[..m]);
+            line(s);
+            line(n.to_string().as_bytes());
+            for b in [
+                true,
+                false,
+                true,
+                s == t,
+                s != t,
+                s < t,
+                s <= t,
+                s > t,
+                s >= t,
+                s == input,
+            ] {
+                line(b.to_string().as_bytes());
+            }
+            for &b in s {
+                line(b.to_string().as_bytes());
+            }
+            let joined = [s, t].concat();
+            line(b"true");
+            line(&joined);
+            line((n + m).to_string().as_bytes());
+            line(b"true");
+            line((usize::from(s[0]) + n).to_string().as_bytes());
+        }
+    }
+    for n in LENS {
+        for m in LENS {
+            line(&[&input[..n], &input[..m]].concat());
+        }
+    }
+    let mut modes = MODES.to_vec();
+    modes.push(&["--threads", "1"]);
+    modes.push(&["--threads", "3", "--check-memory"]);
+    for mode in modes {
+        let o = program("short_strings.koli", src, input, mode);
+        assert!(o.stdout == want, "{mode:?}: {:?}", text(&o.stdout));
+        assert!(text(&o.stderr).contains(" live=0 "), "{mode:?}");
+    }
+}
+
+/// I programmi con dati annidati scritti da un modello (`bench/ai/m7`), così come
+/// sono.
+#[test]
+fn nested_programs() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench/ai/m7/koli");
+    let six = "3: the fox the dog and\n4: over lazy\n5: quick brown jumps again again\n";
+    for (name, want) in [
+        ("n01", "0\n135\n"),
+        ("n02", "200\n6\n"),
+        ("n03", "21\n4\nroot a c d e b\n"),
+        ("n04", "5\n"),
+        ("n05", "95\n1006\n"),
+        ("n06", six),
+        ("n07", "184\n"),
+        ("n08", "3.25\n1.5\n"),
+    ] {
+        let f = dir.join(format!("{name}.koli"));
+        for mode in MODES {
+            let o = run(&f, &["run", "--stats"], mode);
+            assert_eq!(o.status.code(), Some(0), "{name}: {}", text(&o.stderr));
+            assert_eq!(text(&o.stdout), want, "{name} {mode:?}");
+            assert!(text(&o.stderr).contains(" live=0 "), "{name} {mode:?}");
+        }
+    }
+    // L'esercizio della consegna 1 di M7b.
+    let f = dir.join("../../m7b/koli/e06.koli");
+    for mode in MODES {
+        let o = run(&f, &["run", "--stats"], mode);
+        assert_eq!(o.status.code(), Some(0), "e06: {}", text(&o.stderr));
+        assert_eq!(text(&o.stdout), "2 3 2\nverde\n", "e06 {mode:?}");
+        assert!(text(&o.stderr).contains(" live=0 "), "e06 {mode:?}");
+    }
+}
+
+/// Accodare a un campo, a un elemento o a un parametro `mut` non copia la
+/// stringa a ogni giro: i blocchi allocati crescono con il logaritmo dei giri.
+#[test]
+fn appends_to_places_in_place() {
+    let src = r#"
+struct P { text: str }
+fn add(s: mut str) {
+    s += "cd"
+}
+fn main() {
+    var p = P(text: "")
+    var rows = ["", ""]
+    var whole = ""
+    for i in 0..20000 {
+        p.text += "ab"
+        rows[i % 2] = rows[i % 2] + "x"
+        add(mut whole)
+    }
+    print(len(p.text), " ", len(rows[0]), " ", len(whole))
+}
+"#;
+    for mode in MODES {
+        let o = program("append_places.koli", src, b"", mode);
+        assert_eq!(text(&o.stdout), "40000 10000 40000\n", "{mode:?}");
+        let (allocs, stats) = split_allocs(text(&o.stderr).trim());
+        assert!(allocs < 100, "{mode:?}: {allocs} blocchi");
+        assert!(stats.contains(" live=0"), "{mode:?}: {stats}");
+    }
+}
+
+/// Ciò che il solo codice del primo errore non dice: quanti errori, e se il
+/// consiglio è di quelli che risolvono.
+#[test]
+fn diagnostics_that_can_be_followed() {
+    let check = |name: &str, src: &str| {
+        let o = koli(&["check"], &temp(name, src));
+        assert_eq!(o.status.code(), Some(1), "{name}");
+        text(&o.stderr)
+    };
+    // Dopo E0302 il nome vale per la variabile nuova: nessun errore a cascata.
+    let taken = check(
+        "taken.koli",
+        "fn total() -> i64 {\n    return 1\n}\nfn main() {\n    var total = 0\n    total += 5\n    print(total)\n    let n = 3\n    print(n)\n    let n = \"abc\"\n    print(n + \"d\")\n}\n",
+    );
+    assert_eq!(taken.matches("error[").count(), 2, "{taken}");
+    assert_eq!(taken.matches("error[E0302]").count(), 2, "{taken}");
+    // Per un parametro e una variabile di ciclo si propone un nome nuovo.
+    let fixed = check(
+        "fixed.koli",
+        "fn f(x: i64) {\n    x = 1\n    for i in 0..3 {\n        i = 2\n    }\n}\nfn main() {\n}\n",
+    );
+    for help in ["`var x2 = x`", "`var i2 = i`"] {
+        assert!(fixed.contains(help), "{fixed}");
+    }
+    // I rami mancanti di E0701 si possono incollare: un campo che si chiama come
+    // qualcosa di visibile riceve un nome libero.
+    let missing = check(
+        "missing.koli",
+        "enum E {\n    a,\n    b(print: i64, n: i64),\n}\nfn main() {\n    let n = 1\n    match E.a {\n        a => print(n)\n    }\n}\n",
+    );
+    assert!(missing.contains("b(print2, n2) => ..."), "{missing}");
+    // Un nome di ramo non si ridichiara: l'aiuto ne propone uno nuovo.
+    let arm = check(
+        "arm.koli",
+        "enum E {\n    a(n: i64, v: [i64]),\n}\nfn main() {\n    match E.a(1, [2]) {\n        a(n, v) => {\n            n = 2\n            push(mut v, 3)\n        }\n    }\n}\n",
+    );
+    for help in ["`var n2 = n`", "`var v2 = copy(v)`"] {
+        assert!(arm.contains(help), "{arm}");
+    }
+    // `push` su un prestito: copiarlo o modificare la radice, non `var b`.
+    let lent = check(
+        "lent.koli",
+        "fn main() {\n    var g = [[1]]\n    let b = g[0]\n    push(mut b, 5)\n}\n",
+    );
+    assert!(
+        lent.contains("error[E0507]") && lent.contains("`var x = copy(b)`, o modifica `g`"),
+        "{lent}"
+    );
+    // `var` su un posto è un errore solo: modificare il nome non ne aggiunge un altro.
+    for (form, rest) in [
+        ("if var e = b.a {\n push(mut e, 1)\n }", ""),
+        ("while var e = b.a {\n push(mut e, 1)\n break\n }", ""),
+        ("var e = b.a else {\n return\n }", "push(mut e, 1)"),
+    ] {
+        let src = format!(
+            "struct Box {{\n a: [i64]?,\n}}\nfn f(b: mut Box) {{\n {form}\n {rest}\n}}\nfn main() {{\n}}\n"
+        );
+        let once = check("place.koli", &src);
+        assert_eq!(once.matches("error[").count(), 1, "{once}");
+        assert!(once.contains("error[E0515]"), "{once}");
+    }
+}
+
+/// L'accodamento sul posto non sposta il trap: resta sulla lettura a destra.
+#[test]
+fn append_keeps_the_trap_position() {
+    let src = "fn main() {\n    var rows = [\"a\"]\n    rows[9] = rows[9] + \"x\"\n}\n";
+    for mode in MODES {
+        let o = run(&temp("append_trap.koli", src), &["run"], mode);
+        let err = text(&o.stderr);
+        assert!(err.contains(":3:15: "), "{mode:?}: {err}");
+    }
+}
+
+/// LLVM calcola in un colpo cicli che altrimenti durerebbero anni: l'overflow di un
+/// contatore, che lì diventa raggiungibile, deve restare un trap. Con Cranelift
+/// il programma non finirebbe, quindi si prova solo il secondo motore.
+#[test]
+fn counter_overflow_second_engine() {
+    if !second_engine() {
+        return;
+    }
+    let endless = temp(
+        "contatore.koli",
+        "fn main() {\nvar c = 0\nfor i in 0..1152921504606846976 {\nc = c + 16\n}\nprint(c)\n}\n",
+    );
+    let o = run(&endless, &["run"], &[]);
+    assert_eq!(o.status.code(), Some(101));
+    assert!(
+        text(&o.stderr).starts_with("trap[T01]"),
+        "{}",
+        text(&o.stderr)
+    );
+}
+
+/// Un errore che arriva in fondo a `main` si scrive su stderr, dopo ciò che il
+/// programma aveva già stampato, ed esce con 1.
+#[test]
+fn an_error_from_main() {
+    let cases = [
+        (
+            "fn f() -> i64! {\n    fail \"non trovato\"\n}\nfn main() {\n    print(\"prima\")\n    let x = try f()\n    print(x)\n}\n",
+            "errore: non trovato\n",
+        ),
+        (
+            "fn main() {\n    let why = \"direttamente, con un testo lungo\"\n    print(\"prima\")\n    fail why\n}\n",
+            "errore: direttamente, con un testo lungo\n",
+        ),
+    ];
+    for (src, want) in cases {
+        for mode in MODES {
+            let o = run(&temp("main_fails.koli", src), &["run"], mode);
+            assert_eq!(o.status.code(), Some(1), "{mode:?}");
+            assert_eq!(text(&o.stdout), "prima\n", "{mode:?}");
+            assert_eq!(text(&o.stderr), want, "{mode:?}");
+        }
+    }
+}
+
+/// Valori intorno alle potenze di due, dove la versione veloce dei cicli toglie
+/// i controlli: stesso risultato o stesso trap, codice, riga e colonna.
+#[test]
+fn bounds_differential() {
+    let count = std::env::var("KOLI_BOUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3000u64);
+    let files: Vec<PathBuf> = (0..count)
+        .map(|seed| temp(&format!("bounds{seed}.koli"), &bounds::program(seed)))
+        .collect();
+    let (passed, trapped) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    parallel(files, |f| {
+        let observe = |mode: &[&str]| {
+            let o = run(f, &["run", "--threads", "2"], mode);
+            (o.status.code(), text(&o.stdout), text(&o.stderr))
+        };
+        let want = observe(&["--no-opt"]);
+        match want.0 {
+            Some(0) => passed.fetch_add(1, Ordering::Relaxed),
+            Some(101) => trapped.fetch_add(1, Ordering::Relaxed),
+            code => return Err(format!("uscita {code:?}: {}", want.2)),
+        };
+        let got = observe(&[]);
+        if got != want {
+            return Err(format!("{got:?} diverso da {want:?}"));
+        }
+        Ok(())
+    });
+    let (passed, trapped) = (passed.into_inner(), trapped.into_inner());
+    println!("programmi al confine: {count}, completati {passed}, in trap {trapped}");
+    assert!(passed * 4 >= count as usize && trapped * 8 >= count as usize);
+}

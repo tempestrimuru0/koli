@@ -1,0 +1,7 @@
+// T03
+struct P { x: i64 }
+fn main() {
+    var a = array(1, P(x: 1))
+    let x = pop(mut a)
+    let y = pop(mut a)
+}

@@ -1,0 +1,6 @@
+// T06
+fn main() {
+    var c = array(0, 0)
+    par for i in 0..0, r in mut c by 0 {
+    }
+}

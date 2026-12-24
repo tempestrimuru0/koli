@@ -1,0 +1,8 @@
+// E0403
+enum C {
+    x,
+    y,
+}
+fn main() {
+    print(C.x < C.y)
+}

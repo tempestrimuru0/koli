@@ -1,0 +1,9 @@
+// E0201
+enum E {
+    a(x: i64),
+}
+fn main() {
+    match E.a(1) {
+        a(x,) => print(x)
+    }
+}

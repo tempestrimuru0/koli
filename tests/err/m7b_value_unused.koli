@@ -1,0 +1,6 @@
+// E0405
+fn main() {
+    match 1 {
+        else => 2 + 2
+    }
+}

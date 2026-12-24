@@ -1,0 +1,79 @@
+// `enum` dentro `enum` e dentro struct, in array, copiati in profondità e
+// passati con `mut`: i posti non usati restano vuoti.
+enum Leaf {
+    nil,
+    word(w: str, seen: [str]),
+}
+
+enum Box {
+    one(x: Leaf, k: i64),
+    two(a: str, b: Leaf),
+    zero,
+}
+
+enum Light {
+    off,
+    on,
+}
+
+struct Shelf {
+    boxes: [Box],
+    light: Light,
+}
+
+fn word(k: i64) -> Leaf {
+    return Leaf.word("una parola abbastanza lunga " + to_str(k), ["vista lunga " + to_str(k)])
+}
+
+fn size(b: Box) -> i64 {
+    return match b {
+        one(x, k) => {
+            match x {
+                nil => return k
+                word(w, seen) => return len(w) + len(seen) + k
+            }
+        }
+        two(a, c) => {
+            match c {
+                nil => return len(a)
+                word(w, _) => return len(a) + len(w)
+            }
+        }
+        zero => 0
+    }
+}
+
+fn total(s: Shelf) -> i64 {
+    var t = 0
+    for b in s.boxes {
+        t += size(b)
+    }
+    return t
+}
+
+fn flip(s: mut Shelf) {
+    s.light = match s.light {
+        off => Light.on
+        on => Light.off
+    }
+    push(mut s.boxes, Box.two("aggiunta molto lunga", word(9)))
+}
+
+fn main() {
+    var s = Shelf(boxes: [Box.zero, Box.one(word(1), 10), Box.one(Leaf.nil, 7)], light: Light.off)
+    let before = copy(s)
+    flip(mut s)
+    print(total(before), " ", total(s), " ", s.light == Light.on, " ", before.light == Light.on)
+    s.boxes[0] = copy(s.boxes[3])
+    s.boxes[1] = Box.zero
+    s.boxes[3] = Box.one(Leaf.nil, 1)
+    print(total(s), " ", total(before))
+    var many = array(3, copy(before.boxes[1]))
+    many[2] = Box.two("due", Leaf.nil)
+    var t = 0
+    for b in many {
+        t += size(b)
+    }
+    let last = size(pop(mut many))
+    print(t, " ", last, " ", len(many))
+}

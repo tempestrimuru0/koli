@@ -1,0 +1,62 @@
+struct W { t: str, n: i64 }
+
+fn words() -> [str] {
+    var a = array(0, "")
+    for i in 0..10 {
+        push(mut a, "w" + to_str(i))
+    }
+    return a
+}
+
+fn joined(a: [str]) -> str {
+    var s = ""
+    for i in 0..len(a) {
+        s = s + a[i]
+    }
+    return s
+}
+
+fn main() {
+    var a = words()
+    print(joined(a))
+    let last = pop(mut a)
+    print(last)
+    let b = copy(a)
+    var x = ""
+    x = pop(mut a)
+    a[0] = x + x
+    print(joined(a))
+    print(joined(b))
+    // `array` con un valore posseduto, anche di lunghezza zero
+    let p = "p"
+    let nothing = array(0, p + p)
+    var grown = array(0, W(t: p + "q", n: 0))
+    print(len(nothing) + len(grown))
+    push(mut grown, W(t: p + "r", n: 1))
+    let e = pop(mut grown)
+    push(mut grown, e)
+    let g = grown[0]
+    push(mut grown, g)
+    print(grown[1].t + grown[0].t)
+    let many = array(5, p + "!")
+    print(joined(many))
+    var c = array(0, "")
+    push(mut c, p)
+    push(mut c, "lit")
+    var i = 0
+    while i < 6 {
+        var tmp = copy(c)
+        i = i + 1
+        if i == 2 {
+            continue
+        }
+        if i == 4 {
+            break
+        }
+        push(mut c, joined(tmp))
+    }
+    print(len(c))
+    print(len(c[len(c) - 1]))
+    print(a[0] == b[0])
+    print(len(a[1]))
+}

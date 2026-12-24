@@ -1,0 +1,8 @@
+// E0513 6:5
+fn main() {
+    var g = [[1], [2]]
+    let r = g[0]
+    let s = r
+    g[0][0] = 3
+    print(s[0])
+}

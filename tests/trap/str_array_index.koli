@@ -1,0 +1,5 @@
+// T03
+fn main() {
+    let a = array(1, "a" + "b")
+    print(a[1])
+}

@@ -1,0 +1,63 @@
+fn fill(r: mut [i64], v: i64) {
+    for i in 0..len(r) {
+        r[i] = v
+    }
+}
+
+fn total(a: [i64]) -> i64 {
+    var s = 0
+    for i in 0..len(a) {
+        s = s + a[i]
+    }
+    return s
+}
+
+fn twice(a: [i64]) -> [i64] {
+    var t = array(len(a), 0)
+    for i in 0..len(a) {
+        t[i] = a[i] * 2
+    }
+    return t
+}
+
+// `c` è un parametro `mut`; `base` un parametro in sola lettura.
+fn run(c: mut [i64], base: [i64], n: i64) {
+    let extra = array(4, 1)
+    var offset = 0
+    offset = 0
+    par for i in 0..n, row in mut c by 2 {
+        // Variabili e array propri, liberati a ogni giro, anche con `continue`.
+        var tmp = array(3, i % 100)
+        if i % 2 == 0 {
+            let more = copy(tmp)
+            fill(mut row, total(more) / 3 + offset)
+            continue
+        }
+        tmp = twice(tmp)
+        var k = 0
+        while true {
+            let inner = array(1, extra[0])
+            k = k + inner[0]
+            if k < 3 {
+                continue
+            }
+            break
+        }
+        fill(mut row, tmp[0] / 2 + k - 3 + base[0])
+    }
+}
+
+fn main() {
+    var c = array(1000, 0)
+    let base = array(1, 0)
+    run(mut c, base, 500)
+    var first = 0
+    var second = 0
+    for i in 0..500 {
+        first = first + c[2 * i]
+        second = second + c[2 * i + 1]
+    }
+    print(first)
+    print(second)
+    print(len(c) / 2)
+}

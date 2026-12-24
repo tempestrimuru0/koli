@@ -1,0 +1,11 @@
+// `is_i64` e `is_f64` dicono se `parse_*` riuscirebbe.
+fn show(s: str) {
+    print(s, " ", (parse_i64(s) != none), " ", (parse_f64(s) != none))
+}
+fn main() {
+    for s in ["0", "-7", "12345678", "9223372036854775807", "9223372036854775808", "1_000", "1.5",
+        "-inf", "NaN", "1e5", "+1", "", "-", "abc", " 1"] {
+        show(s)
+    }
+    print((parse_i64("12" + "3456789") != none))
+}

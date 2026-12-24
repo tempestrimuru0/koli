@@ -1,0 +1,6 @@
+// E0604
+fn main() {
+    return match 1 {
+        else => 2
+    }
+}

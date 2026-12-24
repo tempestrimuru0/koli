@@ -1,0 +1,41 @@
+// Regola 5c: nella chiamata che modifica `a`, `a` si può usare per calcolare gli
+// altri argomenti: un valore calcolato non dipende più da `a`.
+struct W {
+    text: str,
+}
+struct L {
+    rows: [str],
+    all: str,
+}
+fn replace(a: mut [W], s: str) {
+    a = []
+    push(mut a, W(text: s + " (di prima)"))
+}
+fn take(a: mut [i64], b: [i64]) {
+    a = []
+    for v in b {
+        push(mut a, v + 1)
+    }
+}
+fn main() {
+    var a = [W(text: "una stringa abbastanza lunga")]
+    replace(mut a, slice(a[0].text, 0, 13))
+    print(a[0].text)
+    var g = [[1, 2]]
+    for i in 0..40 {
+        push(mut g, copy(g[0]))
+        push(mut g[len(g) - 1], i)
+    }
+    print(len(g), " ", g[40][2])
+    var l = L(rows: [], all: "un testo lungo e condiviso")
+    push(mut l.rows, "x " + l.all)
+    for i in 0..20 {
+        push(mut l.rows, l.rows[i] + ".")
+        push(mut l.rows, slice(l.rows[0], 0, 9))
+    }
+    print(len(l.rows), " ", l.rows[1])
+    print(l.rows[40])
+    var n = [1, 2]
+    take(mut n, copy(n))
+    print(n[0], n[1])
+}

@@ -1,0 +1,36 @@
+fn main() {
+    var squares = array(5, 0)
+    par for i in 0..5, cell in mut squares by 1 {
+        cell[0] = i * i
+    }
+    for i in 0..len(squares) {
+        print(squares[i])
+    }
+
+    // `by` maggiore di 1 e inizio diverso da zero: `i - inizio` sceglie la parte.
+    var grid = array(6, 0)
+    par for i in 10..13, row in mut grid by 2 {
+        row[0] = i
+        row[len(row) - 1] = row[0] + len(row) - 2
+    }
+    print(len(grid) / 2)
+    print(grid[0] - grid[1])
+    print(grid[0])
+    print(grid[2])
+    print(grid[4])
+    print(grid[4] + 1)
+
+    var flags = array(100, false)
+    par for i in 0..100, f in mut flags by 1 {
+        f[0] = i % 2 == 0
+    }
+    print(flags[98])
+    print(flags[99])
+
+    var xs = array(2, 0.0)
+    let scale = 2.5
+    par for i in 0..2, x in mut xs by 1 {
+        x[0] = to_f64(i) * scale
+    }
+    print(xs[1])
+}

@@ -1,0 +1,6 @@
+// E0513 5:34
+fn main() {
+    var g = [[1], [2]]
+    let r = g[0]
+    g[1][0] = r[0] + len(pop(mut g))
+}

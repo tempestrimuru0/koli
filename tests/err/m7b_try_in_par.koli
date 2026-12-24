@@ -1,0 +1,12 @@
+// E0605
+fn f() -> i64! {
+    return 1
+}
+fn h() -> ! {
+    var a = [0]
+    par for i in 0..1, p in mut a by 1 {
+        let x = try f()
+    }
+}
+fn main() {
+}

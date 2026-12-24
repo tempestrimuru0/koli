@@ -1,0 +1,51 @@
+// Liste di adiacenza, coda, visita: `push` su un elemento annidato.
+struct Node {
+    edges: [i64],
+    label: str,
+}
+fn degree(nodes: [Node]) -> i64 {
+    var best = 0
+    for n in nodes {
+        if len(n.edges) > best {
+            best = len(n.edges)
+        }
+    }
+    return best
+}
+fn reach(nodes: [Node], from: i64) -> i64 {
+    var seen = array(len(nodes), false)
+    var queue = [from]
+    seen[from] = true
+    var head = 0
+    while head < len(queue) {
+        let u = queue[head]
+        head += 1
+        for v in nodes[u].edges {
+            if not seen[v] {
+                seen[v] = true
+                push(mut queue, v)
+            }
+        }
+    }
+    return len(queue)
+}
+fn main() {
+    var nodes: [Node] = []
+    for i in 0..300 {
+        push(mut nodes, Node(edges: [], label: "nodo numero " + to_str(i)))
+    }
+    for i in 0..299 {
+        push(mut nodes[i].edges, (i * 7 + 1) % 300)
+        push(mut nodes[(i * 11 + 3) % 300].edges, i)
+    }
+    print(degree(nodes), " ", reach(nodes, 0), " ", nodes[299].label)
+    var groups: [[str]] = []
+    for k in 0..3 {
+        push(mut groups, [])
+    }
+    for i in 0..len(nodes) {
+        push(mut groups[i % 3], nodes[i].label)
+    }
+    sort(mut groups[1])
+    print(groups[1][0], " | ", (index_of(groups[1], "nodo numero 4") else -1), " ", len(groups[2]))
+}

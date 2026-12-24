@@ -1,0 +1,29 @@
+// Mandelbrot 1200x1200, max 300 iterazioni, con par for (una riga per giro). Stampa la somma delle iterazioni.
+fn main() {
+    let input = split(read_input(), "\n")
+    let w = parse_i64(input[0]) else 0
+    let h = parse_i64(input[1]) else 0
+    let maxit = parse_i64(input[2]) else 0
+    var img = array(w * h, 0)
+    par for y in 0..h, row in mut img by w {
+        for x in 0..w {
+            let cx = -2.0 + 3.0 * to_f64(x) / to_f64(w)
+            let cy = -1.2 + 2.4 * to_f64(y) / to_f64(h)
+            var zr = 0.0
+            var zi = 0.0
+            var it = 0
+            while it < maxit and zr * zr + zi * zi <= 4.0 {
+                let t = zr * zr - zi * zi + cx
+                zi = 2.0 * zr * zi + cy
+                zr = t
+                it = it + 1
+            }
+            row[x] = it
+        }
+    }
+    var total = 0
+    for i in 0..w * h {
+        total = total + img[i]
+    }
+    print(total)
+}

@@ -1,0 +1,6 @@
+// E0302
+struct A { x: i64 }
+fn A() {
+}
+fn main() {
+}

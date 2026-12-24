@@ -1,0 +1,4 @@
+// E0402
+fn main() {
+    print(to_str(1, 2))
+}

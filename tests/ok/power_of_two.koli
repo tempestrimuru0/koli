@@ -1,0 +1,18 @@
+// `x % 2^k` confrontato con 0, anche di numeri negativi, e divisori che non sono potenze.
+fn show(x: i64) {
+    print(x % 2 == 0)
+    print(x % 2 != 0)
+    print(x % 8 == 0)
+    print(x % 1 != 0)
+    print(x % 6 == 0)
+    print(x % 8 == 1)
+    print(x % -4 == 0)
+    print(x % 4611686018427387904 == 0)
+}
+fn main() {
+    for x in -9..10 {
+        show(x)
+    }
+    show(9223372036854775807)
+    show(-9223372036854775808)
+}

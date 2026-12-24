@@ -1,0 +1,17 @@
+fn main() {
+    var nothing = array(0, 0)
+    par for i in 0..0, r in mut nothing by 3 {
+        r[0] = 1
+    }
+    print(len(nothing))
+    par for i in 5..2, r in mut nothing by 1 {
+        r[0] = 1
+    }
+    print(len(nothing))
+    let lo = 9
+    par for i in lo..lo, r in mut nothing by 1 {
+        r[0] = 1
+    }
+    print(len(nothing))
+    print(7)
+}

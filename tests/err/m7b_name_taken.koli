@@ -1,0 +1,12 @@
+// E0302
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    let n = 1
+    match E.a {
+        b(n) => print(1)
+        a => print(2)
+    }
+}

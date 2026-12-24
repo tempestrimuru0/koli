@@ -1,0 +1,11 @@
+// T01 7:19
+fn main() {
+    var a = array(8, true)
+    var c = 9223372036854775804
+    for k in 0..8 {
+        if a[k] {
+            c = c + 1
+        }
+    }
+    print(c)
+}

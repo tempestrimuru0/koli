@@ -1,0 +1,7 @@
+// E0301
+fn main() {
+    if true {
+        let y = 1
+    }
+    print(y)
+}

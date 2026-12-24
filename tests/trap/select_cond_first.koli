@@ -1,0 +1,9 @@
+// T03 5:8
+fn main() {
+    var a = array(2, 1)
+    var n = 3074457345618258603
+    if a[n] > 0 {
+        n = 3 * n + 1
+    }
+    print(n)
+}

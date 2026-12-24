@@ -1,0 +1,11 @@
+// E0514 10:11
+fn main() {
+    var a = [1]
+    if len(a) > 5 {
+    } else if len(a) > 0 {
+    let b = a
+    } else {
+    a = [2]
+    }
+    print(a[0])
+}

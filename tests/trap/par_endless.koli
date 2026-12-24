@@ -1,0 +1,27 @@
+// T02 10:54
+// Il giro 0 va in trap dopo un po' di lavoro; il giro 999, veloce da raggiungere, non termina.
+fn slow(n: i64) -> i64 {
+    var s = 0
+    for k in 0..n {
+        s = (s + k) % 1000
+    }
+    return s
+}
+fn zero_trap(z: i64) -> i64 { return slow(5_000_000) / z }
+fn endless() {
+    var s = 0
+    while true {
+        s = (s + 1) % 1000
+    }
+}
+fn main() {
+    var c = array(1000, 0)
+    par for i in 0..1000, r in mut c by 1 {
+        if i == 0 {
+            r[0] = zero_trap(0)
+        }
+        if i == 999 {
+            endless()
+        }
+    }
+}

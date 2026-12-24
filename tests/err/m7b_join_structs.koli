@@ -1,0 +1,5 @@
+// E0401
+struct P { x: i64 }
+fn main() {
+    print(join([P(x: 1)], ","))
+}

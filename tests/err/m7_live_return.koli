@@ -1,0 +1,13 @@
+// E0513 6:16
+fn f(c: bool) -> [[i64]] {
+    var a = [[1]]
+    let r = a[0]
+    if c {
+        return a
+    }
+    print(r[0])
+    return a
+}
+fn main() {
+    print(f(true)[0][0])
+}

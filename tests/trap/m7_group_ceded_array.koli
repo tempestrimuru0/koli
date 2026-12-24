@@ -1,0 +1,12 @@
+// T03 9:14
+fn main() {
+    var a = [1, 2, 3, 4, 5, 6]
+    var b = [0]
+    var x = 0
+    for i in 0..len(a) {
+        let t = a
+        a = [t[0]]
+        x += a[i]
+    }
+    print(x)
+}

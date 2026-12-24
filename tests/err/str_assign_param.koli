@@ -1,0 +1,6 @@
+// E0502
+fn f(s: str) {
+    s = "b"
+}
+fn main() {
+}

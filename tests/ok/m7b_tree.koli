@@ -1,0 +1,95 @@
+// L'esercizio e08 con le sole forme della consegna 1: un `enum` al posto di
+// `str?`, e l'albero ricostruito al posto di `match mut`.
+enum Nodo {
+    file(nome: str, dim: i64),
+    cartella(nome: str, figli: [Nodo]),
+}
+
+enum Found {
+    nessuno,
+    nome(n: str),
+}
+
+struct Top {
+    nome: str,
+    dim: i64,
+}
+
+fn totale(n: Nodo) -> i64 {
+    var s = 0
+    match n {
+        file(_, dim) => s = dim
+        cartella(_, figli) => {
+            for f in figli {
+                s += totale(f)
+            }
+        }
+    }
+    return s
+}
+
+fn raccogli(n: Nodo, out: mut [Top]) {
+    match n {
+        file(nome, dim) => push(mut out, Top(nome: nome, dim: dim))
+        cartella(_, figli) => {
+            for f in figli {
+                raccogli(f, mut out)
+            }
+        }
+    }
+}
+
+fn piu_grande(files: [Top]) -> Found {
+    if len(files) == 0 {
+        return Found.nessuno
+    }
+    var best = 0
+    for i in 0..len(files) {
+        if files[i].dim > files[best].dim {
+            best = i
+        }
+    }
+    return Found.nome(files[best].nome)
+}
+
+fn mostra(f: Found) -> str {
+    return match f {
+        nessuno => "nessuno"
+        nome(n) => n
+    }
+}
+
+fn e_log(nome: str) -> bool {
+    return len(nome) >= 4 and slice(nome, len(nome) - 4, len(nome)) == ".log"
+}
+
+fn raddoppiato(n: Nodo) -> Nodo {
+    return match n {
+        file(nome, dim) => {
+            if e_log(nome) {
+                return Nodo.file(nome, dim * 2)
+            }
+            return Nodo.file(nome, dim)
+        }
+        cartella(nome, figli) => {
+            var nuovi: [Nodo] = []
+            for f in figli {
+                push(mut nuovi, raddoppiato(f))
+            }
+            return Nodo.cartella(nome, nuovi)
+        }
+    }
+}
+
+fn main() {
+    var root = Nodo.cartella("root", [Nodo.file("a.txt", 10), Nodo.cartella("logs", [Nodo.file("x.log", 7), Nodo.file("y.log", 20)]), Nodo.cartella("empty", [])])
+    var files: [Top] = []
+    raccogli(root, mut files)
+    print("totale: ", totale(root))
+    print("piu grande: ", mostra(piu_grande(files)))
+    root = raddoppiato(root)
+    print("totale dopo: ", totale(root))
+    var solo: [Top] = []
+    raccogli(Nodo.cartella("empty", []), mut solo)
+    print(mostra(piu_grande(solo)))
+}

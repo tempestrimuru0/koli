@@ -1,0 +1,4 @@
+// E0304
+fn main() {
+    print(main)
+}

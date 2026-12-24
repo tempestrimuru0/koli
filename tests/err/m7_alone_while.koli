@@ -1,0 +1,6 @@
+// E0506 4:28
+fn main() {
+    var a = [1]
+    while len(a) + pop(mut a) > 0 {
+    }
+}

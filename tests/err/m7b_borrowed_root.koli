@@ -1,0 +1,13 @@
+// E0513
+enum L {
+    v(items: [i64]),
+}
+fn main() {
+    var l = L.v([1])
+    match l {
+        v(items) => {
+            l = L.v([2])
+            print(items[0])
+        }
+    }
+}

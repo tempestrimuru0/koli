@@ -1,0 +1,7 @@
+// E0515 5:14
+fn main() {
+    let g = [[1]]
+    for r in g {
+    let h = [r]
+    }
+}

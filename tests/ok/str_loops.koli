@@ -1,0 +1,52 @@
+// temporanei nelle condizioni di `while` e nei rami destri saltati di `and` e `or`
+fn make(a: str, b: str) -> str {
+    return a + b
+}
+
+fn main() {
+    var i = 0
+    while make("a", to_str(i)) != "a3" {
+        i = i + 1
+    }
+    print(i)
+    while len(to_str(i) + "xx") < 6 and make("b", to_str(i)) < "b9" {
+        i = i + 1
+    }
+    print(i)
+    print(i < 0 and make("c", "d") == "cd")
+    print(i > 0 or make("c", "d") == "cd")
+    print(i > 0 and make("c", "d") == "cd")
+    print(i < 0 or make("e", "f") != "ef")
+
+    // in prestito sul posto e a cavallo della capacità
+    var s = "ab" + "c"
+    s = s + "d"
+    s = s + s
+    print(s)
+    s = s + s
+    print(len(s))
+    s = s + s
+    print(len(s))
+    var t = "ab" + "c"
+    t = t + "d"
+    t = t + "-" + t
+    print(t)
+    t = t + "+" + t
+    print(t)
+
+    // una stringa letta e conservata da molti thread insieme
+    let shared = "con" + "divisa"
+    var out = array(100_000, "")
+    par for k in 0..100_000, r in mut out by 1 {
+        let mine = shared
+        r[0] = shared
+        if len(mine) == 0 {
+            r[0] = "x"
+        }
+    }
+    var total = 0
+    for k in 0..len(out) {
+        total = total + len(out[k])
+    }
+    print(total)
+}

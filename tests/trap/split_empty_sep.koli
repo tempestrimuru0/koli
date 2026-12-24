@@ -1,0 +1,5 @@
+// T03 3:13
+fn main() {
+    let a = split("a", "")
+    print(len(a))
+}

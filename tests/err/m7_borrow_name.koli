@@ -1,0 +1,6 @@
+// E0515 5:14
+fn main() {
+    let g = [[1]]
+    let r = g[0]
+    let h = [r]
+}

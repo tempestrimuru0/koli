@@ -1,0 +1,76 @@
+// Regole 6 e 11: un valore senza nome vive fino alla fine dell'istruzione; ciò
+// che se ne legge e sopravvive prende il suo riferimento.
+struct Item {
+    text: str,
+    n: i64,
+}
+struct Pack {
+    items: [Item],
+    label: str,
+}
+fn make(k: i64) -> [Item] {
+    return [Item(text: "primo elemento numero " + to_str(k), n: k), Item(text: "b" + to_str(k), n: k + 1)]
+}
+fn pack(k: i64) -> Pack {
+    return Pack(items: make(k), label: "etichetta del pacco " + to_str(k))
+}
+fn grid() -> [[i64]] {
+    return [[1, 2], [3]]
+}
+fn text_of(k: i64) -> str {
+    return make(k)[0].text
+}
+fn count(a: [Item]) -> i64 {
+    return len(a)
+}
+fn main() {
+    print(make(1)[1].text, make(2)[0].n, grid()[0][1])
+    print(text_of(3))
+    let kept = pack(4).label
+    let word = make(5)[0].text
+    print(kept, "|", word, "|", count(make(6)), len(make(7)))
+    print(pack(8).items[0].text)
+    var total = 0
+    for x in make(9) {
+        total += x.n + len(x.text)
+    }
+    for c in make(10)[1].text {
+        total += c
+    }
+    for row in grid() {
+        for x in row {
+            total += x
+        }
+    }
+    print(total)
+    // A destra di `and` e `or` il temporaneo esiste solo su quel percorso.
+    var hits = 0
+    for i in 0..6 {
+        if i % 2 == 0 and make(i)[0].n == i {
+            hits += 1
+        }
+        if i % 3 == 0 or len(make(i)[1].text) > 100 {
+            hits += 10
+        }
+        while hits < 0 and make(i)[0].n > 0 {
+            hits += 1
+        }
+    }
+    print(hits)
+    // Condizioni di `if`, `while` e `for`, a ogni giro.
+    var k = 0
+    while make(k)[0].n < 3 {
+        k += 1
+    }
+    for i in make(k)[0].n..make(k)[1].n + 2 {
+        k += i
+    }
+    if make(k)[0].text == make(k)[0].text {
+        print(k)
+    }
+    let chosen = [make(11)[0].text, make(12)[1].text]
+    print(chosen[0], chosen[1])
+    var owner = Item(text: "", n: 0)
+    owner.text = make(13)[0].text
+    print(owner.text, len([1, 2, 3]), [4, 5][1], (index_of([7, 8], 8) else -1))
+}

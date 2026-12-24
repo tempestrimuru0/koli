@@ -1,0 +1,12 @@
+// E0506 11:26
+fn f(a: mut [str]) -> str {
+    a[0] = "x"
+    return "y"
+}
+struct T {
+    text: str,
+}
+fn main() {
+    var a = ["x"]
+    let s = a[0] + f(mut a)
+}

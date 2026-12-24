@@ -1,0 +1,9 @@
+// E0403 8:13
+struct P {
+    first: [i64],
+    n: i64,
+}
+fn main() {
+    let p = P(first: [1], n: 1)
+    print(p == p)
+}

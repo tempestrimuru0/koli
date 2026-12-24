@@ -1,0 +1,8 @@
+// E0514
+fn f(a: own [i64]) {
+}
+fn main() {
+    var a = [1]
+    f(a)
+    print(a[0])
+}

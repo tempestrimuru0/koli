@@ -1,0 +1,68 @@
+enum Instr {
+    push(n: i64),
+    add,
+    mul,
+    dup,
+    swap,
+    jump_if_zero(target: i64),
+    print,
+    halt,
+}
+
+fn pop_at(stack: mut [i64], pc: i64) -> i64! {
+    if len(stack) == 0 { fail "pila vuota a " + to_str(pc) }
+    return pop(mut stack)
+}
+
+fn run(prog: [Instr]) -> ! {
+    var stack: [i64] = []
+    var pc = 0
+    while pc < len(prog) {
+        var next = pc + 1
+        match prog[pc] {
+            push(n) => push(mut stack, n)
+            add => {
+                let b = try pop_at(mut stack, pc)
+                let a = try pop_at(mut stack, pc)
+                push(mut stack, a + b)
+            }
+            mul => {
+                let b = try pop_at(mut stack, pc)
+                let a = try pop_at(mut stack, pc)
+                push(mut stack, a * b)
+            }
+            dup => {
+                let a = try pop_at(mut stack, pc)
+                push(mut stack, a)
+                push(mut stack, a)
+            }
+            swap => {
+                let b = try pop_at(mut stack, pc)
+                let a = try pop_at(mut stack, pc)
+                push(mut stack, b)
+                push(mut stack, a)
+            }
+            jump_if_zero(t) => {
+                let v = try pop_at(mut stack, pc)
+                if v == 0 { next = t }
+            }
+            print => {
+                let v = try pop_at(mut stack, pc)
+                print(v)
+            }
+            halt => break
+        }
+        pc = next
+    }
+}
+
+fn main() {
+    let p1 = [Instr.push(3), Instr.push(4), Instr.add, Instr.dup, Instr.mul, Instr.print, Instr.push(0), Instr.jump_if_zero(9), Instr.print, Instr.halt]
+    run(p1) else err {
+        print("errore: ", err)
+    }
+    let p2 = [Instr.push(1), Instr.add]
+    run(p2) else err {
+        print("errore: ", err)
+    }
+}

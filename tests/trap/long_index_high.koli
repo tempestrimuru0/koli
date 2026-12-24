@@ -1,0 +1,5 @@
+// T03 4:11
+fn main() {
+    let s = "abcdefgh"
+    print(s[8])
+}

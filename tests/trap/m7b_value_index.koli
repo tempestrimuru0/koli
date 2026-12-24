@@ -1,0 +1,17 @@
+// T03 14:14
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    var a = [1, 2]
+    var s = 0
+    for i in 0..3 {
+        let j = match E.b(i) {
+            a => 0
+            b(n) => n
+        }
+        s += a[j]
+    }
+    print(s)
+}

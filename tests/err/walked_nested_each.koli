@@ -1,0 +1,11 @@
+// E0513 8:14
+fn fill(a: mut [i64]) {
+}
+fn main() {
+    var a = [1]
+    for x in a {
+    for y in a {
+    push(mut a, y)
+    }
+    }
+}

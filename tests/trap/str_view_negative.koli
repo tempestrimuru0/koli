@@ -1,0 +1,10 @@
+// T03 7:17
+// Indice negativo alla prima iterazione, con un testo corto.
+fn main() {
+    let s = "1234567"
+    var t = 0
+    for i in 0..7 {
+        t = t + s[i - 1]
+    }
+    print(t)
+}

@@ -1,0 +1,5 @@
+// T03 4:5
+fn main() {
+    var a = array(3, false)
+    a[3] = true
+}

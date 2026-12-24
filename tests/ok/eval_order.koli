@@ -1,0 +1,20 @@
+fn say(n: i64) -> i64 {
+    print(n)
+    return n
+}
+
+fn bump(a: mut [i64]) -> i64 {
+    a[0] = a[0] + 10
+    return 1
+}
+
+fn main() {
+    let s = say(1) + say(2) * say(3)
+    var a = array(2, 0)
+    a[say(10) - 10] = say(11) - 4
+    print(a[0])
+    var b = array(1, 4)
+    var other = array(1, 0)
+    let before = b[say(0)] + bump(mut other)
+    print(before)
+}

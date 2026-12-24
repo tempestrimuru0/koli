@@ -1,0 +1,10 @@
+// E0603
+fn f(x: bool) -> i64 {
+    if x {
+        return 1
+    } else {
+        print(1)
+    }
+}
+fn main() {
+}

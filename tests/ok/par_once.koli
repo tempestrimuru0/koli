@@ -1,0 +1,12 @@
+fn say(n: i64, v: i64) -> i64 {
+    print(n)
+    return v
+}
+
+fn main() {
+    var a = array(6, 0)
+    par for i in say(1, 0)..say(2, 3), r in mut a by say(3, 2) {
+        r[0] = i
+    }
+    print(a[2] + a[4] + 1)
+}

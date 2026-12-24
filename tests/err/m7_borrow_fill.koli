@@ -1,0 +1,5 @@
+// E0515 4:22
+fn main() {
+    let g = [[1]]
+    let r = array(2, g[0])
+}

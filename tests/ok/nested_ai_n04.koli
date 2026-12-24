@@ -1,0 +1,32 @@
+fn main() {
+    let s = "intention"
+    let t = "execution"
+    let m = len(s)
+    let n = len(t)
+    var prev = array(n + 1, 0)
+    var cur = array(n + 1, 0)
+    for j in 0..n + 1 {
+        prev[j] = j
+    }
+    for i in 1..m + 1 {
+        cur[0] = i
+        for j in 1..n + 1 {
+            var cost = 1
+            if s[i - 1] == t[j - 1] {
+                cost = 0
+            }
+            var best = prev[j] + 1
+            if cur[j - 1] + 1 < best {
+                best = cur[j - 1] + 1
+            }
+            if prev[j - 1] + cost < best {
+                best = prev[j - 1] + cost
+            }
+            cur[j] = best
+        }
+        let spare = prev
+        prev = cur
+        cur = spare
+    }
+    print(prev[n])
+}

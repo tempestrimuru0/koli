@@ -1,0 +1,11 @@
+// E0402
+enum E {
+    a,
+    b(n: i64),
+}
+fn main() {
+    match E.a {
+        b => print(1)
+        a => print(2)
+    }
+}

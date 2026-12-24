@@ -1,0 +1,8 @@
+// E0308
+enum C {
+    x,
+    y,
+}
+fn main() {
+    let c = C.z
+}

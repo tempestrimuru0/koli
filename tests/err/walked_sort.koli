@@ -1,0 +1,9 @@
+// E0513 7:14
+fn fill(a: mut [i64]) {
+}
+fn main() {
+    var a = [1]
+    for x in a {
+    sort(mut a)
+    }
+}

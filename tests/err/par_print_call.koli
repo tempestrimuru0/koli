@@ -1,0 +1,10 @@
+// E0510 8:9
+fn show(x: i64) {
+    print(x)
+}
+fn main() {
+    var c = array(4, 0)
+    par for i in 0..4, r in mut c by 1 {
+        show(i)
+    }
+}

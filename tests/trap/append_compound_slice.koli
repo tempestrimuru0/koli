@@ -1,0 +1,5 @@
+// T03 4:10
+fn main() {
+    var s = "abc"
+    s += slice(s, 0, 4)
+}

@@ -1,0 +1,43 @@
+fn inner(out: mut [i64], n: i64) {
+    par for j in 0..n, cell in mut out by 1 {
+        cell[0] = j
+    }
+}
+
+fn sum(a: [i64]) -> i64 {
+    var s = 0
+    for i in 0..len(a) {
+        s = s + a[i]
+    }
+    return s
+}
+
+fn main() {
+    // Annidato tramite chiamata.
+    var results = array(8, 0)
+    par for i in 0..8, r in mut results by 1 {
+        var tmp = array(100, 0)
+        inner(mut tmp, 100)
+        r[0] = sum(tmp)
+    }
+    print(results[0])
+    print(results[7])
+
+    var direct = array(100, 0)
+    inner(mut direct, 100)
+    print(sum(direct))
+
+    // Annidato nel testo: il blocco interno divide la parte del blocco esterno.
+    var table = array(100, 0)
+    par for i in 0..10, row in mut table by 10 {
+        let base = i * i
+        par for j in 0..10, cell in mut row by 1 {
+            if j == 0 {
+                cell[0] = base
+                continue
+            }
+            cell[0] = 0
+        }
+    }
+    print(sum(table))
+}

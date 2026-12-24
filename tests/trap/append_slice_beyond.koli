@@ -1,0 +1,7 @@
+// T03 5:13
+fn main() {
+    var s = "ab"
+    let t = "cd"
+    s = s + slice(t, 0, 3)
+    print(s)
+}

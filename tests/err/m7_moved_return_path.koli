@@ -1,0 +1,11 @@
+// E0514 7:12
+fn f(c: bool) -> [i64] {
+    let a = [1]
+    if c {
+        let b = a
+    }
+    return a
+}
+fn main() {
+    print(f(true)[0])
+}

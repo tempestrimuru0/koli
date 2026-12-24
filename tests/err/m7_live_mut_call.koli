@@ -1,0 +1,9 @@
+// E0513 7:11
+fn w(a: mut [[i64]]) {
+}
+fn main() {
+    var g = [[1], [2]]
+    let r = g[0]
+    w(mut g)
+    print(r[0])
+}

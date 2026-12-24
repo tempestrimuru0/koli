@@ -1,0 +1,7 @@
+// T03 6:11
+fn main() {
+    var g = [[1, 2], [3]]
+    var i = 1
+    print(g[0][1])
+    print(g[i][1])
+}

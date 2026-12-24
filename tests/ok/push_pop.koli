@@ -1,0 +1,102 @@
+struct P { x: i64, y: f64 }
+struct W { a: i64, b: f64, c: bool, d: i64, e: i64 }
+
+fn give_int() -> i64 {
+    var a = array(2, 41)
+    push(mut a, 42)
+    return pop(mut a)
+}
+
+fn give_wide() -> W {
+    var a = array(0, W(a: 0, b: 0.0, c: false, d: 0, e: 0))
+    push(mut a, W(a: 1, b: 2.5, c: true, d: 4, e: 5))
+    return pop(mut a)
+}
+
+fn build(n: i64) -> [i64] {
+    var a = array(0, 0)
+    for i in 0..n {
+        push(mut a, i)
+    }
+    return a
+}
+
+fn last(a: [i64]) -> i64 {
+    return a[len(a) - 1]
+}
+
+fn pop_two() -> i64 {
+    var a = build(3)
+    let x = pop(mut a)
+    var y = 0
+    y = pop(mut a)
+    let z = pop(mut a)
+    return z + x + y
+}
+
+fn main() {
+    var a = array(0, 0)
+    print(len(a))
+    push(mut a, 1)
+    print(len(a))
+    print(a[0])
+    var b = build(20)
+    print(len(b))
+    var s = 0
+    for i in 0..len(b) {
+        s = s + b[i]
+        push(mut b, s)
+        // gli estremi restano quelli iniziali
+    }
+    var t = 0
+    for i in 0..20 {
+        t = t + b[i]
+    }
+    print(t)
+    print(len(b) - 20)
+    let x = pop(mut a)
+    var c = build(20)
+    let y = pop(mut c)
+    print(y)
+    var z = pop(mut c)
+    print(z)
+    push(mut c, z)
+    print(last(c))
+    print(len(a))
+    var d = array(3, 5)
+    let e = copy(d)
+    push(mut d, 6)
+    print(d[0] * e[2] / 5)
+    print(pop_two())
+    var bools = array(0, false)
+    var k = 0
+    while k < 9 {
+        push(mut bools, true)
+        k = k + 1
+        if k == 8 {
+            continue
+        }
+    }
+    let spare = copy(bools)
+    print(len(spare) - 1)
+    var ps = array(0, P(x: 0, y: 0.0))
+    push(mut ps, P(x: 1, y: 1.0))
+    push(mut ps, P(x: 2, y: 2.0))
+    let q = pop(mut ps)
+    print(q.x)
+    push(mut ps, P(x: 7, y: 7.0))
+    print(ps[1].x)
+    var holder = array(1, P(x: 0, y: 0.0))
+    push(mut holder, ps[1])
+    print(holder[1].x)
+    print(give_int())
+    let w = give_wide()
+    print(w.a + w.d + w.e)
+    print(w.b)
+    print(w.c)
+    var flags = array(2, false)
+    flags[1] = true
+    let top = pop(mut flags)
+    print(top)
+    print(len(flags))
+}

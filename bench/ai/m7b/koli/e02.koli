@@ -1,0 +1,43 @@
+struct Node {
+    key: i64,
+    left: Node?,
+    right: Node?,
+}
+
+fn insert(t: mut Node?, key: i64) {
+    if let n = mut t {
+        if key < n.key {
+            insert(mut n.left, key)
+        } else if key > n.key {
+            insert(mut n.right, key)
+        }
+    } else {
+        t = Node(key: key, left: none, right: none)
+    }
+}
+
+fn inorder(t: Node?, out: mut [i64]) {
+    if let n = t {
+        inorder(n.left, mut out)
+        push(mut out, n.key)
+        inorder(n.right, mut out)
+    }
+}
+
+fn height(t: Node?) -> i64 {
+    if let n = t {
+        return 1 + max(height(n.left), height(n.right))
+    }
+    return 0
+}
+
+fn main() {
+    var root: Node? = none
+    for k in [50, 30, 70, 20, 40, 60, 80, 30] {
+        insert(mut root, k)
+    }
+    var out: [i64] = []
+    inorder(root, mut out)
+    print(join(out, " "))
+    print(height(root))
+}

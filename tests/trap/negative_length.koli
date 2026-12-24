@@ -1,0 +1,5 @@
+// T04
+fn main() {
+    let n = -1
+    let a = array(n, 0)
+}

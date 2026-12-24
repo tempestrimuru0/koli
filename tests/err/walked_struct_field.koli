@@ -1,0 +1,10 @@
+// E0513 8:5
+struct P {
+    n: i64,
+}
+fn main() {
+    var a = [P(n: 1)]
+    for x in a {
+    a[0].n = 2
+    }
+}

@@ -1,0 +1,11 @@
+// E0514 7:11
+fn main() {
+    var buf = [1]
+    var res = [0]
+    for i in 0..3 {
+    if i > 0 {
+    res = buf
+    continue
+    }
+    }
+}

@@ -1,0 +1,10 @@
+// E0515
+struct P {
+    n: i64,
+    a: [i64],
+}
+fn f(p: mut P) -> P {
+    return p
+}
+fn main() {
+}

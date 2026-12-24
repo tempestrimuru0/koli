@@ -1,0 +1,9 @@
+// T03 6:9
+fn main() {
+    var count = array(4, 0)
+    let data = [0, 1, 9, 2]
+    for i in 0..4 {
+        count[data[i]] += 1
+    }
+    print(count[0])
+}

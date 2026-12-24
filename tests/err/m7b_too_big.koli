@@ -1,0 +1,7 @@
+// E0407
+struct S { a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64, j: i64, k: i64, l: i64 }
+enum B {
+    one(x0: S, x1: S, x2: S, x3: S, x4: S, x5: S, x6: S, x7: S, x8: S, x9: S, x10: S, x11: S, x12: S, x13: S, x14: S, x15: S, x16: S, x17: S, x18: S, x19: S, x20: S, x21: S, x22: S, x23: S, x24: S, x25: S, x26: S, x27: S, x28: S, x29: S, x30: S, x31: S),
+}
+fn main() {
+}

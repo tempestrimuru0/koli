@@ -1,0 +1,61 @@
+// spectral-norm n=2000 (dimensione cambiata da 700 per durata), 10 iterazioni. Stampa to_i64(risultato * 1e6).
+fn a_ij(i: i64, j: i64) -> f64 {
+    let s = i + j
+    return 1.0 / to_f64(s * (s + 1) / 2 + i + 1)
+}
+
+fn mul_av(n: i64, v: [f64], out: mut [f64]) {
+    for i in 0..n {
+        var s = 0.0
+        for j in 0..n {
+            s = s + a_ij(i, j) * v[j]
+        }
+        out[i] = s
+    }
+}
+
+fn mul_atv(n: i64, v: [f64], out: mut [f64]) {
+    for i in 0..n {
+        var s = 0.0
+        for j in 0..n {
+            s = s + a_ij(j, i) * v[j]
+        }
+        out[i] = s
+    }
+}
+
+fn sqrt_nw(x: f64) -> f64 {
+    if x <= 0.0 {
+        return 0.0
+    }
+    var g = 1.0
+    if x > 1.0 {
+        g = x
+    }
+    for k in 0..25 {
+        g = 0.5 * (g + x / g)
+    }
+    return g
+}
+
+fn main() {
+    let input = split(read_input(), "\n")
+    let n = parse_i64(input[0]) else 0
+    let iters = parse_i64(input[1]) else 0
+    var u = array(n, 1.0)
+    var v = array(n, 0.0)
+    var t = array(n, 0.0)
+    for it in 0..iters {
+        mul_av(n, u, mut t)
+        mul_atv(n, t, mut v)
+        mul_av(n, v, mut t)
+        mul_atv(n, t, mut u)
+    }
+    var vbv = 0.0
+    var vv = 0.0
+    for i in 0..n {
+        vbv = vbv + u[i] * v[i]
+        vv = vv + v[i] * v[i]
+    }
+    print(to_i64(sqrt_nw(vbv / vv) * 1000000.0))
+}

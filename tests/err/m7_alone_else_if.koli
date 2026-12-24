@@ -1,0 +1,7 @@
+// E0506 5:23
+fn main() {
+    var a = [1]
+    if len(a) > 5 {
+    } else if pop(mut a) > len(a) {
+    }
+}
