@@ -8,6 +8,7 @@ mod heap;
 mod image;
 mod lex;
 mod llvm;
+mod load;
 mod par;
 mod parse;
 mod pe;
@@ -24,11 +25,13 @@ use diag::{Diag, LineMap};
 use shared::STACK;
 
 const USAGE: &str =
-    "usage: koli check [--json] FILE...\n       koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE\n       koli build [--fast] FILE -o PROGRAM.exe";
+    "usage: koli check [--json] [--lib] FILE...\n       koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE\n       koli build [--fast] FILE -o PROGRAM.exe";
 
 struct Options {
     run: bool,
     json: bool,
+    /// `check --lib`: il file è una libreria, senza `main`.
+    lib: bool,
     time: bool,
     stats: bool,
     opt: bool,
@@ -63,6 +66,7 @@ fn options() -> Option<Options> {
     let mut o = Options {
         run,
         json: false,
+        lib: false,
         time: false,
         stats: false,
         opt: true,
@@ -80,6 +84,7 @@ fn options() -> Option<Options> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--json" if !run && !build => o.json = true,
+            "--lib" if !run && !build => o.lib = true,
             "-o" if build && o.output.is_none() => o.output = Some(args.next()?),
             // Opzione interna per i test: non compare nell'uso.
             "--digest" if build => o.digest = true,
@@ -115,10 +120,24 @@ fn options() -> Option<Options> {
     (!o.file.is_empty() && target == build).then_some(o)
 }
 
-fn frontend(src: &str) -> Result<check::TProgram, Vec<Diag>> {
-    let tokens = lex::lex(src).map_err(|d| vec![d])?;
-    let program = parse::parse(src, &tokens).map_err(|d| vec![d])?;
-    check::check(&program, src)
+/// Il programma controllato, con il sorgente unico di tutti i suoi file.
+struct Frontend {
+    lines: LineMap,
+    listing: String,
+    program: Result<check::TProgram, Vec<Diag>>,
+}
+
+fn frontend(file: &str, src: &str, lib: bool) -> Frontend {
+    let loaded = load::load(file, src, lib);
+    let program = loaded
+        .program
+        .map_err(|d| vec![d])
+        .and_then(|p| check::check(&p, &loaded.lines, lib));
+    Frontend {
+        lines: loaded.lines,
+        listing: loaded.listing,
+        program,
+    }
 }
 
 /// `build --digest`: una riga per ogni sorgente elencato in `list`, uno per riga.
@@ -128,8 +147,10 @@ fn digests(list: &str, fast: bool) -> u8 {
         let digest = std::fs::read_to_string(file)
             .map_err(|e| e.to_string())
             .and_then(|src| {
-                let program = frontend(&src).map_err(|_| "does not compile".to_string())?;
-                aot::executable(&program, file, &src, engine.as_ref(), None)
+                let front = frontend(file, &src, false);
+                let program = front.program.map_err(|_| "does not compile".to_string())?;
+                let src = front.lines.source();
+                aot::executable(&program, &front.listing, src, engine.as_ref(), None)
             })
             .map(|bytes| aot::digest(&bytes));
         match digest {
@@ -152,13 +173,13 @@ fn engine(fast: bool) -> Result<llvm::Exe, String> {
 }
 
 /// `koli build`: codice d'uscita 1 per un errore nel programma, 2 per il file di uscita.
-fn build(o: &Options, out: &str, program: &check::TProgram, src: &str) -> u8 {
+fn build(o: &Options, out: &str, program: &check::TProgram, listing: &str, src: &str) -> u8 {
     let engine = engine(o.fast);
     match &engine {
         Ok(_) => eprintln!("koli: code generated with LLVM"),
         Err(why) => eprintln!("koli: code generated with Cranelift ({why})"),
     }
-    let written = aot::executable(program, &o.file, src, engine.as_ref().ok(), o.emit.clone())
+    let written = aot::executable(program, listing, src, engine.as_ref().ok(), o.emit.clone())
         .map_err(|e| (1, e))
         .and_then(|bytes| aot::write(out, &bytes).map_err(|e| (2, e)));
     match written {
@@ -170,28 +191,16 @@ fn build(o: &Options, out: &str, program: &check::TProgram, src: &str) -> u8 {
     }
 }
 
-/// Una stringa JSON, per il nome del file.
-fn quoted(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' | '\\' => out.extend(['\\', c]),
-            c if (c as u32) < 0x20 => out += &format!("\\u{:04x}", c as u32),
-            c => out.push(c),
-        }
-    }
-    out + "\""
-}
-
 fn execute(o: &Options, file: &str, src: &str) -> u8 {
     if o.digest {
         return digests(src, o.fast);
     }
     let start = Instant::now();
-    let program = match frontend(src) {
+    let front = frontend(file, src, o.lib);
+    let lines = front.lines;
+    let program = match front.program {
         Ok(p) => p,
         Err(errors) => {
-            let lines = LineMap::new(src);
             let mut out = std::io::stdout().lock();
             for d in &errors {
                 let _ = if !o.json {
@@ -199,16 +208,21 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
                 } else if o.others.is_empty() {
                     writeln!(out, "{}", d.json(&lines))
                 } else {
-                    // Con più file ogni riga dice di quale parla.
+                    // Con più file ogni riga dice di quale parla; di un modulo
+                    // lo dice già.
                     let json = d.json(&lines);
-                    writeln!(out, "{{\"file\":{},{}", quoted(file), &json[1..])
+                    if lines.file(d.span.start).is_some() {
+                        writeln!(out, "{json}")
+                    } else {
+                        writeln!(out, "{{\"file\":{},{}", diag::json_str(file), &json[1..])
+                    }
                 };
             }
             return 1;
         }
     };
     if let Some(out) = &o.output {
-        return build(o, out, &program, src);
+        return build(o, out, &program, &front.listing, lines.source());
     }
     if o.refuse {
         eprintln!("koli: {file}: compiles, but an error was expected");
@@ -218,7 +232,7 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
         return 0;
     }
     let frontend_us = start.elapsed().as_micros();
-    runtime::set_source(file, src);
+    runtime::set_source(&front.listing, lines.source());
     par::configure(o.threads, STACK);
     let start = Instant::now();
     let run: Box<dyn FnOnce()> = if o.llvm {

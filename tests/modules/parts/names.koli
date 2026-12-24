@@ -1,0 +1,14 @@
+// Usa a sua volta chi lo usa: i cicli sono leciti, e il file si carica una volta.
+use "shapes.koli"
+
+fn label(what: str, r: f64) -> str {
+    return what + " " + to_str(r) + " " + to_str(shapes.area(shapes.unit()))
+}
+
+fn FLAT() -> str {
+    return "flat"
+}
+
+fn at(a: [i64], i: i64) -> i64 {
+    return a[i]
+}

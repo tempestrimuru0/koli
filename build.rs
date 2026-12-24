@@ -34,6 +34,7 @@ fn main() {
             println!("cargo:rustc-link-arg-bins=/DEFAULTLIB:{lib}.lib");
         }
     }
+    libraries(&PathBuf::from(var("OUT_DIR")).join("libs.rs"));
     let out = PathBuf::from(var("OUT_DIR")).join("stub.exe");
     // Altrove non c'è un programma base: `koli build` lo dice.
     if var("CARGO_CFG_TARGET_OS") != "windows" || var("CARGO_CFG_TARGET_ARCH") != "x86_64" {
@@ -68,4 +69,26 @@ fn main() {
         status.success(),
         "il programma base di `koli build` non compila"
     );
+}
+
+/// L'elenco delle librerie incluse, da ogni `lib/NOME.koli`: aggiungerne una non
+/// chiede altro codice.
+fn libraries(out: &std::path::Path) {
+    println!("cargo:rerun-if-changed=lib");
+    let mut names: Vec<String> = std::fs::read_dir("lib")
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.expect("voce di lib").file_name();
+            Some(name.to_str()?.strip_suffix(".koli")?.to_string())
+        })
+        .collect();
+    names.sort();
+    let mut list = "pub const LIBS: &[(&str, &str)] = &[\n".to_string();
+    for name in names {
+        list += &format!(
+            "    ({name:?}, include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/lib/{name}.koli\"))),\n"
+        );
+    }
+    std::fs::write(out, list + "];\n").expect("elenco delle librerie");
 }

@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use crate::ast::*;
-use crate::diag::{Diag, Span};
+use crate::diag::{Diag, LineMap, Span};
 pub use crate::tast::*;
 use matches::Yield;
 pub use optional::Wrap;
@@ -57,6 +57,11 @@ fn builtin(name: &str) -> Option<Builtin> {
         "max" => Builtin::Max,
         _ => return None,
     })
+}
+
+/// Vero per le funzioni di libreria.
+pub fn is_builtin(name: &str) -> bool {
+    builtin(name).is_some()
 }
 
 /// Vero per i nomi che sono tipi o funzioni di libreria.
@@ -138,9 +143,13 @@ struct VarInfo {
     source: Option<usize>,
 }
 
-pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
+/// Con `lib` il file è una libreria: `main` non serve e non si controlla che ci sia.
+pub fn check(p: &Program, lines: &LineMap, lib: bool) -> Result<TProgram, Vec<Diag>> {
+    let src = lines.source();
     let mut c = Checker {
         src,
+        lines,
+        module: false,
         types: Types::default(),
         structs: Vec::new(),
         struct_names: HashMap::new(),
@@ -169,6 +178,7 @@ pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
     c.declare_structs(&p.structs);
     for (i, f) in p.funcs.iter().enumerate() {
         let name = &f.name.name;
+        c.module = name.contains('.');
         if builtin(name).is_some()
             || name == "none"
             || c.names.contains_key(name.as_str())
@@ -210,6 +220,7 @@ pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
     c.grown_parts(p, &effects);
     let main = c.names.get("main").copied();
     match main {
+        None if lib => {}
         None => c.errs.push(
             Diag::new("E0305", Span::default(), "the function `main` is missing")
                 .help("add `fn main() { }`"),
@@ -230,10 +241,11 @@ pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
         for (f, vars) in funcs.iter().zip(&vars) {
             let names: Vec<&str> = vars.iter().map(|v| v.name.as_str()).collect();
             let sources: Vec<Option<usize>> = vars.iter().map(|v| v.source).collect();
-            memory::check(src, f, &names, &sources, &mut c.errs);
+            memory::check(lines, f, &names, &sources, &mut c.errs);
         }
     }
-    match main {
+    // Di una libreria si controlla soltanto: il punto d'ingresso non si usa.
+    match main.or(lib.then_some(0)) {
         Some(main) if c.errs.is_empty() => Ok(TProgram {
             types: c.types,
             structs: c.structs,
@@ -247,6 +259,10 @@ pub fn check(p: &Program, src: &str) -> Result<TProgram, Vec<Diag>> {
 struct Checker<'s> {
     /// Il sorgente, per i suggerimenti da incollare.
     src: &'s str,
+    lines: &'s LineMap,
+    /// Si sta controllando il codice di un modulo: del file principale non vede
+    /// i nomi.
+    module: bool,
     types: Types,
     structs: Vec<TStruct>,
     struct_names: HashMap<String, usize>,
@@ -348,12 +364,7 @@ impl Checker<'_> {
             kind,
             source: None,
         });
-        if builtin(n).is_some()
-            || n == "none"
-            || self.names.contains_key(n)
-            || self.struct_names.contains_key(n)
-            || self.visible.contains_key(n)
-        {
+        if builtin(n).is_some() || n == "none" || self.taken(n) || self.visible.contains_key(n) {
             self.err_help(
                 "E0302",
                 name.span,
@@ -365,6 +376,16 @@ impl Checker<'_> {
         let hidden = self.visible.insert(n.clone(), idx);
         self.scope.push((n.clone(), hidden));
         idx
+    }
+
+    /// Vero se `name` è una funzione o un tipo che il codice in esame vede: in un
+    /// modulo, i propri hanno il prefisso.
+    fn taken(&self, name: &str) -> bool {
+        self.sees(name) && (self.names.contains_key(name) || self.struct_names.contains_key(name))
+    }
+
+    fn sees(&self, name: &str) -> bool {
+        !self.module || name.contains('.')
     }
 
     /// Una variabile senza nome, per ciò che serve al codice generato.
@@ -463,12 +484,14 @@ impl Checker<'_> {
             let (_, Some(why)) = effects[f][i] else {
                 continue;
             };
-            let line = self.src[..why.start as usize].matches('\n').count() + 1;
+            let line = self.lines.line_of(why.start, span.start);
             let name = &p.funcs[f].name.name;
             self.err_help(
                 "E0511",
                 span,
-                format!("`{part}` is the part of a `par for`: `{name}` grows or reassigns it at line {line}"),
+                format!(
+                    "`{part}` is the part of a `par for`: `{name}` grows or reassigns it at {line}"
+                ),
                 "pass one of its elements, or make that function write only the elements",
             );
         }
@@ -601,6 +624,7 @@ impl Checker<'_> {
             });
         }
         for (i, d) in decls.iter().enumerate() {
+            self.module = d.name.name.contains('.');
             let fields = self.declare_fields(&d.fields);
             self.structs[i].fields = fields.into_iter().map(|f| (f.0, f.1, 0)).collect();
             let mut seen = HashSet::new();
@@ -842,7 +866,7 @@ impl Checker<'_> {
 
     /// L'indice del tipo, se `name` è un `enum` e non una variabile visibile.
     fn enum_named(&self, name: &str) -> Option<usize> {
-        if self.visible.contains_key(name) {
+        if self.visible.contains_key(name) || !self.sees(name) {
             return None;
         }
         let s = *self.struct_names.get(name)?;
@@ -940,6 +964,7 @@ impl Checker<'_> {
     }
 
     fn func(&mut self, f: &Func) -> TFunc {
+        self.module = f.name.name.contains('.');
         self.vars.clear();
         self.arm_names.clear();
         self.visible.clear();
@@ -2566,6 +2591,10 @@ impl Checker<'_> {
                     name.span,
                     format!("`{}` is not a function", name.name),
                 );
+            } else if name.name.contains('.') {
+                // Un nome che il modulo non ha.
+                let msg = format!("unknown name `{}`", name.name);
+                self.err("E0301", name.span, msg);
             } else {
                 self.err(
                     "E0303",

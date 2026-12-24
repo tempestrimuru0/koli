@@ -1,0 +1,42 @@
+use "parts/shapes.koli"
+use "parts/names.koli"
+
+struct Box {
+    names: i64,
+}
+
+fn out() {
+    print("out")
+}
+
+fn describe() -> i64 {
+    return 7
+}
+
+fn twice() -> i64 {
+    return 0
+}
+
+fn area() -> i64 {
+    return 5
+}
+
+fn main() {
+    out()
+    let c = shapes.Circle(r: 2.0)
+    print(shapes.area(c), " ", area(), " ", describe())
+    print(shapes.describe(shapes.Kind.round(1.0)))
+    print(shapes.describe(shapes.flat()))
+    var list: [shapes.Circle] = [c, shapes.unit()]
+    push(mut list, shapes.Circle(r: 3.0))
+    print(len(list), " ", list[2].r)
+    let k = shapes.Kind.flat()
+    match k {
+        round(r) => print(r)
+        flat => print(names.FLAT())
+    }
+    // Una variabile con il nome di un modulo: il punto è il campo.
+    let b = Box(names: 4)
+    let shapes = b
+    print(shapes.names)
+}

@@ -8,18 +8,19 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::diag::{Diag, Span};
+use crate::diag::{Diag, LineMap, Span};
 use crate::tast::*;
 
 pub(super) fn check(
-    src: &str,
+    lines: &LineMap,
     f: &TFunc,
     names: &[&str],
     sources: &[Option<usize>],
     errs: &mut Vec<Diag>,
 ) {
     let mut m = Memory {
-        src,
+        src: lines.source(),
+        lines,
         names,
         sources,
         errs,
@@ -75,6 +76,7 @@ struct Lock {
 
 struct Memory<'a> {
     src: &'a str,
+    lines: &'a LineMap,
     names: &'a [&'a str],
     sources: &'a [Option<usize>],
     errs: &'a mut Vec<Diag>,
@@ -418,14 +420,12 @@ impl Memory<'_> {
                 continue;
             };
             let n = self.names[v];
-            let line = self.src[..at.start as usize].matches('\n').count() + 1;
+            let line = self.lines.line_of(at.start, span.start);
             self.error(
                 "E0514",
                 span,
-                format!(
-                    "`{n}` was moved at line {line}: it cannot be used until you assign it again"
-                ),
-                format!("at line {line} write `copy({n})` instead of `{n}`"),
+                format!("`{n}` was moved at {line}: it cannot be used until you assign it again"),
+                format!("at {line} write `copy({n})` instead of `{n}`"),
             );
             // Una sola segnalazione per cessione.
             moved.remove(&v);

@@ -43,9 +43,11 @@ pub fn set_check_memory() {
     CHECK_MEMORY.store(true, Relaxed);
 }
 
-/// File e sorgente del programma in esecuzione, per la posizione dei trap.
-pub fn set_source(file: &str, src: &str) {
-    let _ = SOURCE.set((file.to_string(), LineMap::new(src)));
+/// File e sorgente del programma in esecuzione, per la posizione dei trap;
+/// `listing` è quello di `LineMap::listed`.
+pub fn set_source(listing: &str, src: &str) {
+    let file = listing.split('\0').next().unwrap_or_default();
+    let _ = SOURCE.set((file.to_string(), LineMap::listed(src, listing)));
 }
 
 pub fn checking() -> bool {
@@ -126,7 +128,7 @@ pub fn die(code: i64, pos: i64) -> ! {
     };
     let _ = std::io::stdout().flush();
     let (file, (line, col)) = match SOURCE.get() {
-        Some((f, m)) => (f.as_str(), m.line_col(pos as u32)),
+        Some((f, m)) => (m.file(pos as u32).unwrap_or(f), m.line_col(pos as u32)),
         None => ("?", (0, 0)),
     };
     let mut text = format!("trap[T{code:02}] {file}:{line}:{col}: {msg}").into_bytes();

@@ -137,8 +137,8 @@ impl Engine {
     /// Ciò che `build` scrive su stderr quando riesce.
     fn note(self) -> &'static str {
         match self {
-            Engine::Fast => "koli: codice generato con Cranelift (--fast)",
-            Engine::Llvm => "koli: codice generato con LLVM",
+            Engine::Fast => "koli: code generated with Cranelift (--fast)",
+            Engine::Llvm => "koli: code generated with LLVM",
         }
     }
 }
@@ -317,6 +317,22 @@ fn a_few_of_each_kind() {
     same_all("famiglie", &sample(), Engine::Fast);
     if llvm_available() {
         same_all("famiglie llvm", &sample(), Engine::Llvm);
+    }
+}
+
+/// Programmi su più file e librerie incluse.
+#[test]
+fn modules_and_libraries() {
+    let mut programs = files("tests/modules");
+    if Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/lib")
+        .is_dir()
+    {
+        programs.extend(files("tests/lib"));
+    }
+    same_all("moduli", &programs, Engine::Fast);
+    if llvm_available() {
+        same_all("moduli llvm", &programs, Engine::Llvm);
     }
 }
 

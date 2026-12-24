@@ -1,0 +1,38 @@
+use "names.koli"
+
+struct Circle {
+    r: f64,
+}
+
+enum Kind {
+    round(r: f64),
+    flat,
+}
+
+fn area(c: Circle) -> f64 {
+    // `out` e `twice` sono anche funzioni del file principale: qui sono variabili.
+    var out = 3.0 * c.r * c.r
+    let twice = 0.0
+    out += twice
+    return out
+}
+
+fn unit() -> Circle {
+    return Circle(r: 1.0)
+}
+
+fn describe(k: Kind) -> str {
+    return match k {
+        round(r) => names.label("round", r)
+        flat => names.FLAT()
+    }
+}
+
+fn flat() -> Kind {
+    return Kind.flat()
+}
+
+// Nessuno la chiama: si toglie prima del controllo, con il suo errore.
+fn unused() -> i64 {
+    return "not an i64"
+}

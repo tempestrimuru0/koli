@@ -1785,3 +1785,212 @@ fn bounds_differential() {
     println!("programmi al confine: {count}, completati {passed}, in trap {trapped}");
     assert!(passed * 4 >= count as usize && trapped * 8 >= count as usize);
 }
+
+/// Vero se `run --llvm` trova LLVM.
+fn llvm_engine() -> bool {
+    let probe = temp("sonda_llvm.koli", "fn main() {\n}\n");
+    koli(&["run", "--llvm"], &probe).status.success()
+}
+
+/// Ogni programma di `files` stampa ciò che dice il suo `.out` sui due motori; con
+/// un `.err` accanto deve invece finire in trap con quel messaggio.
+fn on_both_engines(files: Vec<PathBuf>) {
+    let mut engines: Vec<&[&str]> = vec![&["run"]];
+    if llvm_engine() {
+        engines.push(&["run", "--llvm"]);
+    }
+    parallel(files, |f| {
+        let want = std::fs::read_to_string(f.with_extension("out")).map_err(|e| e.to_string())?;
+        let failure = std::fs::read_to_string(f.with_extension("err")).ok();
+        for engine in &engines {
+            let o = koli(engine, f);
+            let (out, err) = (text(&o.stdout), text(&o.stderr));
+            let code = if failure.is_some() { 101 } else { 0 };
+            let bad_err = failure
+                .as_ref()
+                .is_some_and(|w| !err.contains(w.trim_end()));
+            if o.status.code() != Some(code) || out != want.replace("\r\n", "\n") || bad_err {
+                return Err(format!("{engine:?}: {:?}\n{out}{err}", o.status.code()));
+            }
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn modules() {
+    on_both_engines(files("modules"));
+}
+
+/// Le librerie incluse, con i loro vettori di prova.
+#[test]
+fn libraries() {
+    if Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/lib")
+        .is_dir()
+    {
+        on_both_engines(files("lib"));
+    }
+}
+
+/// Scrive i file in una cartella nuova e ne ritorna il primo.
+fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("cartella");
+    for (file, content) in files {
+        std::fs::write(dir.join(file), content).expect("scrittura");
+    }
+    dir.join(files[0].0)
+}
+
+#[test]
+fn module_errors() {
+    const MAIN: &str = "fn main() {\n}\n";
+    let used = |first: &str| format!("{first}\nfn main() {{\n}}\n");
+    type Case<'a> = (&'a str, Vec<(&'a str, String)>, &'a str);
+    let cases: &[Case] = &[
+        (
+            "mancante",
+            vec![("a.koli", used("use \"b.koli\""))],
+            "error[E0902] a.koli:1:1: cannot read",
+        ),
+        (
+            "libreria",
+            vec![("a.koli", used("use nothing"))],
+            "error[E0902] a.koli:1:1: unknown library `nothing`\nhelp: included libraries: ",
+        ),
+        (
+            "dopo",
+            vec![("a.koli", format!("{MAIN}use text\n"))],
+            "error[E0201] a.koli:3:1:",
+        ),
+        (
+            "stesso_alias",
+            vec![
+                ("a.koli", used("use \"b.koli\"\nuse \"c.koli\"")),
+                ("b.koli", "fn f() {\n}\n".into()),
+                ("c.koli", "use \"d/b.koli\"\n".into()),
+                ("d/b.koli", "fn g() {\n}\n".into()),
+            ],
+            "error[E0901] c.koli:1:1:",
+        ),
+        (
+            "nome_preso",
+            vec![
+                ("a.koli", used("use \"b.koli\"\nfn b() {\n}")),
+                ("b.koli", String::new()),
+            ],
+            "error[E0302] a.koli:2:4:",
+        ),
+        (
+            "nome_riservato",
+            vec![
+                ("a.koli", used("use \"for.koli\"")),
+                ("for.koli", String::new()),
+            ],
+            "error[E0302] a.koli:1:1: `for` cannot be the name of a module",
+        ),
+        (
+            "nome_non_valido",
+            vec![
+                ("a.koli", used("use \"my-b.koli\"")),
+                ("my-b.koli", String::new()),
+            ],
+            "error[E0302] a.koli:1:1: `my-b` cannot be the name of a module",
+        ),
+        (
+            "builtin_nel_modulo",
+            vec![
+                ("a.koli", used("use \"b.koli\"")),
+                ("b.koli", "fn len() {\n}\n".into()),
+            ],
+            "error[E0302] b.koli:1:4: the name `len` is already in use",
+        ),
+        (
+            "nome_inesistente",
+            vec![
+                (
+                    "a.koli",
+                    "use \"b.koli\"\nfn main() {\n    b.foo()\n}\n".into(),
+                ),
+                ("b.koli", String::new()),
+            ],
+            "error[E0301] a.koli:3:5: unknown name `b.foo`",
+        ),
+        (
+            "nome_del_principale",
+            vec![
+                (
+                    "a.koli",
+                    "use \"b.koli\"\nfn own() {\n}\nfn main() {\n    b.f()\n}\n".into(),
+                ),
+                ("b.koli", "fn f() {\n    own()\n}\n".into()),
+            ],
+            "error[E0301] b.koli:2:5: unknown name `b.own`",
+        ),
+        (
+            "errore_nel_modulo",
+            vec![
+                (
+                    "a.koli",
+                    "use \"b.koli\"\nfn main() {\n    b.f()\n}\n".into(),
+                ),
+                (
+                    "b.koli",
+                    "\u{feff}fn f() {\n    let a = [1]\n    let c = a\n    print(a[0], c[0])\n}\n"
+                        .into(),
+                ),
+            ],
+            "error[E0514] b.koli:4:11: `a` was moved at line 3:",
+        ),
+    ];
+    for (name, files, want) in cases {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("mod_{name}"));
+        std::fs::create_dir_all(dir.join("d")).expect("cartella");
+        for (file, content) in files {
+            std::fs::write(dir.join(file), content).expect("scrittura");
+        }
+        let o = Command::new(env!("CARGO_BIN_EXE_koli"))
+            .current_dir(&dir)
+            .args(["check", "a.koli"])
+            .output()
+            .expect("koli");
+        let err = text(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{name}: {err}");
+        assert!(err.starts_with(want), "{name}: {err}");
+    }
+}
+
+#[test]
+fn check_a_library_and_json() {
+    let lib = project(
+        "solo_libreria",
+        &[("l.koli", "fn f() -> i64 {\n    return 1\n}\n")],
+    );
+    assert_eq!(koli(&["check", "--lib"], &lib).status.code(), Some(0));
+    assert_eq!(koli(&["check"], &lib).status.code(), Some(1));
+    // Con `--lib` si controlla anche ciò che nessuno chiama.
+    let main = project(
+        "json_moduli",
+        &[
+            ("a.koli", "use \"b.koli\"\nfn main() {\n}\n"),
+            ("b.koli", "fn f() -> i64 {\n    return true\n}\n"),
+        ],
+    );
+    assert_eq!(koli(&["check"], &main).status.code(), Some(0));
+    let o = koli(&["check", "--lib", "--json"], &main);
+    let line = object(text(&o.stdout).trim()).expect("JSON");
+    assert_eq!(get(&line, "line"), Some(&Json::Num(2)), "{line:?}");
+    let shown = text(&o.stdout);
+    assert_eq!(shown.matches("\"file\":").count(), 1, "{shown}");
+    assert!(shown.contains("/b.koli\""), "{shown}");
+    // Con più file da controllare la chiave resta una sola.
+    let both = koli(
+        &["check", "--lib", "--json", main.to_str().expect("UTF-8")],
+        &main,
+    );
+    for line in text(&both.stdout).lines() {
+        assert_eq!(line.matches("\"file\":").count(), 1, "{line}");
+    }
+}

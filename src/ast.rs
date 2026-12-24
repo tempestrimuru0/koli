@@ -56,6 +56,9 @@ pub struct Func {
     pub params: Vec<Param>,
     pub ret: Option<TypeName>,
     pub body: Block,
+    /// I nomi delle funzioni che il corpo chiama: per togliere quelle dei moduli
+    /// che nessuno raggiunge.
+    pub calls: Vec<String>,
 }
 
 pub struct Param {

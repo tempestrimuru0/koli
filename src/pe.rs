@@ -133,8 +133,8 @@ const CODE: usize = 0x6000_0020;
 const CONSTANTS: usize = 0x4000_0040;
 const DATA: usize = 0xC000_0040;
 
-/// L'eseguibile: il programma base `stub` con il codice di `object`. `file` e `src`
-/// servono alle posizioni dei trap.
+/// L'eseguibile: il programma base `stub` con il codice di `object`. `file` (il nome,
+/// o l'elenco di `LineMap::listed`) e `src` servono alle posizioni dei trap.
 pub fn link(stub: &[u8], object: &Object, file: &str, src: &str) -> Result<Vec<u8>, String> {
     let pe = Pe::read(stub)?;
     let symbols = runtime_symbols();

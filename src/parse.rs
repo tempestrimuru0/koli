@@ -1,26 +1,58 @@
 //! Parser a discesa ricorsiva.
 
+use std::collections::HashSet;
+
 use crate::ast::*;
+use crate::check::is_builtin;
 use crate::diag::{Diag, Span};
 use crate::lex::{Tok, Token};
 
 const MAX_DEPTH: u32 = 256;
 
-pub fn parse(src: &str, tokens: &[Token]) -> Result<Program, Diag> {
+/// Un file usato con `use`: i suoi nomi di primo livello diventano `modulo.nome`.
+pub struct Module {
+    pub name: String,
+    pub names: HashSet<String>,
+    /// È il file principale, usato da un altro: `main` resta `main`.
+    pub root: bool,
+}
+
+impl Module {
+    fn prefix(&self, id: &mut Ident) {
+        if !(self.root && id.name == "main") {
+            id.name = format!("{}.{}", self.name, id.name);
+        }
+    }
+}
+
+/// Aggiunge a `program` le dichiarazioni di un file; `module` manca per il principale.
+pub fn parse(
+    src: &str,
+    tokens: &[Token],
+    module: Option<&Module>,
+    program: &mut Program,
+) -> Result<(), Diag> {
     let mut p = Parser {
         src,
         tokens,
         pos: 0,
         depth: 0,
+        module,
+        calls: Vec::new(),
     };
-    let (mut structs, mut funcs) = (Vec::new(), Vec::new());
+    p.uses()?;
     loop {
         p.skip_newlines();
         match p.peek() {
-            Tok::Eof => return Ok(Program { structs, funcs }),
-            Tok::Struct => structs.push(p.struct_decl()?),
-            Tok::Enum => structs.push(p.enum_decl()?),
-            _ => funcs.push(p.func()?),
+            Tok::Eof => return Ok(()),
+            Tok::Struct => program.structs.push(p.struct_decl()?),
+            Tok::Enum => program.structs.push(p.enum_decl()?),
+            Tok::Ident(n) if n == "use" => {
+                return Err(p
+                    .unexpected("a declaration")
+                    .help("`use` goes before every other declaration"))
+            }
+            _ => program.funcs.push(p.func()?),
         }
     }
 }
@@ -30,11 +62,67 @@ struct Parser<'a> {
     tokens: &'a [Token],
     pos: usize,
     depth: u32,
+    module: Option<&'a Module>,
+    /// Le funzioni chiamate da quella in corso.
+    calls: Vec<String>,
 }
 
 type PResult<T> = Result<T, Diag>;
 
 impl Parser<'_> {
+    /// `use nome` e `use "file.koli"`, in testa: li ha già letti `load`.
+    fn uses(&mut self) -> PResult<()> {
+        loop {
+            self.skip_newlines();
+            let used = matches!(self.peek(), Tok::Ident(n) if n == "use")
+                && matches!(self.peek_at(1), Tok::Ident(_) | Tok::Str(_));
+            if !used {
+                return Ok(());
+            }
+            self.bump();
+            self.bump();
+            if !matches!(self.peek(), Tok::Newline | Tok::Eof) {
+                return Err(self.unexpected("end of line"));
+            }
+        }
+    }
+
+    /// Un nome di variabile o di parametro: in un modulo ha il prefisso solo se
+    /// è anche un nome di primo livello.
+    fn local(&mut self) -> PResult<Ident> {
+        let mut id = self.ident()?;
+        if let Some(m) = self.module.filter(|m| m.names.contains(&id.name)) {
+            m.prefix(&mut id);
+        }
+        Ok(id)
+    }
+
+    /// Il nome di un tipo, di una funzione chiamata o di un costruttore: in un
+    /// modulo è sempre suo, a meno che non sia di libreria o di un altro modulo.
+    fn global(&mut self) -> PResult<Ident> {
+        let mut id = self.ident()?;
+        if let Some(m) = self.module {
+            if !id.name.contains('.') && !is_builtin(&id.name) {
+                m.prefix(&mut id);
+            }
+        }
+        Ok(id)
+    }
+
+    /// Il nome che una dichiarazione introduce. Il prefisso non deve nascondere
+    /// che è già in uso.
+    fn declared(&mut self) -> PResult<Ident> {
+        if self.module.is_some() {
+            if let Tok::Ident(n) = self.peek() {
+                if is_builtin(n) || n == "none" {
+                    let msg = format!("the name `{n}` is already in use");
+                    return Err(Diag::new("E0302", self.span(), msg));
+                }
+            }
+        }
+        self.global()
+    }
+
     fn peek(&self) -> &Tok {
         &self.tokens[self.pos].kind
     }
@@ -141,7 +229,7 @@ impl Parser<'_> {
 
     fn value_type(&mut self) -> PResult<ValueName> {
         match self.peek() {
-            Tok::Ident(_) => Ok(ValueName::Struct(self.ident()?)),
+            Tok::Ident(_) => Ok(ValueName::Struct(self.global()?)),
             Tok::I64 | Tok::F64 | Tok::Bool => Ok(ValueName::Scalar(self.scalar()?)),
             Tok::TyStr => {
                 self.bump();
@@ -182,7 +270,7 @@ impl Parser<'_> {
     /// Dentro le graffe di una struct gli a capo non contano.
     fn struct_decl(&mut self) -> PResult<Struct> {
         self.expect(Tok::Struct, "`struct`")?;
-        let name = self.ident()?;
+        let name = self.declared()?;
         self.expect(Tok::LBrace, "`{`")?;
         let mut fields = Vec::new();
         loop {
@@ -211,7 +299,7 @@ impl Parser<'_> {
     /// `enum Nome { caso(campo: tipo, ...), caso }`: gli a capo non contano.
     fn enum_decl(&mut self) -> PResult<Struct> {
         self.expect(Tok::Enum, "`enum`")?;
-        let name = self.ident()?;
+        let name = self.declared()?;
         self.expect(Tok::LBrace, "`{`")?;
         let mut cases = Vec::new();
         loop {
@@ -298,7 +386,7 @@ impl Parser<'_> {
                 if self.eat(Tok::LParen) {
                     let mut list = Vec::new();
                     loop {
-                        list.push(self.ident()?);
+                        list.push(self.local()?);
                         if self.eat(Tok::RParen) {
                             break;
                         }
@@ -372,12 +460,13 @@ impl Parser<'_> {
 
     fn func(&mut self) -> PResult<Func> {
         self.expect(Tok::Fn, "`fn`")?;
-        let name = self.ident()?;
+        let name = self.declared()?;
+        self.calls.clear();
         self.expect(Tok::LParen, "`(`")?;
         let mut params = Vec::new();
         if !self.eat(Tok::RParen) {
             loop {
-                let name = self.ident()?;
+                let name = self.local()?;
                 self.expect(Tok::Colon, "`:`")?;
                 let mutable = self.eat(Tok::Mut);
                 // `own` non è una parola riservata: lo è solo davanti a un tipo.
@@ -421,6 +510,7 @@ impl Parser<'_> {
             params,
             ret,
             body,
+            calls: std::mem::take(&mut self.calls),
         })
     }
 
@@ -457,7 +547,7 @@ impl Parser<'_> {
             Tok::Let | Tok::Var => {
                 let mutable = *self.peek() == Tok::Var;
                 self.bump();
-                let name = self.ident()?;
+                let name = self.local()?;
                 let ty = if self.eat(Tok::Colon) {
                     Some(self.ty()?)
                 } else {
@@ -562,10 +652,10 @@ impl Parser<'_> {
             }
             Tok::For => {
                 self.bump();
-                let mut name = self.ident()?;
+                let mut name = self.local()?;
                 // `for i, x in a`: posizione ed elemento.
                 let index = if self.eat(Tok::Comma) {
-                    let index = std::mem::replace(&mut name, self.ident()?);
+                    let index = std::mem::replace(&mut name, self.local()?);
                     Some(index)
                 } else {
                     None
@@ -625,16 +715,16 @@ impl Parser<'_> {
     fn par_for(&mut self) -> PResult<StmtKind> {
         self.expect(Tok::Par, "`par`")?;
         self.expect(Tok::For, "`for` after `par`")?;
-        let name = self.ident()?;
+        let name = self.local()?;
         self.expect(Tok::In, "`in`")?;
         let start = self.expr()?;
         self.expect(Tok::DotDot, "`..`")?;
         let end = self.expr()?;
         self.expect(Tok::Comma, "`, row in mut array by n`")?;
-        let row = self.ident()?;
+        let row = self.local()?;
         self.expect(Tok::In, "`in`")?;
         self.expect(Tok::Mut, "`mut`")?;
-        let array = self.ident()?;
+        let array = self.local()?;
         self.expect(Tok::By, "`by`")?;
         let by = self.expr()?;
         let body = self.block()?;
@@ -653,7 +743,7 @@ impl Parser<'_> {
     fn binding_head(&mut self) -> PResult<(bool, Ident, Expr)> {
         let mutable = *self.peek() == Tok::Var;
         self.bump();
-        let name = self.ident()?;
+        let name = self.local()?;
         self.expect(Tok::Assign, "`=`")?;
         let value = self.expr()?;
         Ok((mutable, name, value))
@@ -686,7 +776,7 @@ impl Parser<'_> {
     /// Dopo `else`: `err`, se è seguito da un blocco.
     fn err_name(&mut self) -> PResult<Option<Ident>> {
         if matches!(self.peek(), Tok::Ident(_)) && *self.peek_at(1) == Tok::LBrace {
-            return Ok(Some(self.ident()?));
+            return Ok(Some(self.local()?));
         }
         Ok(None)
     }
@@ -986,7 +1076,7 @@ impl Parser<'_> {
 
     /// Un nome seguito da campi e indici.
     fn place(&mut self) -> PResult<Expr> {
-        let name = self.ident()?;
+        let name = self.local()?;
         let span = name.span;
         self.suffixes(Expr {
             kind: ExprKind::Var(name),
@@ -1047,7 +1137,7 @@ impl Parser<'_> {
     }
 
     fn build(&mut self) -> PResult<Expr> {
-        let name = self.ident()?;
+        let name = self.global()?;
         let start = name.span;
         self.expect(Tok::LParen, "`(`")?;
         let mut fields = Vec::new();
@@ -1066,7 +1156,7 @@ impl Parser<'_> {
     }
 
     fn variant(&mut self) -> PResult<Expr> {
-        let name = self.ident()?;
+        let name = self.global()?;
         let start = name.span;
         self.expect(Tok::Dot, "`.`")?;
         let case = self.ident()?;
@@ -1087,7 +1177,8 @@ impl Parser<'_> {
     }
 
     fn call(&mut self) -> PResult<Expr> {
-        let name = self.ident()?;
+        let name = self.global()?;
+        self.calls.push(name.name.clone());
         let start = name.span;
         self.expect(Tok::LParen, "`(`")?;
         let mut args = Vec::new();

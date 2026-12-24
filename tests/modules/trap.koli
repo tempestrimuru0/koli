@@ -1,0 +1,7 @@
+use "parts/names.koli"
+
+fn main() {
+    print("before")
+    let a = [1, 2, 3]
+    print(names.at(a, 5))
+}
