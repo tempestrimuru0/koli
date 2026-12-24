@@ -1,0 +1,64 @@
+use text
+
+fn opt(v: str?) {
+    let s = v else {
+        print("none")
+        return
+    }
+    print("[", s, "]")
+}
+
+fn pos(v: i64?) {
+    print(v else -1)
+}
+
+fn once(s: str, sep: str) {
+    let p: text.Split = text.split_once(s, sep) else {
+        print("none")
+        return
+    }
+    print("[", p.left, "][", p.right, "]")
+}
+
+fn show(a: [str]) {
+    print(len(a), " [", join(a, "|"), "]")
+}
+
+fn main() {
+    print(text.replace("this is old", "is", "at"))
+    print(text.replace("aaa", "aa", "b"))
+    print(text.replace("abc", "", "-"))
+    print(text.replace("", "a", "b"), ".")
+    print(text.replace("aaaa", "a", ""), ".")
+    print(text.upper("Hello, World 42!"))
+    print(text.lower("Hello, World 42!"))
+    print(text.upper("ABC"), " ", text.upper(""), ".")
+    print(text.repeat("ab", 3), " ", text.repeat("ab", 0), ".", text.repeat("ab", -2), ".")
+    print("[", text.pad_left("7", 4, "0"), "]")
+    print("[", text.pad_right("ab", 5, "."), "]")
+    print("[", text.pad_left("ab", 7, "xyz"), "]")
+    print("[", text.pad_left("abcdef", 3, " "), "]")
+    print("[", text.pad_right("ab", 6, ""), "]")
+    show(text.lines("foo\r\nbar\n\nbaz\r\n"))
+    show(text.lines("foo\nbar\r"))
+    show(text.lines(""))
+    show(text.lines("\n"))
+    show(text.lines("\r\n\r\n"))
+    print(text.contains("hello", "ell"), " ", text.contains("hello", "z"), " ", text.contains("hello", ""))
+    print(text.count("aaaa", "aa"), " ", text.count("abcabc", "c"), " ", text.count("abc", "z"), " ", text.count("abc", ""))
+    pos(text.last_index_of("aaa", "aa"))
+    pos(text.last_index_of("abcabc", "abc"))
+    pos(text.last_index_of("abc", ""))
+    pos(text.last_index_of("abc", "abcd"))
+    pos(text.last_index_of("abc", "a"))
+    print(text.reverse("stressed"), " ", text.reverse(""), ".")
+    opt(text.strip_prefix("foobar", "foo"))
+    opt(text.strip_prefix("foobar", "bar"))
+    opt(text.strip_prefix("foo", "foo"))
+    opt(text.strip_suffix("foobar", "bar"))
+    opt(text.strip_suffix("foobar", "foo"))
+    once("key=value=x", "=")
+    once("a::b", "::")
+    once("=", "=")
+    once("abc", "=")
+}

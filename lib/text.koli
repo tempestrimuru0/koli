@@ -1,0 +1,157 @@
+// koli text library: the counterpart of the string methods of Rust's standard library (str, String). Strings are bytes.
+struct Split {
+    left: str,
+    right: str,
+}
+
+// Every non-overlapping `from` replaced by `to`; an empty `from` matches before each UTF-8 character and at the end.
+fn replace(s: str, from: str, to: str) -> str {
+    if len(from) > 0 {
+        return join(split(s, from), to)
+    }
+    var out = ""
+    for i, c in s {
+        if i == 0 or not is_continuation(c) { out += to }
+        out += chr(c)
+    }
+    out += to
+    return out
+}
+
+fn is_continuation(c: i64) -> bool {
+    return c >= 128 and c < 192
+}
+
+// ASCII letters in upper case; other bytes are unchanged.
+fn upper(s: str) -> str {
+    return shift_case(s, 'a', 'z', -32)
+}
+
+// ASCII letters in lower case; other bytes are unchanged.
+fn lower(s: str) -> str {
+    return shift_case(s, 'A', 'Z', 32)
+}
+
+fn shift_case(s: str, first: i64, last: i64, delta: i64) -> str {
+    var out = ""
+    var start = 0
+    for i, c in s {
+        if c >= first and c <= last {
+            out += slice(s, start, i)
+            out += chr(c + delta)
+            start = i + 1
+        }
+    }
+    if start == 0 { return s }
+    out += slice(s, start, len(s))
+    return out
+}
+
+// `s` written `n` times; empty when `n` is zero or negative.
+fn repeat(s: str, n: i64) -> str {
+    var out = ""
+    for _ in 0..n {
+        out += s
+    }
+    return out
+}
+
+// `s` filled on the left with `fill` up to `width` bytes.
+fn pad_left(s: str, width: i64, fill: str) -> str {
+    return padding(width - len(s), fill) + s
+}
+
+// `s` filled on the right with `fill` up to `width` bytes.
+fn pad_right(s: str, width: i64, fill: str) -> str {
+    return s + padding(width - len(s), fill)
+}
+
+fn padding(missing: i64, fill: str) -> str {
+    var out = ""
+    if missing <= 0 or len(fill) == 0 { return out }
+    while len(out) + len(fill) <= missing {
+        out += fill
+    }
+    out += slice(fill, 0, missing - len(out))
+    return out
+}
+
+// The lines of `s`, without "\n" or "\r\n"; a final line ending adds no empty line.
+fn lines(s: str) -> [str] {
+    var out: [str] = []
+    var start = 0
+    for i, c in s {
+        if c == '\n' {
+            var end = i
+            if end > start and s[end - 1] == '\r' { end -= 1 }
+            push(mut out, slice(s, start, end))
+            start = i + 1
+        }
+    }
+    if start < len(s) { push(mut out, slice(s, start, len(s))) }
+    return out
+}
+
+// True if `part` occurs in `s`.
+fn contains(s: str, part: str) -> bool {
+    let found = index_of(s, part) else return false
+    return found >= 0
+}
+
+// How many non-overlapping times `part` occurs; an empty `part` counts UTF-8 character boundaries.
+fn count(s: str, part: str) -> i64 {
+    if len(part) > 0 {
+        return len(split(s, part)) - 1
+    }
+    var n = 1
+    for c in s {
+        if not is_continuation(c) { n += 1 }
+    }
+    return n
+}
+
+// Byte position of the last occurrence of `part`.
+fn last_index_of(s: str, part: str) -> i64? {
+    var start = len(s) - len(part)
+    while start >= 0 {
+        if occurs_at(s, part, start) { return start }
+        start -= 1
+    }
+    return none
+}
+
+fn occurs_at(s: str, part: str, start: i64) -> bool {
+    for i, c in part {
+        if s[start + i] != c { return false }
+    }
+    return true
+}
+
+// The bytes of `s` in reverse order.
+fn reverse(s: str) -> str {
+    var out = ""
+    var i = len(s)
+    while i > 0 {
+        i -= 1
+        out += chr(s[i])
+    }
+    return out
+}
+
+// `s` without the prefix `p`, or none if it does not start with it.
+fn strip_prefix(s: str, p: str) -> str? {
+    if not starts_with(s, p) { return none }
+    return slice(s, len(p), len(s))
+}
+
+// `s` without the suffix `p`, or none if it does not end with it.
+fn strip_suffix(s: str, p: str) -> str? {
+    if not ends_with(s, p) { return none }
+    return slice(s, 0, len(s) - len(p))
+}
+
+// The text before and after the first `sep`, or none if `sep` is missing.
+fn split_once(s: str, sep: str) -> Split? {
+    let found = index_of(s, sep) else return none
+    return Split(left: slice(s, 0, found), right: slice(s, found + len(sep), len(s)))
+}
