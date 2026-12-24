@@ -1,0 +1,35 @@
+# Builds the Linux package and keeps it as an artifact. It does not create a release.
+name: Linux package
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: 1.100.1
+
+jobs:
+  package:
+    name: koli-linux-x64.tar.gz
+    # The oldest glibc we build against, so the program runs on many systems.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Build without the paths of this machine
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=koli --remap-path-prefix=$HOME=home"
+          cargo build --release --locked
+          if grep -a -q -e "$GITHUB_WORKSPACE" -e "$HOME/" target/release/koli; then
+            echo "the program contains paths of the build machine" >&2
+            exit 1
+          fi
+      - run: sh .github/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: koli-linux-x64
+          path: koli-linux-x64.tar.gz
+          if-no-files-found: error
