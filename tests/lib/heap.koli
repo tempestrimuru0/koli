@@ -1,0 +1,149 @@
+use heap
+
+// Next number of a small linear congruential generator.
+fn roll(state: mut [i64]) -> i64 {
+    state[0] = (state[0] * 1103515245 + 12345) % 2147483648
+    return state[0] / 65536
+}
+
+fn show(e: heap.Entry?) {
+    if let x = e {
+        print(x.key, " ", x.value)
+    } else {
+        print("none")
+    }
+}
+
+// Empties the heap: keys must come out as in `sorted`, each value once and with its own key.
+fn drain(h: mut heap.Heap, keys: [i64], sorted: [i64]) -> bool {
+    var seen: [bool] = array(len(keys), false)
+    var n = 0
+    while let e = heap.take(mut h) {
+        if n >= len(sorted) or e.key != sorted[n] { return false }
+        if seen[e.value] or keys[e.value] != e.key { return false }
+        seen[e.value] = true
+        n += 1
+    }
+    return n == len(sorted)
+}
+
+fn basics() {
+    var h = heap.new()
+    print(heap.size(h))
+    show(heap.peek(h))
+    show(heap.take(mut h))
+    heap.add(mut h, 5, 50)
+    heap.add(mut h, 2, 20)
+    heap.add(mut h, 8, 80)
+    heap.add(mut h, -3, -30)
+    print(heap.size(h))
+    show(heap.peek(h))
+    print(heap.size(h))
+    while heap.size(h) > 0 {
+        show(heap.take(mut h))
+    }
+    show(heap.take(mut h))
+    heap.add(mut h, 1, 10)
+    heap.add(mut h, 2, 20)
+    heap.clear(mut h)
+    print(heap.size(h))
+    show(heap.peek(h))
+    heap.add(mut h, 7, 70)
+    show(heap.take(mut h))
+}
+
+fn limits() {
+    let top = 9223372036854775807
+    let bottom = -9223372036854775807 - 1
+    var h = heap.from([top, 0, bottom], [1, 2, 3])
+    print(heap.size(h))
+    show(heap.take(mut h))
+    show(heap.take(mut h))
+    show(heap.take(mut h))
+    var empty = heap.from([], [])
+    print(heap.size(empty))
+    show(heap.take(mut empty))
+    var one = heap.from([4], [40])
+    show(heap.take(mut one))
+    show(heap.take(mut one))
+}
+
+// The arrays given to `from` stay as they were.
+fn untouched() {
+    let keys = [3, 1, 2]
+    let values = [30, 10, 20]
+    var h = heap.from(keys, values)
+    show(heap.take(mut h))
+    print(keys[0], keys[1], keys[2], " ", values[0], " ", values[1], " ", values[2])
+}
+
+// Every small size, with many equal keys, both ways of building.
+fn small(state: mut [i64]) {
+    var good = 0
+    for n in 0..200 {
+        var keys: [i64] = []
+        var values: [i64] = []
+        for i in 0..n {
+            push(mut keys, roll(mut state) % 10 - 5)
+            push(mut values, i)
+        }
+        var sorted = copy(keys)
+        sort(mut sorted)
+        var built = heap.from(keys, values)
+        var grown = heap.new()
+        for i in 0..n {
+            heap.add(mut grown, keys[i], i)
+        }
+        if drain(mut built, keys, sorted) and drain(mut grown, keys, sorted) { good += 1 }
+    }
+    print("small: ", good)
+}
+
+fn big(state: mut [i64], n: i64, span: i64) {
+    var keys: [i64] = []
+    var values: [i64] = []
+    for i in 0..n {
+        let high = roll(mut state)
+        let low = roll(mut state)
+        push(mut keys, (high * 32768 + low) % span - span / 2)
+        push(mut values, i)
+    }
+    var sorted = copy(keys)
+    sort(mut sorted)
+    var built = heap.from(keys, values)
+    var grown = heap.new()
+    for i in 0..n {
+        heap.add(mut grown, keys[i], i)
+    }
+    print(heap.size(built), " ", heap.size(grown), " ", sorted[0], " ", sorted[n - 1])
+    print(drain(mut built, keys, sorted), " ", drain(mut grown, keys, sorted))
+}
+
+// Adds and takes in turn; the sum of the keys taken is checked against a reference.
+fn mixed(state: mut [i64]) {
+    var h = heap.new()
+    var sum = 0
+    var taken = 0
+    for step in 0..100000 {
+        if roll(mut state) % 3 == 0 {
+            if let e = heap.take(mut h) {
+                taken += 1
+                sum = (sum * 31 + e.key) % 1000000007
+            }
+        } else {
+            heap.add(mut h, roll(mut state) % 1000, step)
+        }
+    }
+    print(taken, " ", heap.size(h), " ", sum)
+}
+
+fn main() {
+    basics()
+    limits()
+    untouched()
+    var state = [2026]
+    small(mut state)
+    big(mut state, 200000, 1000000000)
+    big(mut state, 100000, 100)
+    mixed(mut state)
+}

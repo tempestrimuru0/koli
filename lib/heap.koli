@@ -1,0 +1,99 @@
+// koli "heap": the counterpart of Rust's std::collections::BinaryHeap, but the smallest key comes out first.
+
+// Binary min-heap of (key, value) pairs; the entry at i has its children at 2*i+1 and 2*i+2.
+struct Heap {
+    keys: [i64],
+    values: [i64],
+}
+
+// One entry taken or peeked from a heap.
+struct Entry {
+    key: i64,
+    value: i64,
+}
+
+// Returns an empty heap.
+fn new() -> Heap {
+    return Heap(keys: [], values: [])
+}
+
+// Builds a heap from parallel arrays in O(n); panics if their lengths differ.
+fn from(keys: [i64], values: [i64]) -> Heap {
+    if len(keys) != len(values) {
+        panic("heap.from: keys and values have different lengths (" + to_str(len(keys)) + " and " + to_str(len(values)) + ")")
+    }
+    var h = Heap(keys: copy(keys), values: copy(values))
+    var i = len(keys) / 2
+    while i > 0 {
+        i -= 1
+        sink(mut h, i)
+    }
+    return h
+}
+
+// Adds an entry in O(log n).
+fn add(h: mut Heap, key: i64, value: i64) {
+    var i = len(h.keys)
+    push(mut h.keys, key)
+    push(mut h.values, value)
+    while i > 0 {
+        let up = (i - 1) / 2
+        if h.keys[up] <= key { break }
+        h.keys[i] = h.keys[up]
+        h.values[i] = h.values[up]
+        i = up
+    }
+    h.keys[i] = key
+    h.values[i] = value
+}
+
+// Removes and returns the entry with the smallest key, or none if the heap is empty. O(log n).
+fn take(h: mut Heap) -> Entry? {
+    if len(h.keys) == 0 { return none }
+    let top = Entry(key: h.keys[0], value: h.values[0])
+    let key = pop(mut h.keys)
+    let value = pop(mut h.values)
+    if len(h.keys) > 0 {
+        h.keys[0] = key
+        h.values[0] = value
+        sink(mut h, 0)
+    }
+    return top
+}
+
+// Returns the entry with the smallest key without removing it, or none if the heap is empty. O(1).
+fn peek(h: Heap) -> Entry? {
+    if len(h.keys) == 0 { return none }
+    return Entry(key: h.keys[0], value: h.values[0])
+}
+
+// Returns the number of entries.
+fn size(h: Heap) -> i64 {
+    return len(h.keys)
+}
+
+// Removes every entry.
+fn clear(h: mut Heap) {
+    h.keys = []
+    h.values = []
+}
+
+// Internal: moves the entry at `start` down until no child has a smaller key.
+fn sink(h: mut Heap, start: i64) {
+    let n = len(h.keys)
+    let key = h.keys[start]
+    let value = h.values[start]
+    var i = start
+    while 2 * i + 1 < n {
+        var child = 2 * i + 1
+        if child + 1 < n and h.keys[child + 1] < h.keys[child] {
+            child += 1
+        }
+        if h.keys[child] >= key { break }
+        h.keys[i] = h.keys[child]
+        h.values[i] = h.values[child]
+        i = child
+    }
+    h.keys[i] = key
+    h.values[i] = value
+}
