@@ -10,6 +10,7 @@ mod builtins;
 mod diag;
 mod foreign;
 mod heap;
+mod native;
 mod par;
 mod runtime;
 mod shared;
@@ -85,6 +86,8 @@ fn main() -> ExitCode {
         slots.add(symbols.len()).write(descs.leak().as_ptr() as u64);
         std::mem::transmute::<*const u8, extern "C" fn()>(at(header::ENTRY))
     };
+    let args = std::env::args_os().skip(1);
+    runtime::set_args(args.map(|a| a.to_string_lossy().into_owned()).collect());
     par::configure(None, STACK);
     let worker = std::thread::Builder::new()
         .stack_size(STACK)

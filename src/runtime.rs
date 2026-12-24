@@ -60,6 +60,10 @@ pub fn set_args(args: Vec<String>) {
     let _ = ARGS.set(args);
 }
 
+pub fn args() -> &'static [String] {
+    ARGS.get().map_or(&[], Vec::as_slice)
+}
+
 pub fn checking() -> bool {
     CHECK_MEMORY.load(Relaxed)
 }

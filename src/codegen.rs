@@ -16,6 +16,7 @@ use crate::check::Type;
 use crate::check::*;
 use crate::heap::{self, Desc};
 use crate::image::Image;
+use crate::native;
 use crate::pe::Object;
 use crate::runtime::*;
 use crate::shared::runtime_symbols;
@@ -299,6 +300,7 @@ struct Runtime {
     index_of: FuncId,
     print_many: FuncId,
     external: FuncId,
+    math: FuncId,
     is_i64: FuncId,
     is_f64: FuncId,
 }
@@ -707,6 +709,7 @@ fn bodies(
         index_of: import("koli_index_of", &[PTR, I, I, I, I], Some(I)),
         print_many: import("koli_print_many", &[PTR, I], None),
         external: import("koli_extern", &[I, I, I, PTR, PTR, I], None),
+        math: import("koli_math", &[I, F, F], Some(F)),
         is_i64: import("koli_is_i64", &[I; 2], Some(I)),
         is_f64: import("koli_is_f64", &[I; 2], Some(I)),
     };
@@ -1871,6 +1874,17 @@ impl<'a, 'f> Gen<'a, 'f> {
     /// I parametri vanno in uno slot, e il runtime scrive la risposta in un altro.
     fn external(&mut self, k: usize, e: &TExpr) -> Vec<Value> {
         let x = &self.p.externs[k];
+        // Le matematiche vanno dirette, con i valori nei registri.
+        if let Some(op) = native::math_op(&x.name).filter(|_| x.library == "koli") {
+            let first = self.use_var(0)[0];
+            let second = if self.f.params > 1 {
+                self.use_var(1)[0]
+            } else {
+                self.b.ins().f64const(0.0)
+            };
+            let op = self.int(op as i64);
+            return self.call(self.rt.math, &[op, first, second]);
+        }
         let decl = format!("{}\0{}\0{}", x.library, x.name, x.signature);
         let params: Vec<Value> = (0..self.f.params).flat_map(|p| self.use_var(p)).collect();
         let args = self.slot(params.len().max(1));

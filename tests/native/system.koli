@@ -1,0 +1,72 @@
+// Ogni funzione di sistema di `extern "koli"`; si esegue in una cartella vuota,
+// con `KOLI_TEST_NATIVE=1`, due argomenti e tre righe in ingresso.
+extern "koli" {
+    fn read_file(path: str) -> str!
+    fn write_file(path: str, data: str) -> !
+    fn append_file(path: str, data: str) -> !
+    fn exists(path: str) -> bool
+    fn remove_file(path: str) -> !
+    fn make_dir(path: str) -> !
+    fn list_dir(path: str) -> [str]!
+    fn args() -> [str]
+    fn env_var(name: str) -> str?
+    fn exit(code: i64)
+    fn now_ms() -> i64
+    fn ticks_ns() -> i64
+    fn sleep_ms(ms: i64)
+    fn read_line() -> str?
+    fn eprint(text: str)
+}
+
+fn files() -> ! {
+    try make_dir("d/inner")
+    try make_dir("d/inner")
+    print(exists("d/inner"), " ", exists("d/a.txt"))
+    try write_file("d/a.txt", "first")
+    try write_file("d/a.txt", "one\n")
+    try append_file("d/a.txt", "two\n")
+    try append_file("d/b.txt", "")
+    let text = try read_file("d/a.txt")
+    print(len(text), " ", trim(text))
+    let empty = try read_file("d/b.txt")
+    print("[", empty, "]")
+    let names = try list_dir("d")
+    print(join(names, ","))
+    try remove_file("d/b.txt")
+    print(exists("d/b.txt"), " ", exists("d/a.txt"))
+}
+
+fn main() {
+    files() else err {
+        print("unexpected: ", err)
+    }
+    for path in ["missing", "d/missing/x"] {
+        read_file(path) else err {
+            print(starts_with(err, "cannot read " + path))
+        }
+    }
+    remove_file("missing") else err {
+        print("cannot remove")
+    }
+    list_dir("missing") else err {
+        print("cannot list")
+    }
+    write_file("d", "x") else err {
+        print("cannot write")
+    }
+    print(join(args(), "|"), " ", len(args()))
+    print(env_var("KOLI_NATIVE_VALUE") else "unset", " ", env_var("KOLI_NATIVE_ABSENT") == none)
+    let before = ticks_ns()
+    sleep_ms(20)
+    sleep_ms(-1)
+    let spent = ticks_ns() - before
+    print(spent >= 15_000_000, " ", now_ms() > 1_700_000_000_000)
+    while let line = read_line() {
+        print("<", line, ">")
+    }
+    print(read_line() == none)
+    eprint("to stderr")
+    print("last")
+    exit(3)
+    print("never")
+}

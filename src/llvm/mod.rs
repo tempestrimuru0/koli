@@ -14,6 +14,7 @@ use crate::check::TProgram;
 use crate::codegen;
 use crate::foreign::koli_extern;
 use crate::heap::{koli_alloc, koli_copy, koli_free};
+use crate::native::koli_math;
 use crate::par::{koli_par, koli_split};
 use crate::pe::Object;
 use crate::runtime::*;
@@ -312,6 +313,13 @@ fn runtime() -> Vec<(
             "void",
             "i64, i64, i64, ptr captures(none), ptr captures(none), i64",
             "",
+        ),
+        (
+            "koli_math",
+            koli_math as *const u8,
+            "double",
+            "i64, double, double",
+            "willreturn memory(none)",
         ),
         (
             "koli_find",

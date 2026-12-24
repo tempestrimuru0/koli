@@ -1,0 +1,38 @@
+// Le funzioni matematiche native, anche in un `par for`.
+extern "koli" {
+    fn sin(x: f64) -> f64
+    fn cos(x: f64) -> f64
+    fn tan(x: f64) -> f64
+    fn asin(x: f64) -> f64
+    fn acos(x: f64) -> f64
+    fn atan(x: f64) -> f64
+    fn atan2(y: f64, x: f64) -> f64
+    fn exp(x: f64) -> f64
+    fn ln(x: f64) -> f64
+    fn log10(x: f64) -> f64
+    fn log2(x: f64) -> f64
+    fn pow(x: f64, y: f64) -> f64
+    fn floor(x: f64) -> f64
+    fn ceil(x: f64) -> f64
+    fn round(x: f64) -> f64
+    fn trunc(x: f64) -> f64
+}
+
+fn main() {
+    print(sin(0.0), " ", cos(0.0), " ", tan(0.0), " ", asin(1.0), " ", acos(1.0), " ", atan(1.0))
+    print(atan2(1.0, -1.0), " ", exp(1.0), " ", ln(1.0), " ", log10(1000.0), " ", log2(8.0))
+    print(pow(2.0, 10.0), " ", pow(9.0, 0.5))
+    for x in [2.5, -2.5] {
+        print(floor(x), " ", ceil(x), " ", round(x), " ", trunc(x))
+    }
+    print(ln(-1.0), " ", ln(0.0))
+    var out = array(64, 0.0)
+    par for i in 0..64, row in mut out by 1 {
+        row[0] = floor(pow(to_f64(i), 2.0)) + round(sin(0.0))
+    }
+    var sum = 0.0
+    for v in out {
+        sum += v
+    }
+    print(sum)
+}

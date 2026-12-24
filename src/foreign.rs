@@ -6,6 +6,7 @@ use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+use crate::native;
 use crate::runtime::{self, T_EXTERN};
 use crate::strings::{bytes, from_parts, Str};
 
@@ -20,9 +21,9 @@ pub struct KoliValue {
 
 // Le etichette. 1..=7 sono anche i codici dei tipi nella firma di una funzione.
 const NOTHING: i64 = 0;
-const I64: i64 = 1;
+pub const I64: i64 = 1;
 const F64: i64 = 2;
-const BOOL: i64 = 3;
+pub const BOOL: i64 = 3;
 const STR: i64 = 4;
 const I64S: i64 = 5;
 const F64S: i64 = 6;
@@ -35,7 +36,7 @@ type Give = unsafe extern "C" fn(*mut c_void, *const KoliValue);
 type Function = unsafe extern "C" fn(*const KoliValue, usize, *mut c_void, Give);
 
 /// La risposta, già copiata nella memoria di koli.
-enum Value {
+pub enum Value {
     Nothing,
     /// `i64`, `f64` (i suoi bit) o `bool`.
     Word(i64, u64),
@@ -124,7 +125,15 @@ struct Resolved {
     /// `?`, `!` o niente, e il codice del valore, `NOTHING` se non c'è.
     wrap: Option<u8>,
     ret: i64,
-    function: Function,
+    function: Code,
+}
+
+#[derive(Clone, Copy)]
+enum Code {
+    /// Di una libreria dinamica.
+    Library(Function),
+    /// Del runtime, `extern "koli"`.
+    Koli(native::Native),
 }
 
 /// Il file di ogni libreria, per `koli run`.
@@ -225,7 +234,7 @@ mod system {
     }
 }
 
-/// Legge `libreria\0nome\0firma`, carica e cerca il simbolo. Le librerie non si
+/// Legge `libreria\0nome\0firma` e trova la funzione. Le librerie non si
 /// scaricano mai.
 fn resolve(decl: &[u8]) -> Result<Resolved, String> {
     let bad = || "invalid declaration".to_string();
@@ -235,10 +244,26 @@ fn resolve(decl: &[u8]) -> Result<Resolved, String> {
         return Err(bad());
     };
     let (params, ret) = signature.split_once('>').ok_or_else(bad)?;
-    let code = |c: u8| i64::from(c.wrapping_sub(b'0'));
+    let code_of = |c: u8| i64::from(c.wrapping_sub(b'0'));
     let wrap = ret.bytes().next().filter(|&c| c == b'?' || c == b'!');
     let ret = ret.as_bytes().get(usize::from(wrap.is_some())).copied();
 
+    let code = if library == "koli" {
+        Code::Koli(native::function(name).ok_or_else(bad)?)
+    } else {
+        Code::Library(load(library, name)?)
+    };
+    Ok(Resolved {
+        name: format!("{library}.{name}"),
+        params: params.bytes().map(code_of).collect(),
+        wrap,
+        ret: ret.map_or(NOTHING, code_of),
+        function: code,
+    })
+}
+
+/// La funzione `koli1_name` di una libreria dinamica, che si carica.
+fn load(library: &str, name: &str) -> Result<Function, String> {
     let path = path_of(library)?;
     let module = std::path::absolute(&path)
         .map_err(|e| e.to_string())
@@ -255,14 +280,8 @@ fn resolve(decl: &[u8]) -> Result<Resolved, String> {
             "library `{library}` has no function `{name}` (symbol `koli1_{name}`)"
         ));
     }
-    Ok(Resolved {
-        name: format!("{library}.{name}"),
-        params: params.bytes().map(code).collect(),
-        wrap,
-        ret: ret.map_or(NOTHING, code),
-        // SAFETY: il nome `koli1_` dice che la funzione segue l'ABI di koli.
-        function: unsafe { std::mem::transmute::<*const c_void, Function>(symbol) },
-    })
+    // SAFETY: il nome `koli1_` dice che la funzione segue l'ABI di koli.
+    Ok(unsafe { std::mem::transmute::<*const c_void, Function>(symbol) })
 }
 
 /// Le funzioni trovate, per numero: la prima chiamata le risolve.
@@ -342,12 +361,15 @@ unsafe fn call(f: &Resolved, args: *const i64) -> Reply {
         at = at.add(width);
     }
     let mut reply = Reply::default();
-    (f.function)(
-        values.as_ptr(),
-        values.len(),
-        std::ptr::addr_of_mut!(reply).cast(),
-        give,
-    );
+    match f.function {
+        Code::Library(function) => function(
+            values.as_ptr(),
+            values.len(),
+            std::ptr::addr_of_mut!(reply).cast(),
+            give,
+        ),
+        Code::Koli(function) => reply.value = Some(Ok(function(values))),
+    }
     reply
 }
 

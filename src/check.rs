@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
 use crate::ast::*;
 use crate::diag::{Diag, LineMap, Span};
+use crate::native;
 pub use crate::tast::*;
 use matches::Yield;
 pub use optional::Wrap;
@@ -1025,15 +1026,29 @@ impl Checker<'_> {
                 ),
             }
         }
+        let name = f.name.name.rsplit('.').next().unwrap_or_default();
+        let koli = x.library == "koli";
+        if koli {
+            let wanted = native::signature(name);
+            if wanted != Some(signature.as_str()) {
+                let msg = match wanted {
+                    Some(_) => format!("wrong declaration of the native function `{name}`"),
+                    None => format!("koli has no native function `{name}`"),
+                };
+                self.err("E0903", f.name.span, msg);
+            }
+        }
         // Un extern scrive, legge e non è puro: in un `par for` è come `print`.
-        self.calls[self.current].io = Some("extern function");
+        // Le matematiche native lo sono.
+        if !koli || native::math_op(name).is_none() {
+            self.calls[self.current].io = Some("extern function");
+        }
         let value = TExpr {
             kind: TKind::Extern(self.externs.len()),
             ty: self.ret,
             pos: f.name.span.start,
             end: f.name.span.end,
         };
-        let name = f.name.name.rsplit('.').next().unwrap_or_default();
         self.externs.push(TExtern {
             func: self.current,
             library: x.library.clone(),

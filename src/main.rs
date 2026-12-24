@@ -11,6 +11,7 @@ mod image;
 mod lex;
 mod llvm;
 mod load;
+mod native;
 mod par;
 mod parse;
 mod pe;
