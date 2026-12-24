@@ -313,6 +313,16 @@ pub unsafe extern "C" fn koli_find(word: i64, tail: i64, sub_word: i64, sub_tail
     if sub.is_empty() {
         return 0;
     }
+    // Finestra per finestra costa fino a |s| * |sub|: oltre questa misura si usa
+    // la ricerca lineare di `split`.
+    if sub.len() > 64 {
+        let found = parts(s, sub);
+        return if found.len() > 1 {
+            found[0].len() as i64
+        } else {
+            -1
+        };
+    }
     s.windows(sub.len())
         .position(|w| w == sub)
         .map_or(-1, |i| i as i64)

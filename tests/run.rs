@@ -2100,3 +2100,18 @@ fn module_names_hide_control_characters() {
     assert_eq!(o.status.code(), Some(1), "{err}");
     assert!(!err.chars().any(|c| c.is_control() && c != '\n'), "{err:?}");
 }
+
+/// `index_of` in un testo non costa il prodotto delle due lunghezze.
+#[test]
+fn searching_a_long_text_in_a_longer_one_is_linear() {
+    let src = "fn main() {\n\
+        var s = \"a\"\n\
+        for i in 0..22 { s = s + s }\n\
+        let part = s + \"b\"\n\
+        for i in 0..2 { s = s + s }\n\
+        print(index_of(s, part) else -1)\n\
+        print(index_of(s + \"b\", part) else -1)\n\
+        }\n";
+    let o = koli(&["run"], &temp("long_search.koli", src));
+    assert_eq!(text(&o.stdout), "-1\n12582912\n", "{}", text(&o.stderr));
+}
