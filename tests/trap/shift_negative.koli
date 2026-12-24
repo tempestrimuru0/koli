@@ -1,0 +1,5 @@
+// T07 4:11
+fn main() {
+    let n = [-1]
+    print(shr(8, n[0]))
+}

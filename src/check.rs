@@ -55,6 +55,14 @@ fn builtin(name: &str) -> Option<Builtin> {
         "abs" => Builtin::Abs,
         "min" => Builtin::Min,
         "max" => Builtin::Max,
+        "bit_and" => Builtin::BitAnd,
+        "bit_or" => Builtin::BitOr,
+        "bit_xor" => Builtin::BitXor,
+        "bit_not" => Builtin::BitNot,
+        "shl" => Builtin::Shl,
+        "shr" => Builtin::Shr,
+        "wrapping_add" => Builtin::WrappingAdd,
+        "wrapping_mul" => Builtin::WrappingMul,
         _ => return None,
     })
 }
@@ -2658,6 +2666,8 @@ impl Checker<'_> {
             Builtin::Array | Builtin::Push => 2,
             Builtin::Split | Builtin::IndexOf | Builtin::Min | Builtin::Max => 2,
             Builtin::StartsWith | Builtin::EndsWith | Builtin::Join | Builtin::AllIn => 2,
+            Builtin::BitAnd | Builtin::BitOr | Builtin::BitXor => 2,
+            Builtin::Shl | Builtin::Shr | Builtin::WrappingAdd | Builtin::WrappingMul => 2,
             Builtin::Slice | Builtin::Swap => 3,
             Builtin::Print => args.len().max(1),
             _ => 1,
@@ -2872,6 +2882,18 @@ impl Checker<'_> {
                 let mut values = vec![x];
                 values.extend(self.byte_set(&args[1])?);
                 (values, Some(BOOL))
+            }
+            Builtin::BitNot => (vec![self.arg_of(&args[0], I64)?], Some(I64)),
+            Builtin::BitAnd
+            | Builtin::BitOr
+            | Builtin::BitXor
+            | Builtin::Shl
+            | Builtin::Shr
+            | Builtin::WrappingAdd
+            | Builtin::WrappingMul => {
+                let a = self.arg_of(&args[0], I64);
+                let b = self.arg_of(&args[1], I64);
+                (vec![a?, b?], Some(I64))
             }
             Builtin::Sqrt => {
                 let a = self.arg_of(&args[0], F64)?;

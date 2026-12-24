@@ -14,6 +14,7 @@ pub const T_INDEX: i64 = 3;
 pub const T_LENGTH: i64 = 4;
 pub const T_CONVERSION: i64 = 5;
 pub const T_SPLIT: i64 = 6;
+pub const T_SHIFT: i64 = 7;
 pub const T_PANIC: i64 = 8;
 
 /// Il testo del `panic` che si sta per stampare.
@@ -48,6 +49,13 @@ pub fn set_check_memory() {
 pub fn set_source(listing: &str, src: &str) {
     let file = listing.split('\0').next().unwrap_or_default();
     let _ = SOURCE.set((file.to_string(), LineMap::listed(src, listing)));
+}
+
+/// Gli argomenti del programma, dopo `--`.
+static ARGS: OnceLock<Vec<String>> = OnceLock::new();
+
+pub fn set_args(args: Vec<String>) {
+    let _ = ARGS.set(args);
 }
 
 pub fn checking() -> bool {
@@ -123,6 +131,7 @@ pub fn die(code: i64, pos: i64) -> ! {
         T_INDEX => "index out of bounds",
         T_LENGTH => "invalid length or out of memory",
         T_CONVERSION => "invalid conversion",
+        T_SHIFT => "shift out of range",
         T_PANIC => "",
         _ => "invalid split into parts for `par for`",
     };

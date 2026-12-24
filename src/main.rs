@@ -25,7 +25,7 @@ use diag::{Diag, LineMap};
 use shared::STACK;
 
 const USAGE: &str =
-    "usage: koli check [--json] [--lib] FILE...\n       koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE\n       koli build [--fast] FILE -o PROGRAM.exe";
+    "usage: koli check [--json] [--lib] FILE...\n       koli run [--time] [--stats] [--no-opt] [--threads N] [--llvm] FILE [-- ARG...]\n       koli build [--fast] FILE -o PROGRAM.exe";
 
 struct Options {
     run: bool,
@@ -37,6 +37,8 @@ struct Options {
     opt: bool,
     threads: Option<usize>,
     file: String,
+    /// Gli argomenti del programma eseguito, dopo `--`.
+    args: Vec<String>,
     /// Gli altri file di `check`, controllati nello stesso processo.
     others: Vec<String>,
     /// `run` su più file che non devono compilare: di ognuno stampa gli errori,
@@ -72,6 +74,7 @@ fn options() -> Option<Options> {
         opt: true,
         threads: None,
         file: String::new(),
+        args: Vec::new(),
         others: Vec::new(),
         refuse: false,
         output: None,
@@ -106,6 +109,7 @@ fn options() -> Option<Options> {
                 }
                 o.threads = Some(n);
             }
+            "--" if run => o.args = args.by_ref().collect(),
             _ if a.starts_with('-') => return None,
             _ if o.file.is_empty() => o.file = a,
             _ => o.others.push(a),
@@ -233,6 +237,7 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
     }
     let frontend_us = start.elapsed().as_micros();
     runtime::set_source(&front.listing, lines.source());
+    runtime::set_args(o.args.clone());
     par::configure(o.threads, STACK);
     let start = Instant::now();
     let run: Box<dyn FnOnce()> = if o.llvm {

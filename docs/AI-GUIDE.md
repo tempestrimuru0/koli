@@ -5,7 +5,7 @@ This page is all you need to write correct koli. Every example here is compiled 
 ## The rules that matter most
 
 1. One statement per line, no `;`. A block with a single statement may stay on one line: `if x < 0 { return 0 }`.
-2. A program starts at `fn main() { }`. There are no imports, methods, macros, generics, closures or exceptions.
+2. A program starts at `fn main() { }`. There are no methods, macros, generics, closures or exceptions.
 3. No shadowing: a name that is visible cannot be declared again.
 4. No implicit conversions: use `to_f64(i)`, `to_i64(x)`, `to_str(x)`.
 5. Overflow, bad indexes and division by zero stop the program with the position of the error. They never give a wrong result silently.
@@ -18,6 +18,7 @@ This page is all you need to write correct koli. Every example here is compiled 
 koli check FILE              check only (add --json for machine-readable errors)
 koli run FILE                compile in memory and run, starts in milliseconds
 koli run --llvm FILE         same, with the optimizing engine
+koli run FILE -- ARG...      arguments for the program
 koli build FILE -o OUT.exe   standalone optimized program (Windows x64)
 ```
 
@@ -76,7 +77,7 @@ total: 6
 
 - **Types:** `i64`, `f64`, `bool`, `str`, structs, enums, arrays `[T]` of any type, `T?`, `T!`. Numbers: `1_000_000`, `2.5`, `1e9` (an `f64`).
 - **Variables:** `let` is immutable, `var` is mutable. The type can be written (`var done: [bool] = array(n, false)`) and is required where it cannot be inferred: `var a: [Item] = []`, `var x: i64? = none`. `+= -= *= /= %=` work on variables, fields and elements.
-- **Operators:** `+ - * / %`, unary minus, `== != < <= > >=`, `and or not`. `and` and `or` stop as soon as the result is known; mixing them needs parentheses. `%` is only for `i64`. There are no bit operators.
+- **Operators:** `+ - * / %`, unary minus, `== != < <= > >=`, `and or not`. `and` and `or` stop as soon as the result is known; mixing them needs parentheses. `%` is only for `i64`. There are no bit operators: use `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shl(x, n)` and `shr(x, n)` (logical; `n` in 0..63). `wrapping_add` and `wrapping_mul` wrap on overflow.
 - **Loops:** `for i in a..b` excludes `b`. `for x in a` walks an array or the bytes of a `str`; `for i, x in a` also gives the position; `_` ignores either. The body cannot modify the array being walked. `while`, `break`, `continue` as usual. A function with a return type always ends with `return`.
 - **Arrays:** `[1, 2, 3]`, `[]`, `array(n, value)`, nested at will. Read and write at any depth: `g[i][j] += 1`, `nodes[i].edges[k]`. Functions: `len(a)`, `copy(a)`, `sort(mut a)`, `swap(mut a, i, j)`, `push(mut a, v)`, `pop(mut a)` (removes and returns the last), `index_of(a, v)` (an `i64?`).
 - **Structs:** `Item(name: "x", qty: 1)`, all fields, in order. Whole structs cannot be printed or compared.
@@ -244,6 +245,10 @@ fn main() {
 ```
 
 `par for` splits the array into parts of the given size, one per iteration. `len(out)` must be `n * 2`. The result is always the same as with a normal loop.
+
+## Using other files
+
+`use json` uses a library included in koli, `use "shapes.koli"` a file next to the one that says it. Both go before every other declaration. Names are written `module.name`: `shapes.area(c)`, `shapes.Circle(r: 1.0)`. There is no `as`, and no private names. `koli check --lib FILE` checks a file that has no `main`.
 
 ## Counting without a map
 

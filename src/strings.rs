@@ -451,8 +451,11 @@ pub fn parse_f64(s: &[u8]) -> Option<f64> {
         if let Some(fraction) = rest.strip_prefix(b".") {
             rest = digits(fraction)?;
         }
-        if let Some(exponent) = rest.strip_prefix(b"e") {
-            let exponent = exponent.strip_prefix(b"-").unwrap_or(exponent);
+        if let [b'e' | b'E', exponent @ ..] = rest {
+            let exponent = match exponent {
+                [b'+' | b'-', digits @ ..] => digits,
+                _ => exponent,
+            };
             if exponent.is_empty() || !exponent.iter().all(u8::is_ascii_digit) {
                 return None;
             }
@@ -634,8 +637,12 @@ mod tests {
             ("1.", None),
             ("infinity", None),
             ("nan", None),
-            ("1E5", None),
-            ("1e+5", None),
+            ("1E3", Some(1000.0)),
+            ("1.5e+3", Some(1500.0)),
+            ("-2E-2", Some(-0.02)),
+            ("1e+", None),
+            ("1E", None),
+            ("1e+-5", None),
             ("1__0", None),
             ("_1", None),
             ("1_", None),

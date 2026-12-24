@@ -441,6 +441,15 @@ pub enum Builtin {
     Abs,
     Min,
     Max,
+    BitAnd,
+    BitOr,
+    BitXor,
+    BitNot,
+    Shl,
+    /// Spostamento a destra logico.
+    Shr,
+    WrappingAdd,
+    WrappingMul,
 }
 
 /// Come un'istruzione usa una variabile.

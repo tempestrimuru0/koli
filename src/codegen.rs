@@ -2197,6 +2197,42 @@ impl<'a, 'f> Gen<'a, 'f> {
                 let value = self.call(parse, &[s[0], s[1], other])[0];
                 self.present(present, value, e.ty.expect("tipo"))
             }
+            Builtin::BitNot => {
+                let v = self.scalar(&args[0]);
+                vec![self.b.ins().bxor_imm_s(v, -1)]
+            }
+            Builtin::BitAnd
+            | Builtin::BitOr
+            | Builtin::BitXor
+            | Builtin::WrappingAdd
+            | Builtin::WrappingMul => {
+                let x = self.scalar(&args[0]);
+                let y = self.scalar(&args[1]);
+                vec![match b {
+                    Builtin::BitAnd => self.b.ins().band(x, y),
+                    Builtin::BitOr => self.b.ins().bor(x, y),
+                    Builtin::BitXor => self.b.ins().bxor(x, y),
+                    // Senza `nsw`: il giro è il risultato voluto.
+                    Builtin::WrappingAdd => self.b.ins().iadd(x, y),
+                    _ => self.b.ins().imul(x, y),
+                }]
+            }
+            Builtin::Shl | Builtin::Shr => {
+                let x = self.scalar(&args[0]);
+                let n = self.scalar(&args[1]);
+                // `ishl` e `ushr` prendono `n` modulo 64: il controllo viene prima.
+                // Senza segno, un `n` negativo è enorme.
+                let bad = self
+                    .b
+                    .ins()
+                    .icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, n, 64);
+                self.trap_if(bad, T_SHIFT, e.pos);
+                vec![if b == Builtin::Shl {
+                    self.b.ins().ishl(x, n)
+                } else {
+                    self.b.ins().ushr(x, n)
+                }]
+            }
             Builtin::ReadInput => {
                 let pos = self.int(pos);
                 self.call_text(self.rt.read_input, &[pos])

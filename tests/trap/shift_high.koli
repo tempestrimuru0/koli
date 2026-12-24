@@ -1,0 +1,6 @@
+// T07 5:11
+fn main() {
+    print(1)
+    var n = 32
+    print(shl(1, n + 32))
+}
