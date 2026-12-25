@@ -36,14 +36,10 @@ mod small {
     ///
     /// # Safety
     /// Come `dealloc`; `to` ha lo stesso allineamento e non è più piccolo.
-    #[cfg(not(target_os = "linux"))]
     pub unsafe fn grow(p: *mut u8, from: Layout, to: Layout) -> *mut u8 {
-        let new = alloc(to, false);
-        if !new.is_null() {
-            std::ptr::copy_nonoverlapping(p, new, from.size());
-            dealloc(p, from);
-        }
-        new
+        // Spesso il blocco si allunga dov'è, o il sistema ne sposta le pagine
+        // senza copiare i byte.
+        std::alloc::realloc(p, from, to.size())
     }
 }
 
@@ -182,6 +178,9 @@ mod large {
     /// # Safety
     /// Come `small::grow`.
     pub unsafe fn grow(p: *mut u8, from: Layout, to: Layout) -> *mut u8 {
+        if to.size() < LARGE {
+            return small::grow(p, from, to);
+        }
         if from.size() < LARGE {
             let new = alloc(to, false);
             if !new.is_null() {
