@@ -499,7 +499,6 @@ fn start() -> Mode {
     if flusher.is_err() {
         return Mode::Direct;
     }
-    crash::watch();
     Mode::Held
 }
 
@@ -538,7 +537,7 @@ pub fn print_line(line: &[u8]) {
 
 /// Quando il processo muore senza passare da `flush` (lo stack esaurito), le righe
 /// rimaste si scrivono con la sola chiamata di sistema.
-mod crash {
+pub mod crash {
     use super::{Ordering, PENDING};
 
     fn rest() -> (*const u8, usize) {
@@ -572,8 +571,10 @@ mod crash {
         unsafe { signal(SIGABRT, save) };
     }
 
-    /// Un gestore vettoriale, non il filtro finale: il codice generato non ha le
-    /// tabelle per risalire i suoi riquadri, e il filtro non arriverebbe.
+    /// Un gestore vettoriale, l'ultimo, dopo quello di Rust che scrive il messaggio. Il
+    /// processo finisce qui, con il codice che avrebbe avuto: il codice generato non ha
+    /// le tabelle per risalire i suoi riquadri, e il sistema, che cerca lungo tutto lo
+    /// stack chi gestisca l'errore, può girare a vuoto per minuti.
     #[cfg(windows)]
     pub fn watch() {
         use std::ffi::c_void;
@@ -582,7 +583,9 @@ mod crash {
                 first: u32,
                 handler: extern "system" fn(*const *const u32) -> i32,
             ) -> *mut c_void;
+            fn GetCurrentProcess() -> *mut c_void;
             fn GetStdHandle(which: u32) -> *mut c_void;
+            fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
             fn WriteFile(
                 file: *mut c_void,
                 data: *const u8,
@@ -606,12 +609,14 @@ mod crash {
                         WriteFile(out, at, len as u32, &mut written, std::ptr::null_mut());
                     }
                 }
+                // SAFETY: il processo è questo.
+                unsafe { TerminateProcess(GetCurrentProcess(), STACK_OVERFLOW) };
             }
-            // L'eccezione prosegue: il processo muore come prima.
+            // Le altre eccezioni proseguono.
             0
         }
-        // SAFETY: il gestore usa solo un'atomica e `WriteFile`.
-        unsafe { AddVectoredExceptionHandler(1, save) };
+        // SAFETY: il gestore usa solo un'atomica e chiamate di sistema.
+        unsafe { AddVectoredExceptionHandler(0, save) };
     }
 
     #[cfg(not(any(unix, windows)))]

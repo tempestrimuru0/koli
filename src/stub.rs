@@ -213,6 +213,7 @@ fn main() -> ExitCode {
     };
     let args = std::env::args_os().skip(1);
     runtime::set_args(args.map(|a| a.to_string_lossy().into_owned()).collect());
+    runtime::crash::watch();
     par::configure(None, STACK);
     let worker = std::thread::Builder::new()
         .stack_size(STACK)

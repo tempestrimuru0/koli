@@ -283,6 +283,7 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
     runtime::set_source(&front.listing, lines.source());
     runtime::set_args(o.args.clone());
     foreign::set_libraries(libraries);
+    runtime::crash::watch();
     par::configure(o.threads, STACK);
     let start = Instant::now();
     let run: Box<dyn FnOnce()> = if o.llvm {
