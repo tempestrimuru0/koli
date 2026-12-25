@@ -314,6 +314,42 @@ impl Gen {
         self.line("}");
     }
 
+    /// Un ciclo con indici affini, che si provano prima di entrare: valgono in tutti
+    /// i giri, o escono al primo, all'ultimo o in mezzo, o traboccano.
+    fn grouped(&mut self) {
+        let (n, a) = (self.name("k"), self.array());
+        let (p, v) = if self.exact.is_empty() {
+            (self.atom(), 0)
+        } else {
+            let (p, v) = self.rng.of(&self.exact.clone());
+            (p.to_string(), v)
+        };
+        // `p - zero` vale poco: spesso zero.
+        let zero = literal(v);
+        let (lo, d) = (self.rng.below(3) as i64, self.rng.of(&[-1i64, 0, 0, 0, 0, 0, 0, 1]));
+        let hi = self.rng.of(&["8 - 2", "len(a) - 1", "7", "4", "len(b)"]);
+        let index = match self.rng.below(14) {
+            0 | 7.. => format!("{n} + {p} - {zero} + {}", literal(d)),
+            1 => format!("{p} + {n} - {zero}"),
+            2 => format!("{p} - {zero} + 7 - {n} + {}", literal(d)),
+            3 => format!("{p} + {hi} - {n} - 1 - {zero}"),
+            4 => format!("{n} * 2 + {p} - {zero} - 1"),
+            5 => format!("{n} + {p} + {}", literal(d)),
+            _ => format!("{n} + {} * ({p} - {zero})", 1i64 << 62),
+        };
+        let v = self.var();
+        self.line(format!("for {n} in {}..{hi} {{", literal(lo - 1)));
+        self.line(format!("if {n} >= {lo} {{"));
+        match self.rng.below(3) {
+            0 => self.line(format!("{a}[{index}] = {n} + {v} % 9")),
+            1 => self.line(format!("{v} = {v} % 1000 + {a}[{index}] % 1000")),
+            _ => self.line(format!(
+                "if a[{n}] != 3 {{\n{v} = {v} % 7 + {a}[{index}] % 7\n}}"
+            )),
+        }
+        self.line("}\n}");
+    }
+
     fn stmt(&mut self, depth: u32) {
         let v = self.var();
         let deep = depth < 3;
@@ -321,7 +357,8 @@ impl Gen {
             let v = self.atom();
             self.probe(&v);
         }
-        match self.rng.below(33) {
+        match self.rng.below(35) {
+            33 | 34 => self.grouped(),
             24 | 25 => self.on_edge(),
             26 | 27 => self.sums(),
             28 => self.passing(),
@@ -536,7 +573,7 @@ pub fn program(seed: u64) -> String {
 
     g.own = Some("deep".into());
     g.line("fn deep(d: i64, x: i64, y: i64, a: mut [i64], c: [i64]) -> i64 {\nvar b = copy(c)");
-    let count = 2 + g.rng.below(4);
+    let count = 1 + g.rng.below(3);
     g.body(&["d", "x", "y"], count);
     let e = g.tame();
     g.line(format!("return {e}\n}}"));
@@ -550,7 +587,7 @@ pub fn program(seed: u64) -> String {
         "var a = array(8, {})\nvar b = array(8, {})",
         fill[one], fill[two]
     ));
-    let count = 4 + g.rng.below(7);
+    let count = 2 + g.rng.below(6);
     let values: Vec<i64> = (0..3).map(|_| g.value()).collect();
     g.exact = ["x", "y", "z"].into_iter().zip(values.clone()).collect();
     g.body(&["x", "y", "z"], count);

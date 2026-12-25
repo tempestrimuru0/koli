@@ -235,6 +235,19 @@ fn plan<'a>(
     })
 }
 
+/// Gli indici e i conti che il controllo raggruppato di questo ciclo proverebbe.
+type Proofs<'a> = (Vec<&'a TExpr>, Vec<&'a TExpr>);
+
+pub(super) fn proofs<'a>(
+    funcs: &[TFunc],
+    f: &TFunc,
+    v: usize,
+    body: &'a [TStmt],
+) -> Option<Proofs<'a>> {
+    let plan = plan(funcs, f, v, None, body)?;
+    Some((plan.distinct.iter().map(|d| d.1).collect(), plan.chains))
+}
+
 impl<'a> Gen<'a, '_> {
     pub(super) fn group_plan(
         &self,
@@ -274,16 +287,68 @@ impl<'a> Gen<'a, '_> {
         };
         // Le parti che non dipendono da `v` si calcolano una volta sola.
         let mut fixed = HashMap::new();
-        for at in [lo, last] {
-            for &e in &plan.chains {
-                self.at(e, v, at, slow, &mut fixed);
-            }
+        // L'ordine è quello di `interval::Proof`: ogni prova conta sulle precedenti.
+        for (at, is_last) in [(last, true), (lo, false)] {
             for &(array, index) in &plan.distinct {
-                let i = self.at(index, v, at, slow, &mut fixed).0;
+                let known = self.proof(index);
+                if !is_last && known.rising {
+                    continue;
+                }
+                let plain = if is_last { known.last } else { known.first };
+                let i = if plain {
+                    self.wrapped(index, v, at)
+                } else {
+                    self.at(index, v, at, slow, &mut fixed).0
+                };
                 let len = self.length(array);
                 let out = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, len);
                 self.give_up(out, slow);
             }
+        }
+        for &e in &plan.chains {
+            if !self.proof(e).exact {
+                self.at(e, v, last, slow, &mut fixed);
+                self.at(e, v, lo, slow, &mut fixed);
+            }
+        }
+    }
+
+    fn proof(&self, e: &TExpr) -> interval::Proof {
+        let at = e as *const TExpr;
+        self.shared
+            .known
+            .proofs
+            .get(&at)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// Come `at`, senza guardare gli overflow: se ce n'è uno, o non può esserci o il
+    /// risultato non passa il limite.
+    fn wrapped(&mut self, e: &TExpr, v: usize, value: Value) -> Value {
+        match &e.kind {
+            TKind::Int(k) => self.int(*k),
+            TKind::Var(x) if *x == v => value,
+            TKind::Var(x) => self.use_var(*x)[0],
+            TKind::Builtin(Builtin::Len, args) => {
+                let TKind::Var(a) = args[0].kind else {
+                    unreachable!("`affine` lo esclude")
+                };
+                self.length(a)
+            }
+            TKind::Chain(first, rest) => {
+                let mut acc = self.wrapped(first, v, value);
+                for (op, _, x) in rest {
+                    let x = self.wrapped(x, v, value);
+                    acc = match op {
+                        BinOp::Add => self.b.ins().iadd(acc, x),
+                        BinOp::Sub => self.b.ins().isub(acc, x),
+                        _ => self.b.ins().imul(acc, x),
+                    };
+                }
+                acc
+            }
+            _ => unreachable!("`affine` lo esclude"),
         }
     }
 

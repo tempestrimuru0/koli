@@ -232,6 +232,60 @@ fn never_index(lo: i128, hi: i128) -> bool {
     lo - turn >= i128::from(LENGTH) && hi - turn < WORD
 }
 
+/// Un'operazione che può traboccare: il suo posto e il risultato esatto.
+type Open = (usize, i128, i128);
+
+/// Vero se, quando una delle operazioni `open` di una catena trabocca, il risultato
+/// finale modulo `2^64` non è mai un indice valido. `ranges` sono gli operandi.
+fn far(rest: &[(BinOp, u32, TExpr)], ranges: &[Range], open: &[Open]) -> bool {
+    let Some(&(from, ..)) = open.first() else {
+        return true;
+    };
+    let sums = |x: &(BinOp, u32, TExpr)| matches!(x.0, BinOp::Add | BinOp::Sub);
+    if !rest[from + 1..].iter().all(sums) {
+        return false;
+    }
+    open.iter().all(|&(n, lo, hi)| {
+        // Ciò che si somma dopo.
+        let (mut l, mut h) = (0, 0);
+        for ((op, ..), r) in rest.iter().zip(ranges).skip(n + 1) {
+            let (a, b) = r.wide();
+            if *op == BinOp::Add {
+                (l, h) = (l + a, h + b);
+            } else {
+                (l, h) = (l - b, h - a);
+            }
+        }
+        let (min, max) = (i128::from(i64::MIN), i128::from(i64::MAX));
+        (hi <= max || never_index(max + 1 + l, hi + h))
+            && (lo >= min || never_index(lo + l, min - 1 + h))
+    })
+}
+
+/// Come provare, all'ingresso di un ciclo, un conto per tutti i giri. Prima si provano
+/// gli indici all'ultimo giro, nell'ordine; poi al primo; poi i conti che non sono
+/// indici. Ogni limite passato dice qualcosa a chi viene dopo.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Proof {
+    /// All'ultimo giro e al primo: basta il limite, senza guardare gli overflow.
+    pub(super) last: bool,
+    pub(super) first: bool,
+    /// Il primo giro è nei limiti se lo è l'ultimo.
+    pub(super) rising: bool,
+    /// Per un conto che non è un indice: non trabocca in nessun giro.
+    pub(super) exact: bool,
+}
+
+/// Che cosa si sa di un conto in un punto.
+struct Entry {
+    /// Nessuna operazione può traboccare.
+    exact: bool,
+    /// Se una trabocca il risultato non è un indice.
+    plain: bool,
+    /// Somme e prodotti di numeri mai negativi: non scende mai mentre `v` sale.
+    rising: bool,
+}
+
 /// Ciò che la generazione del codice usa.
 #[derive(Default)]
 pub(super) struct Known {
@@ -244,6 +298,8 @@ pub(super) struct Known {
     /// Dove si calcola un'espressione lineare in una sola variabile, l'intervallo
     /// della variabile.
     pub(super) vars: HashMap<*const TExpr, Range>,
+    /// I conti che `group` prova prima di un ciclo.
+    pub(super) proofs: HashMap<*const TExpr, Proof>,
 }
 
 /// Gli scalari `i64` in un punto della funzione, per numero di variabile.
@@ -757,6 +813,9 @@ impl<'a> Walk<'a, '_> {
                     self.env.dead = true;
                 }
                 self.set(*var, i);
+                if self.all.record && !self.env.dead {
+                    self.prove(*var, end, body);
+                }
                 self.block(body);
                 self.leave_loop(out);
             }
@@ -1101,7 +1160,7 @@ impl<'a> Walk<'a, '_> {
         let mut acc = self.eval(first);
         let mut ranges = Vec::new();
         // I risultati esatti delle somme che restano da controllare.
-        let mut open: Vec<(usize, i128, i128)> = Vec::new();
+        let mut open: Vec<Open> = Vec::new();
         for (n, (op, _, x)) in rest.iter().enumerate() {
             let b = self.eval(x);
             ranges.push(b);
@@ -1123,30 +1182,101 @@ impl<'a> Walk<'a, '_> {
         self.fusable = None;
         if self.all.record && !self.env.dead && !acc.is_empty() {
             if let Some(&(from, ..)) = open.first() {
-                let after = &rest[from + 1..];
-                let sums = after.iter().all(|x| matches!(x.0, BinOp::Add | BinOp::Sub));
-                let silent = sums && after.iter().all(|x| self.quiet(&x.2));
-                let far = |&(n, lo, hi): &(usize, i128, i128)| {
-                    // Ciò che si somma dopo.
-                    let (mut l, mut h) = (0, 0);
-                    for ((op, ..), r) in rest.iter().zip(&ranges).skip(n + 1) {
-                        let (a, b) = r.wide();
-                        if *op == BinOp::Add {
-                            (l, h) = (l + a, h + b);
-                        } else {
-                            (l, h) = (l - b, h - a);
-                        }
-                    }
-                    let (min, max) = (i128::from(i64::MIN), i128::from(i64::MAX));
-                    (hi <= max || never_index(max + 1 + l, hi + h))
-                        && (lo >= min || never_index(lo + l, min - 1 + h))
-                };
-                if silent && open.iter().all(far) {
+                let silent = rest[from + 1..].iter().all(|x| self.quiet(&x.2));
+                if silent && far(rest, &ranges, &open) {
                     self.fusable = Some(e);
                 }
             }
         }
         acc
+    }
+
+    /// Le prove del controllo raggruppato di `for v in ..end`, nel suo ordine.
+    fn prove(&mut self, v: usize, end: &'a TExpr, body: &'a [TStmt]) {
+        let Some((indices, chains)) = group::proofs(&self.all.p.funcs, self.func, v, body) else {
+            return;
+        };
+        let before = self.fork();
+        let from = self.env.vars[v].lo;
+        let mut proofs = Vec::new();
+        for &e in &indices {
+            let known = self.entry(e);
+            proofs.push(Proof {
+                last: known.plain,
+                rising: known.rising,
+                ..Proof::default()
+            });
+            // Passato il limite: di `v` vale solo il massimo, che è all'ultimo giro.
+            self.refine(e, range(0, LENGTH - 1));
+            self.env.vars[v].lo = from;
+            let most = self.env.vars[v].hi.saturating_add(1);
+            self.refine(end, range(i64::MIN, most));
+            if self.env.dead {
+                // Non passa mai: il ciclo veloce non si esegue.
+                self.env = before;
+                return;
+            }
+        }
+        for (&e, mut proof) in indices.iter().zip(proofs) {
+            proof.first = self.entry(e).plain;
+            self.all.known.proofs.insert(e, proof);
+        }
+        for e in chains {
+            let exact = self.entry(e).exact;
+            let proof = Proof {
+                exact,
+                ..Proof::default()
+            };
+            self.all.known.proofs.insert(e, proof);
+        }
+        self.env = before;
+    }
+
+    /// Un conto affine calcolato con ciò che si sa qui, prima di ogni controllo del
+    /// corpo.
+    fn entry(&self, e: &TExpr) -> Entry {
+        let nothing = Entry {
+            exact: false,
+            plain: false,
+            rising: false,
+        };
+        let TKind::Chain(first, rest) = &e.kind else {
+            let positive = self.peek(e).lo >= 0;
+            return Entry {
+                exact: true,
+                plain: true,
+                rising: positive,
+            };
+        };
+        let mut acc = self.peek(first);
+        let mut parts = self.entry(first).exact;
+        let mut rising = acc.lo >= 0;
+        let mut ranges = Vec::new();
+        let mut open: Vec<Open> = Vec::new();
+        for (n, (op, _, x)) in rest.iter().enumerate() {
+            let b = self.peek(x);
+            parts &= self.entry(x).exact;
+            rising &= matches!(op, BinOp::Add | BinOp::Mul) && b.lo >= 0;
+            ranges.push(b);
+            let (r, free) = apply(*op, acc, b, None);
+            if r.is_empty() {
+                return nothing;
+            }
+            if free.is_none() {
+                let (lo, hi) = exact(*op, acc, b);
+                open.push((n, lo, hi));
+            }
+            acc = r;
+        }
+        // Una differenza dentro un addendo può scendere mentre `v` sale.
+        rising &= std::iter::once(&**first)
+            .chain(rest.iter().map(|r| &r.2))
+            .all(|x| !matches!(x.kind, TKind::Chain(..)) || self.entry(x).rising);
+        Entry {
+            exact: parts && open.is_empty(),
+            plain: parts && far(rest, &ranges, &open),
+            rising: parts && rising,
+        }
     }
 
     fn eval_all(&mut self, list: &'a [TExpr]) -> Range {
