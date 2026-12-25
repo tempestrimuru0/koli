@@ -186,6 +186,15 @@ struct Header {
 
 const HEADER: usize = std::mem::size_of::<Header>();
 const MAGIC: u64 = 0x6b6f_6c69_a11c_a7ed;
+
+/// Il blocco di tutti gli array di capacità 0: un `[]` non chiede memoria. Nessuno
+/// ci scrive, e crescendo se ne lascia il posto a un blocco vero.
+#[repr(C, align(16))]
+struct Empty(Header);
+static EMPTY: Empty = Empty(Header {
+    check: MAGIC,
+    capacity: 0,
+});
 /// Byte con cui si sporcano i blocchi liberati in modalità di verifica.
 const POISON: u8 = 0xdd;
 
@@ -203,6 +212,14 @@ fn block(capacity: i64, size: i64, zeroed: bool, pos: i64) -> *mut u8 {
     let Some(l) = layout(capacity, size) else {
         koli_trap(T_LENGTH, pos)
     };
+    // In modalità di verifica ogni array ha il suo blocco, così una doppia
+    // liberazione si vede.
+    if capacity == 0 && !checking() {
+        return std::ptr::from_ref(&EMPTY)
+            .cast::<u8>()
+            .cast_mut()
+            .wrapping_add(HEADER);
+    }
     // SAFETY: il layout comprende sempre l'intestazione, quindi non è vuoto.
     unsafe {
         let p = pages::alloc(l, zeroed);
@@ -245,6 +262,9 @@ unsafe fn release(data: *mut u8, size: i64) {
     }
     let p = data.sub(HEADER);
     let header = p.cast::<Header>().read();
+    if header.capacity == 0 && !checking() {
+        return;
+    }
     let Some(l) = layout(header.capacity, size) else {
         corrupted()
     };
@@ -314,6 +334,9 @@ unsafe fn larger(data: *mut u8, len: i64, size: i64, pos: i64) -> *mut u8 {
     let p = data.sub(HEADER);
     let old = p.cast::<Header>().read().capacity;
     let capacity = old.saturating_mul(2).max(4);
+    if old == 0 && !checking() {
+        return block(capacity, size, false, pos);
+    }
     if checking() {
         // Il vecchio blocco va in quarantena, quindi serve una copia.
         let new = block(capacity, size, false, pos);
@@ -391,6 +414,22 @@ pub extern "C" fn koli_print_bool(v: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_arrays_share_a_block_until_they_grow() {
+        let (a, b) = (koli_new(0, 8, 0), koli_new(0, 1, 0));
+        // SAFETY: ogni array si libera una volta; quello condiviso non si scrive.
+        unsafe {
+            // Con la modalità di verifica di un altro test ogni array ha il suo.
+            assert!(checking() || a == b);
+            assert!(a.align_offset(HEADER) == 0 && intact(a));
+            let value = 7i64;
+            let grown = koli_push(a, 0, 8, std::ptr::from_ref(&value).cast(), 0);
+            assert!(grown != b && grown.cast::<i64>().read() == 7);
+            free_block(grown, 8);
+            free_block(b, 1);
+        }
+    }
 
     #[test]
     fn freed_array_headers_are_caught() {
