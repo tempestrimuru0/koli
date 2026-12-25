@@ -249,14 +249,6 @@ impl<'a> Gen<'a, '_> {
         true
     }
 
-    /// `e` come funzione di una variabile, con i soli limiti che può passare. Serve
-    /// ciò che si sa nel ramo di `e`: se non è quello preso, il valore non si usa.
-    fn linear_here(&self, e: &TExpr) -> Option<range::Linear> {
-        let l = range::of_variable(e)?;
-        let known = self.shared.known.vars.get(&(e as *const TExpr)).copied();
-        Some(known.map_or(l, |r| l.given(r)))
-    }
-
     /// `halved` è `(n, d)` se la condizione dice che `n` è multiplo di `d`.
     fn speculate(&mut self, e: &'a TExpr, halved: Option<(usize, i64)>) -> Speculated {
         if leaf_value(e) || self.quiet_load(e) {
@@ -277,6 +269,7 @@ impl<'a> Gen<'a, '_> {
             let x = self.use_var(v)[0];
             let q = if halved == Some((v, d)) {
                 // Divisione esatta per una potenza di due, anche se negativo.
+                // Come nel codice normale: due strade uguali LLVM le unisce.
                 let k = i64::from(d.trailing_zeros());
                 if matches!(self.free_at((e, 0)), Some(bounds::Free::Shift(_))) {
                     self.b.ins().ushr_imm_u(x, k)
@@ -288,7 +281,13 @@ impl<'a> Gen<'a, '_> {
             };
             return (q, None);
         }
-        let l = self.linear_here(e).expect("`speculable` lo garantisce");
+        let l = range::of_variable(e).expect("`speculable` lo garantisce");
+        // Conta ciò che si sa nel ramo di `e`: se non è quello preso, il valore non
+        // si usa.
+        let known = self.shared.known.vars.get(&(e as *const TExpr));
+        if known.is_some_and(|&r| l.covers(r)) {
+            return (l.emit(self), None);
+        }
         (l.emit(self), l.outside(self))
     }
 
@@ -342,8 +341,8 @@ impl<'a> Gen<'a, '_> {
         };
         // Con un solo valore in dubbio, un primo confronto più semplice.
         let first = match (bad_a, bad_b) {
-            (Some(_), None) => self.linear_here(yes),
-            (None, Some(_)) => no.and_then(|e| self.linear_here(e)),
+            (Some(_), None) => range::of_variable(yes),
+            (None, Some(_)) => no.and_then(range::of_variable),
             _ => None,
         }
         .and_then(|l| l.beyond(self));
@@ -361,6 +360,7 @@ impl<'a> Gen<'a, '_> {
 
         let slow = self.b.create_block();
         let fine = self.b.create_block();
+        let done = self.b.create_block();
         self.b.set_cold_block(slow);
         if let Some(beyond) = first {
             // I numeri non negativi passano con un confronto solo; gli altri, per i
@@ -371,8 +371,7 @@ impl<'a> Gen<'a, '_> {
             self.b.switch_to_block(below);
         }
         self.branch(bad, slow, fine);
-        // Il ramo preso rifà il suo conto con i trap. Se non ne ha, il valore è quello
-        // già calcolato: si torna sulla strada solita.
+        // Il codice normale: calcola solo il ramo preso, con i suoi trap, e prosegue.
         self.b.switch_to_block(slow);
         let taken = self.b.create_block();
         let other = self.b.create_block();
@@ -382,14 +381,19 @@ impl<'a> Gen<'a, '_> {
         for (block, e) in [(taken, Some(yes)), (other, no)] {
             self.b.switch_to_block(block);
             if let Some(e) = e {
-                self.expr(e);
+                let v = self.expr(e);
+                self.def_var(var, &v);
+            } else {
+                self.def_var(var, &[old]);
             }
-            self.jump(fine);
+            self.jump(done);
         }
         self.b.switch_to_block(fine);
         let v = self.b.ins().select(c, a, b);
         self.shared.hints.unpredictable.insert(v);
         self.def_var(var, &[v]);
+        self.jump(done);
+        self.b.switch_to_block(done);
         true
     }
 }

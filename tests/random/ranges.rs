@@ -48,6 +48,8 @@ struct Gen {
     /// Quanti cicli sono aperti, e quanti nomi si sono usati.
     loops: u32,
     names: u32,
+    /// I parametri di cui si sa il valore: lì un confronto può stare sul filo.
+    exact: Vec<(&'static str, i64)>,
     /// Dentro una funzione ricorsiva: il suo nome.
     own: Option<String>,
 }
@@ -100,7 +102,13 @@ impl Gen {
     fn expr(&mut self) -> String {
         let (x, y, z) = (self.atom(), self.atom(), self.atom());
         let m = self.modulus();
-        match self.rng.below(22) {
+        match self.rng.below(24) {
+            22 | 23 => {
+                // Al più `2 * m`, e proprio lì quando `x` è grande.
+                let m = m.min(1 << 61);
+                let top = 2 * m + self.rng.of(&[-1, 0, 1]);
+                format!("min(max({x}, 0), {top}) % {m}")
+            }
             0 => format!("{x} + {y}"),
             1 => format!("{x} - {y}"),
             2 => format!("({x} + {y}) % {m}"),
@@ -170,8 +178,8 @@ impl Gen {
     /// Un indice: di solito valido, a volte appena fuori o traboccante.
     fn index(&mut self) -> String {
         let (x, y) = (self.atom(), self.atom());
-        match self.rng.below(24) {
-            0..=3 | 12.. => format!("({x} % 8 + 8) % 8"),
+        match self.rng.below(44) {
+            0..=3 | 14.. => format!("({x} % 8 + 8) % 8"),
             4 => format!("abs({x} % 4) + abs({y} % 4)"),
             5 => x,
             6 => format!("{x} + {y}"),
@@ -179,6 +187,8 @@ impl Gen {
             8 => format!("{x} + {y} - {x} % 3 - 1"),
             9 => format!("{} + {x}", literal(self.edge())),
             10 => format!("{x} - {}", self.rng.below(3)),
+            12 => format!("{x} + {x} + {}", 2 + self.rng.below(8)),
+            13 => format!("{x} + {y} + {z} + {}", self.rng.below(8), z = self.atom()),
             11 => format!("({x} % 2 + 1) * ({y} % 2 + 1) + 1"),
         }
     }
@@ -212,10 +222,132 @@ impl Gen {
         self.vars.truncate(vars);
     }
 
+    /// Conti che non vanno in trap e che un intervallo sbagliato cambia: il segno,
+    /// i 32 bit, il resto con una sottrazione.
+    fn probe(&mut self, v: &str) {
+        let m = self.modulus();
+        self.line(format!(
+            "print({v} % 8, {v} / 16, {v} % {m}, {v} / {m}, {v} % (abs({v} % 5) + 3))"
+        ));
+        if self.rng.chance(12) {
+            let k = self.rng.of(&[2i64, 31, 1 << 20, 1 << 33]);
+            self.line(format!("print({v} * {k} - 1)"));
+        }
+    }
+
+    /// Un parametro di valore noto, un confronto sul filo e un conto che dopo quel
+    /// confronto sta appena dentro o appena fuori.
+    fn on_edge(&mut self) {
+        if self.exact.is_empty() {
+            return;
+        }
+        let (p, v) = self.rng.of(&self.exact.clone());
+        let d = self.rng.of(&[0i64, 0, 0, 0, 1]);
+        let (cond, risky) = if v >= 1 {
+            let cond = match self.rng.below(3) {
+                0 => format!("{p} <= {v}"),
+                1 if v < i64::MAX => format!("{p} < {}", v + 1),
+                _ => format!("not ({p} > {v})"),
+            };
+            (cond, format!("{p} + {}", literal(i64::MAX - v + d)))
+        } else {
+            let cond = match self.rng.below(3) {
+                0 => format!("{p} >= {}", literal(v)),
+                1 if v > i64::MIN => format!("{p} > {}", literal(v - 1)),
+                _ => format!("not ({p} < {})", literal(v)),
+            };
+            // `v - MIN` non sta sempre in un `i64`: si toglie in due volte.
+            let room = i128::from(v) - i128::from(i64::MIN) + i128::from(d);
+            let half = (room / 2) as i64;
+            let rest = (room - room / 2).min(i128::from(i64::MAX)) as i64;
+            (cond, format!("{p} - {half} - {rest}"))
+        };
+        self.line(format!("if {cond} {{\nprint({risky})\n}}"));
+    }
+
+    /// Somme in un `for`, vicine a dove traboccano, anche in due cicli.
+    fn sums(&mut self) {
+        let (n, turns, step) = (self.name("k"), self.rng.below(6) as i64, self.rng.below(4) as i64);
+        let nested = self.rng.chance(40);
+        let all = turns * step * if nested { 3 } else { 1 };
+        let sign = self.rng.of(&[1i64, -1]);
+        let from = sign * (i64::MAX - all + self.rng.of(&[-1i64, 0, 0, 0, 0, 1]).min(all));
+        let x = self.atom();
+        let what = match self.rng.below(3) {
+            0 => step.to_string(),
+            1 => format!("abs({x} % {})", step + 1),
+            _ => format!("({n} % 1 + {step})"),
+        };
+        let op = if sign > 0 { "+" } else { "-" };
+        self.line(format!("var {n}s = {}\nfor {n} in 0..{turns} {{", literal(from)));
+        if nested {
+            self.line(format!("for {n}j in 0..3 {{"));
+        }
+        self.line(format!("{n}s = {n}s {op} {what}"));
+        if nested {
+            self.line("}");
+        }
+        if self.rng.chance(20) {
+            self.line(format!("if {n} == 3 {{\nbreak\n}}"));
+        }
+        self.line(format!("}}\nprint({n}s)"));
+        // Dopo il ciclo, sul filo: `from` più tutti i passi, o un passo oltre.
+        let last = i128::from(from) + i128::from(sign * all);
+        let room = i128::from(i64::MAX) - last.abs() + i128::from(self.rng.chance(25));
+        if let (0.., Ok(room)) = (room, i64::try_from(room)) {
+            self.line(format!("print({n}s {op} {room})"));
+        }
+        self.probe(&format!("{n}s"));
+    }
+
+    /// Un ciclo che passa l'array con `mut` a chi forse lo accorcia o lo allunga.
+    fn passing(&mut self) {
+        let (a, n) = (self.array(), self.name("k"));
+        let f = self.rng.of(&["keep", "shrink", "through", "keep"]);
+        let (x, off) = (self.atom(), self.rng.below(3));
+        let v = self.var();
+        let end = self.rng.of(&["len(a)", "len(b)", "7", "6"]);
+        self.line(format!("for {n} in 0..{end} {{"));
+        self.line(format!("{v} = {v} % 1000 + {a}[{n}] % 1000"));
+        self.line(format!("{f}(mut {a}, {n}, {x})"));
+        self.line(format!("{a}[{n} + {off}] = {n}"));
+        self.line("}");
+    }
+
     fn stmt(&mut self, depth: u32) {
         let v = self.var();
         let deep = depth < 3;
-        match self.rng.below(24) {
+        if self.rng.chance(35) {
+            let v = self.atom();
+            self.probe(&v);
+        }
+        match self.rng.below(33) {
+            24 | 25 => self.on_edge(),
+            26 | 27 => self.sums(),
+            28 => self.passing(),
+            29 => {
+                let (i, j, e) = (self.index(), self.index(), self.tame());
+                self.line(format!("g[{i} % 3][{j}] = {e}"));
+            }
+            30 => {
+                let (i, j) = (self.index(), self.index());
+                self.line(format!("{v} = g[{i}][{j}]"));
+            }
+            31 => {
+                // Dopo il valore viene il limite, ma l'overflow dell'indice prima.
+                let (a, i, x) = (self.array(), self.index(), self.atom());
+                let e = self.rng.of(&["10 / ", "a[", "len(b) % "]);
+                let close = if e == "a[" { "]" } else { "" };
+                self.line(format!("{a}[{i}] = {e}{x}{close}"));
+            }
+            32 if deep => {
+                // Si esce con la condizione falsa, o con `break`.
+                let k = self.value().max(0);
+                self.line(format!("while {v} > {k} {{\n{v} = {v} / 2 - 1"));
+                let (c, e) = (self.cond(), self.some());
+                self.line(format!("if {c} {{\n{v} = {e}\nbreak\n}}\n}}"));
+                self.probe(&v);
+            }
             0..=2 => {
                 let e = self.some();
                 self.line(format!("{v} = {e}"));
@@ -301,6 +433,7 @@ impl Gen {
             18 => {
                 let x = self.some();
                 self.line(format!("change(mut {v}, {x})"));
+                self.probe(&v);
             }
             19 => match self.own.clone() {
                 Some(own) => {
@@ -349,6 +482,7 @@ impl Gen {
             self.ints.push(n.into());
             self.vars.push(n.into());
         }
+        self.line("var g = [array(8, 1), array(8, 2), array(8, 3)]");
         self.line("var rec = Rec(n: 3, xs: [1, 2, 3])\nlet text = \"koli, intervalli e limiti\"");
         for _ in 0..count {
             self.stmt(0);
@@ -365,6 +499,7 @@ pub fn program(seed: u64) -> String {
         vars: Vec::new(),
         loops: 0,
         names: 0,
+        exact: Vec::new(),
         own: None,
     };
     g.rng.next();
@@ -387,6 +522,18 @@ pub fn program(seed: u64) -> String {
         "fn change(n: mut i64, d: i64) {{\nif d != 0 {{\nn = {e}\n}}\n}}"
     ));
 
+    // Chi tocca solo gli elementi, chi cambia la lunghezza, chi lo fa per altri.
+    g.line("fn keep(v: mut [i64], i: i64, x: i64) {\nif i < len(v) {\nv[i] = x % 50\n}\n}");
+    let when = g.rng.below(6);
+    let grow = g.rng.of(&["push(mut v, x)", "let last = pop(mut v)\nprint(last)", "v = [x]"]);
+    g.line(format!(
+        "fn shrink(v: mut [i64], i: i64, x: i64) {{\nif i == {when} {{\n{grow}\n}}\n}}"
+    ));
+    let inner = g.rng.of(&["keep", "shrink"]);
+    g.line(format!(
+        "fn through(v: mut [i64], i: i64, x: i64) {{\n{inner}(mut v, i, x)\n}}"
+    ));
+
     g.own = Some("deep".into());
     g.line("fn deep(d: i64, x: i64, y: i64, a: mut [i64], c: [i64]) -> i64 {\nvar b = copy(c)");
     let count = 2 + g.rng.below(4);
@@ -404,14 +551,16 @@ pub fn program(seed: u64) -> String {
         fill[one], fill[two]
     ));
     let count = 4 + g.rng.below(7);
+    let values: Vec<i64> = (0..3).map(|_| g.value()).collect();
+    g.exact = ["x", "y", "z"].into_iter().zip(values.clone()).collect();
     g.body(&["x", "y", "z"], count);
-    g.line("for i in 0..8 {\nprint(a[i], b[i])\n}\n}");
+    g.line("for i in 0..len(a) {\nprint(a[i])\n}\nfor i in 0..len(b) {\nprint(b[i])\n}\n}");
 
     let _ = writeln!(g.out, "fn main() {{");
-    for _ in 0..1 + g.rng.below(2) {
+    for n in 0..1 + g.rng.below(2) {
         let v: Vec<String> = (0..3)
-            .map(|_| {
-                let v = g.value();
+            .map(|k| {
+                let v = if n == 0 { values[k] } else { g.value() };
                 if g.rng.chance(50) {
                     format!("parse_i64(\"{v}\") else 0")
                 } else {

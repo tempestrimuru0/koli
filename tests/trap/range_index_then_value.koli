@@ -1,0 +1,10 @@
+// T01 3:9
+fn put(a: mut [i64], x: i64, z: i64) {
+    a[x + 1] = 10 / z
+}
+fn main() {
+    var a = array(8, 7)
+    put(mut a, 1, 2)
+    print(a[2])
+    put(mut a, 9223372036854775807, 0)
+}

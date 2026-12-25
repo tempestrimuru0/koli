@@ -1,0 +1,17 @@
+// T01 13:19
+fn main() {
+    var s = 9223372036854775795
+    for i in 0..3 {
+        for j in 0..2 {
+            s = s + 2
+        }
+    }
+    print(s)
+    var t = 0 - 9223372036854775797
+    for i in 0..3 {
+        for j in 0..2 {
+            t = t - 2
+        }
+    }
+    print(t)
+}

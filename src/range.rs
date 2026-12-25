@@ -77,9 +77,6 @@ impl Linear {
     /// Vero a tempo di esecuzione se la variabile è fuori dall'intervallo;
     /// `None` se non può esserlo.
     pub(super) fn outside(&self, g: &mut Gen) -> Option<Value> {
-        if self.lo <= MIN && self.hi >= MAX {
-            return None;
-        }
         let v = g.use_var(self.var())[0];
         let (lo, hi) = (self.lo as i64, self.hi as i64);
         match (self.lo > MIN, self.hi < MAX) {
@@ -97,15 +94,9 @@ impl Linear {
 }
 
 impl Linear {
-    /// Con la variabile in `known`, i limiti che non può passare non si guardano.
-    pub(super) fn given(mut self, known: interval::Range) -> Linear {
-        if i128::from(known.lo) >= self.lo {
-            self.lo = MIN;
-        }
-        if i128::from(known.hi) <= self.hi {
-            self.hi = MAX;
-        }
-        self
+    /// Vero se con la variabile in `known` nessun passaggio può traboccare.
+    pub(super) fn covers(&self, known: interval::Range) -> bool {
+        self.lo <= i128::from(known.lo) && i128::from(known.hi) <= self.hi
     }
 
     /// Un confronto solo, senza somme, al posto dei due di `outside`: falso se la

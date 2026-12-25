@@ -1,0 +1,19 @@
+// T03 15:17
+fn inner(a: mut [i64], i: i64) {
+    if i == 5 {
+        let last = pop(mut a)
+        print(last)
+    }
+}
+fn outer(a: mut [i64], i: i64) {
+    inner(mut a, i)
+}
+fn main() {
+    var a = array(8, 3)
+    var s = 0
+    for i in 0..8 {
+        s = s + a[i]
+        outer(mut a, i)
+    }
+    print(s)
+}
