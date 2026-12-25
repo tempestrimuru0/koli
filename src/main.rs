@@ -277,6 +277,9 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
         return 0;
     }
     let frontend_us = start.elapsed().as_micros();
+    if o.stats {
+        runtime::set_counting();
+    }
     runtime::set_source(&front.listing, lines.source());
     runtime::set_args(o.args.clone());
     foreign::set_libraries(libraries);

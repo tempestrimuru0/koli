@@ -30,6 +30,27 @@ pub fn set_panic_text(text: &[u8]) {
 static SOURCE: OnceLock<(String, LineMap)> = OnceLock::new();
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 static LIVE: AtomicU64 = AtomicU64::new(0);
+/// Vero con `--stats`: solo allora si contano i blocchi. Altrimenti, e sempre in un
+/// eseguibile, i thread di un `par for` che allocano non si contendono i contatori.
+static COUNTING: AtomicBool = AtomicBool::new(false);
+
+/// Da chiamare prima del programma, se poi si chiedono le `stats`.
+pub fn set_counting() {
+    COUNTING.store(true, Relaxed);
+}
+
+fn count_alloc() {
+    if COUNTING.load(Relaxed) {
+        ALLOCS.fetch_add(1, Relaxed);
+        LIVE.fetch_add(1, Relaxed);
+    }
+}
+
+fn count_free() {
+    if COUNTING.load(Relaxed) {
+        LIVE.fetch_sub(1, Relaxed);
+    }
+}
 /// Ingressi nei cicli vettoriali, contati solo con `--stats`.
 static SIMD: AtomicU64 = AtomicU64::new(0);
 
@@ -112,7 +133,7 @@ pub fn alloc_counted(size: usize, pos: i64) -> *mut u8 {
 /// # Safety
 /// `p` viene da `alloc_counted` con lo stesso `size` e non è già stato liberato.
 pub unsafe fn free_counted(p: *mut u8, size: usize) {
-    LIVE.fetch_sub(1, Relaxed);
+    count_free();
     match Layout::from_size_align(size.max(1), HEADER) {
         Ok(layout) => discard(p, layout),
         Err(_) => corrupted(),
@@ -230,11 +251,6 @@ unsafe fn release(data: *mut u8, size: i64) {
     discard(p, l);
 }
 
-fn count_alloc() {
-    ALLOCS.fetch_add(1, Relaxed);
-    LIVE.fetch_add(1, Relaxed);
-}
-
 /// Scrive in `len` elementi da `size` byte la copia di quello che sta in `value`.
 ///
 /// # Safety
@@ -278,7 +294,7 @@ pub unsafe fn verify(data: *const u8) {
 /// # Safety
 /// `data` viene da `new_block` o `koli_push` con lo stesso `size`.
 pub unsafe fn free_block(data: *mut u8, size: i64) {
-    LIVE.fetch_sub(1, Relaxed);
+    count_free();
     release(data, size);
 }
 
@@ -337,7 +353,9 @@ pub unsafe extern "C" fn koli_push(
     let data = if len < capacity {
         data
     } else {
-        ALLOCS.fetch_add(1, Relaxed);
+        if COUNTING.load(Relaxed) {
+            ALLOCS.fetch_add(1, Relaxed);
+        }
         larger(data, len, size, pos)
     };
     std::ptr::copy_nonoverlapping(value, data.add((len * size) as usize), size as usize);
