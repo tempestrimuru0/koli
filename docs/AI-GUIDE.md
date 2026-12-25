@@ -388,4 +388,6 @@ To count things use `map`, as above; for small whole numbers use an array as a t
 - Pieces of text up to 15 bytes never allocate memory.
 - Build a long text with `s = s + piece`, also one character at a time: it grows in place.
 - Loops over `0..n` with simple indexes run without bounds or overflow checks: the compiler proves them once, before the loop.
+- Work with numbers that are never negative when you can: `%` and `/` are then cheaper, and more overflow checks disappear.
+- `print` to a file or a pipe is written in blocks: printing many lines is cheap, there is no need to join them first.
 - Release builds need LLVM 23 installed. Without it `koli build` says so and uses the quick engine.
