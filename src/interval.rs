@@ -29,8 +29,10 @@ const FAR: i128 = 1 << 80;
 
 /// Cambiamenti di una cella prima di allargarla.
 const PATIENCE: u8 = 3;
-/// Espressioni visitate e variabili copiate oltre le quali si rinuncia.
-const MAX_WORK: usize = 10_000_000;
+/// Espressioni visitate e variabili copiate oltre le quali si rinuncia: una parte
+/// fissa e tante per ogni espressione del programma, così il costo resta lineare.
+const WORK: usize = 300_000;
+const WORK_EACH: usize = 40;
 
 /// Un intervallo di `i64`, estremi compresi; vuoto se `lo > hi`.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -342,6 +344,8 @@ struct Analysis<'a> {
     known: Known,
     record: bool,
     work: usize,
+    /// Il lavoro concesso.
+    most: usize,
 }
 
 struct Walk<'a, 'x> {
@@ -365,8 +369,13 @@ fn int(t: Option<Type>) -> bool {
 /// I fatti di tutto il programma; nessuno se l'analisi rinuncia.
 pub(super) fn analyze(p: &TProgram) -> Known {
     let n = p.funcs.len();
+    let mut nodes = 0;
+    for f in &p.funcs {
+        group::exprs(&f.body, &mut |_| nodes += 1);
+    }
     let mut a = Analysis {
         p,
+        most: WORK + WORK_EACH * nodes,
         cells: p
             .funcs
             .iter()
@@ -392,7 +401,7 @@ pub(super) fn analyze(p: &TProgram) -> Known {
                 a.function(f);
             }
         }
-        if a.work > MAX_WORK {
+        if a.work > a.most {
             return Known::default();
         }
     }
@@ -404,7 +413,7 @@ pub(super) fn analyze(p: &TProgram) -> Known {
         if same {
             break;
         }
-        if a.work > MAX_WORK {
+        if a.work > a.most {
             return Known::default();
         }
     }
@@ -416,7 +425,7 @@ pub(super) fn analyze(p: &TProgram) -> Known {
         .zip(a.cells.iter().flatten())
         .chain(rets.iter().zip(&a.rets))
         .all(|(new, old)| new.inside(*old));
-    if holds && a.work <= MAX_WORK {
+    if holds && a.work <= a.most {
         a.known
     } else {
         Known::default()
@@ -555,7 +564,7 @@ impl<'a> Walk<'a, '_> {
     fn block(&mut self, block: &'a [TStmt]) {
         for s in block {
             // Finito il lavoro concesso si lascia tutto: `analyze` butta il risultato.
-            if self.env.dead || self.all.work > MAX_WORK {
+            if self.env.dead || self.all.work > self.all.most {
                 return;
             }
             self.touched.clear();
