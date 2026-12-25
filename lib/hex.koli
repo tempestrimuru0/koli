@@ -6,20 +6,6 @@ extern "koli" {
     fn native_hex_decode(s: str) -> str!
 }
 
-// Value of a hexadecimal digit of either case, or -1.
-fn nibble(c: i64) -> i64 {
-    if c >= '0' and c <= '9' { return c - '0' }
-    if c >= 'a' and c <= 'f' { return c - 'a' + 10 }
-    if c >= 'A' and c <= 'F' { return c - 'A' + 10 }
-    return -1
-}
-
-// Lowercase digit byte for a value in 0..16.
-fn digit(v: i64) -> i64 {
-    if v < 10 { return '0' + v }
-    return 'a' + v - 10
-}
-
 // Encodes bytes as lowercase hexadecimal.
 fn encode(s: str) -> str {
     return native_hex_encode(s)

@@ -40,21 +40,6 @@ fn lower(s: str) -> str {
     return native_lower(s)
 }
 
-fn shift_case(s: str, first: i64, last: i64, delta: i64) -> str {
-    var out = ""
-    var start = 0
-    for i, c in s {
-        if c >= first and c <= last {
-            out += slice(s, start, i)
-            out += chr(c + delta)
-            start = i + 1
-        }
-    }
-    if start == 0 { return s }
-    out += slice(s, start, len(s))
-    return out
-}
-
 // `s` written `n` times; empty when `n` is zero or negative.
 fn repeat(s: str, n: i64) -> str {
     var out = ""
