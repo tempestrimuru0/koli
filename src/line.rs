@@ -102,7 +102,16 @@ impl Gen<'_, '_> {
         let mut acc = self.scalar(first);
         for (n, (op, pos, x)) in rest.iter().enumerate() {
             let b = self.scalar(x);
-            acc = if let Some(free) = self.free_at((at, n)) {
+            let free = self.free_at((at, n));
+            acc = if !open.is_empty() && free.is_some() {
+                // `far` ammette qui solo somme. Quella prima può aver già traboccato:
+                // niente promesse a LLVM su ciò che ne deriva.
+                if *op == BinOp::Add {
+                    self.b.ins().iadd(acc, b)
+                } else {
+                    self.b.ins().isub(acc, b)
+                }
+            } else if let Some(free) = free {
                 self.free_op(free, *op, acc, b, *pos)
             } else if !matches!(op, BinOp::Add | BinOp::Sub) {
                 self.int_op(*op, acc, b, *pos)

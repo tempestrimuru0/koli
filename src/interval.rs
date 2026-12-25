@@ -274,8 +274,6 @@ pub(super) struct Proof {
     pub(super) first: bool,
     /// Il primo giro è nei limiti se lo è l'ultimo.
     pub(super) rising: bool,
-    /// Per un conto che non è un indice: non trabocca in nessun giro.
-    pub(super) exact: bool,
 }
 
 /// Che cosa si sa di un conto in un punto.
@@ -300,8 +298,13 @@ pub(super) struct Known {
     /// Dove si calcola un'espressione lineare in una sola variabile, l'intervallo
     /// della variabile.
     pub(super) vars: HashMap<*const TExpr, Range>,
-    /// I conti che `group` prova prima di un ciclo.
-    pub(super) proofs: HashMap<*const TExpr, Proof>,
+    /// Gli indici che `group` prova prima di un ciclo, ognuno con il suo array: con
+    /// `let x = i * 8` la stessa espressione è l'indice di `a[x]` e di `b[x]`, e la
+    /// prova di `b` conta sul limite di `a`, già passato. Quella di `a` no.
+    pub(super) proofs: HashMap<(usize, *const TExpr), Proof>,
+    /// I conti fuori dagli indici che non possono traboccare in nessun giro, dopo
+    /// tutte le prove degli indici.
+    pub(super) sums: HashSet<*const TExpr>,
 }
 
 /// Gli scalari `i64` in un punto della funzione, per numero di variabile.
@@ -870,6 +873,8 @@ impl<'a> Walk<'a, '_> {
                     self.set(*v, r);
                 }
                 let r = self.eval(&m.value);
+                // I rami le dimenticano: servono a ognuno.
+                let touched = self.touched.clone();
                 self.set(m.var, r);
                 let start = self.fork();
                 let mut out = Env {
@@ -887,7 +892,7 @@ impl<'a> Walk<'a, '_> {
                         n + 1 < m.arms.len(),
                         self.is_int(m.var),
                     ) {
-                        self.touched.clear();
+                        self.touched.clone_from(&touched);
                         self.refine(&m.value, range(lo, hi));
                         if !self.env.dead {
                             self.env.vars[m.var] = r.meet(range(lo, hi));
@@ -1209,7 +1214,7 @@ impl<'a> Walk<'a, '_> {
         let before = self.fork();
         let from = self.env.vars[v].lo;
         let mut proofs = Vec::new();
-        for &e in &indices {
+        for &(_, e) in &indices {
             let known = self.entry(e);
             proofs.push(Proof {
                 last: known.plain,
@@ -1227,50 +1232,56 @@ impl<'a> Walk<'a, '_> {
                 return;
             }
         }
-        for (&e, mut proof) in indices.iter().zip(proofs) {
+        for (&(array, e), mut proof) in indices.iter().zip(proofs) {
             proof.first = self.entry(e).plain;
-            self.all.known.proofs.insert(e, proof);
+            self.all.known.proofs.insert((array, e), proof);
         }
         for e in chains {
-            let exact = self.entry(e).exact;
-            let proof = Proof {
-                exact,
-                ..Proof::default()
-            };
-            self.all.known.proofs.insert(e, proof);
+            if self.entry(e).exact {
+                self.all.known.sums.insert(e);
+            }
         }
         self.env = before;
     }
 
     /// Un conto affine calcolato con ciò che si sa qui, prima di ogni controllo del
     /// corpo.
-    fn entry(&self, e: &TExpr) -> Entry {
-        let nothing = Entry {
-            exact: false,
-            plain: false,
-            rising: false,
-        };
+    fn entry(&mut self, e: &TExpr) -> Entry {
+        self.entry_range(e).1
+    }
+
+    /// Come `entry`, con l'intervallo del risultato. Ogni parte si visita una volta
+    /// sola: due sarebbero un tempo esponenziale nella profondità.
+    fn entry_range(&mut self, e: &TExpr) -> (Range, Entry) {
+        self.all.work += 1;
         let TKind::Chain(first, rest) = &e.kind else {
-            let positive = self.peek(e).lo >= 0;
-            return Entry {
+            let r = self.peek(e);
+            let leaf = Entry {
                 exact: true,
                 plain: true,
-                rising: positive,
+                rising: r.lo >= 0,
             };
+            return (r, leaf);
         };
-        let mut acc = self.peek(first);
-        let mut parts = self.entry(first).exact;
-        let mut rising = acc.lo >= 0;
+        let (mut acc, part) = self.entry_range(first);
+        let (mut exact_parts, mut rising) = (part.exact, part.rising);
         let mut ranges = Vec::new();
         let mut open: Vec<Open> = Vec::new();
         for (n, (op, _, x)) in rest.iter().enumerate() {
-            let b = self.peek(x);
-            parts &= self.entry(x).exact;
-            rising &= matches!(op, BinOp::Add | BinOp::Mul) && b.lo >= 0;
+            let (b, part) = self.entry_range(x);
+            exact_parts &= part.exact;
+            // Una differenza, anche dentro un addendo, può scendere mentre `v` sale.
+            rising &= part.rising && matches!(op, BinOp::Add | BinOp::Mul);
             ranges.push(b);
             let (r, free) = apply(*op, acc, b, None);
             if r.is_empty() {
-                return nothing;
+                // Trabocca sempre: niente da promettere.
+                let nothing = Entry {
+                    exact: false,
+                    plain: false,
+                    rising: false,
+                };
+                return (EMPTY, nothing);
             }
             if free.is_none() {
                 let (lo, hi) = exact(*op, acc, b);
@@ -1278,15 +1289,12 @@ impl<'a> Walk<'a, '_> {
             }
             acc = r;
         }
-        // Una differenza dentro un addendo può scendere mentre `v` sale.
-        rising &= std::iter::once(&**first)
-            .chain(rest.iter().map(|r| &r.2))
-            .all(|x| !matches!(x.kind, TKind::Chain(..)) || self.entry(x).rising);
-        Entry {
-            exact: parts && open.is_empty(),
-            plain: parts && far(rest, &ranges, &open),
-            rising: parts && rising,
-        }
+        let known = Entry {
+            exact: exact_parts && open.is_empty(),
+            plain: exact_parts && far(rest, &ranges, &open),
+            rising: exact_parts && rising,
+        };
+        (acc, known)
     }
 
     fn eval_all(&mut self, list: &'a [TExpr]) -> Range {
