@@ -6,6 +6,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
+use cranelift::codegen::dominator_tree::DominatorTree;
+use cranelift::codegen::flowgraph::ControlFlowGraph;
 use cranelift::codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift::codegen::ir::{
     self, types, Block, BlockCall, ExternalName, InstructionData, Opcode, Value,
@@ -197,6 +199,9 @@ pub(super) fn program(p: &TProgram, opt: bool, exe: bool) -> Result<String, Stri
         };
         for k in 0..=copies {
             let mut t = Translation::new(func, hints, &sigs[name], &sigs, &symbols)?;
+            if opt {
+                t.find_checked();
+            }
             t.lists = std::mem::take(&mut lists);
             if copies > 0 {
                 t.next_copy = Some((name, copy(if k < copies { k + 1 } else { 0 })));
@@ -288,6 +293,24 @@ impl Lists {
     }
 }
 
+/// Vero se `v`, passando da un parametro di blocco all'altro, torna a essere uno di
+/// `args`: un contatore.
+fn reaches(flows: &HashMap<Value, Vec<Value>>, v: Value, args: &[Value]) -> bool {
+    let mut seen = HashSet::from([v]);
+    let mut todo = vec![v];
+    while let Some(v) = todo.pop() {
+        for &p in flows.get(&v).into_iter().flatten() {
+            if args.contains(&p) {
+                return true;
+            }
+            if seen.insert(p) {
+                todo.push(p);
+            }
+        }
+    }
+    false
+}
+
 struct Translation<'a> {
     lists: Lists,
     /// In una copia: la funzione e il nome da chiamare al suo posto.
@@ -298,6 +321,14 @@ struct Translation<'a> {
     sig: &'a Sig,
     sigs: &'a HashMap<String, Sig>,
     symbols: &'a Symbols<'a>,
+    /// Il blocco in traduzione.
+    here: Block,
+    dominators: DominatorTree,
+    /// Somme e differenze controllate da riscrivere, con il blocco dove si va quando
+    /// il controllo è passato.
+    checked: HashMap<Value, Block>,
+    /// L'inverso di `checked`: un blocco finisce con un salto solo.
+    after: HashMap<Block, Value>,
     /// Blocchi raggiungibili, nell'ordine del CLIF.
     blocks: Vec<Block>,
     types: HashMap<Value, Ty>,
@@ -340,6 +371,10 @@ impl<'a> Translation<'a> {
             sig,
             sigs,
             symbols,
+            here: f.layout.entry_block().expect("ingresso"),
+            dominators: DominatorTree::new(),
+            checked: HashMap::new(),
+            after: HashMap::new(),
             blocks: Vec::new(),
             types: HashMap::new(),
             consts: HashMap::new(),
@@ -374,6 +409,86 @@ impl<'a> Translation<'a> {
             .blocks()
             .filter(|b| seen.contains(b))
             .collect();
+    }
+
+    /// Le somme e differenze il cui controllo salta subito. Dove il salto è andato bene
+    /// il valore si riscrive `add nsw`: LLVM ne ricava di più che dal risultato di
+    /// `with.overflow`, e porta fuori dai cicli i controlli su valori fermi.
+    ///
+    /// Restano come sono i prodotti (gli indici dei cicli si moltiplicano) e i conti con
+    /// una costante su contatori e celle di memoria: lì `x + 1` e il salto sull'overflow
+    /// sono due istruzioni, un confronto con il massimo ne vuole tre e un registro.
+    fn find_checked(&mut self) {
+        let mut stored = HashSet::new();
+        // Per ogni valore, i parametri di blocco che lo ricevono.
+        let mut flows: HashMap<Value, Vec<Value>> = HashMap::new();
+        for &b in &self.blocks {
+            for inst in self.f.layout.block_insts(b) {
+                if self.f.dfg.insts[inst].opcode() == Opcode::Store {
+                    stored.insert(self.resolve(self.f.dfg.inst_args(inst)[0]));
+                }
+                for to in self.targets(inst) {
+                    let params = self.f.dfg.block_params(to.block(&self.f.dfg.value_lists));
+                    for (a, &p) in self.args(to).into_iter().zip(params) {
+                        flows.entry(a).or_default().push(p);
+                    }
+                }
+            }
+        }
+        let flow = ControlFlowGraph::with_function(self.f);
+        self.dominators = DominatorTree::with_function(self.f, &flow);
+        for &b in &self.blocks {
+            let last = self.f.layout.last_inst(b).expect("blocco chiuso");
+            let InstructionData::Brif { arg, blocks, .. } = self.f.dfg.insts[last] else {
+                continue;
+            };
+            let arg = self.resolve(arg);
+            let Some(inst) = self.f.dfg.value_def(arg).inst() else {
+                continue;
+            };
+            if !matches!(
+                self.f.dfg.insts[inst].opcode(),
+                Opcode::SaddOverflow | Opcode::SsubOverflow
+            ) {
+                continue;
+            }
+            let results = self.f.dfg.inst_results(inst);
+            let ok = blocks[1].block(&self.f.dfg.value_lists);
+            // Con un altro ingresso, in `ok` il controllo potrebbe non essere passato.
+            if results[1] != arg || flow.pred_iter(ok).count() != 1 {
+                continue;
+            }
+            let args: Vec<Value> = self
+                .f
+                .dfg
+                .inst_args(inst)
+                .iter()
+                .map(|&a| self.resolve(a))
+                .collect();
+            let constant = args.iter().any(|a| self.consts.contains_key(a));
+            if constant && (stored.contains(&results[0]) || reaches(&flows, results[0], &args)) {
+                continue;
+            }
+            self.checked.insert(results[0], ok);
+            self.after.insert(ok, results[0]);
+        }
+    }
+
+    /// Ricalcola senza overflow, all'inizio di `b`, ciò che si è appena controllato.
+    fn passed(&mut self, b: Block) {
+        let Some(&v) = self.after.get(&b) else {
+            return;
+        };
+        let inst = self.f.dfg.value_def(v).inst().expect("una somma");
+        let args = self.f.dfg.inst_args(inst).to_vec();
+        let code = if self.f.dfg.insts[inst].opcode() == Opcode::SaddOverflow {
+            "add"
+        } else {
+            "sub"
+        };
+        let x = self.get(args[0], Ty::I64);
+        let y = self.get(args[1], Ty::I64);
+        self.line(format!("%{v}.n = {code} nsw i64 {x}, {y}"));
     }
 
     fn targets(&self, inst: ir::Inst) -> Vec<BlockCall> {
@@ -540,7 +655,11 @@ impl<'a> Translation<'a> {
         let v = self.resolve(v);
         let have = self.types[&v];
         let constant = self.consts.get(&v).cloned();
-        let text = constant.clone().unwrap_or_else(|| format!("%{v}"));
+        let text = constant.clone().unwrap_or_else(|| match self.checked.get(&v) {
+            // Solo dove il controllo è passato: sull'altro ramo il valore non esiste.
+            Some(&ok) if self.dominators.block_dominates(ok, self.here) => format!("%{v}.n"),
+            _ => format!("%{v}"),
+        });
         if have == want {
             return text;
         }
@@ -601,6 +720,8 @@ impl<'a> Translation<'a> {
                     self.line(format!("%{slot} = alloca [{} x i8], align 8", data.size));
                 }
             }
+            self.here = b;
+            self.passed(b);
             for inst in self.f.layout.block_insts(b) {
                 self.inst(b, inst)?;
             }
