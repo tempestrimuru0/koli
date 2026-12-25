@@ -220,15 +220,59 @@ impl<'a> Gen<'a, '_> {
         let (root, indices) = self.indices(p);
         // L'array prende possesso del valore.
         let v = self.take(&args[1]);
-        let value = self.spill(&v);
         let loc = self.locate(p, root, &indices);
         let a = self.read(&loc, ty);
-        let size = self.size_of(ty);
-        let size = self.int(size);
-        let pos = self.int(i64::from(pos));
-        let data = self.call(self.rt.push, &[a[0], a[1], size, value, pos])[0];
+        let elem = self.elem_of(ty);
         let len = self.b.ins().iadd_imm_s(a[1], 1);
+        let data = if self.shared.opt {
+            self.push_in_place(a[0], a[1], &v, elem, pos)
+        } else {
+            self.pushed(a[0], a[1], &v, elem, pos)
+        };
         self.write(&loc, ty, &[data, len]);
+    }
+
+    /// `koli_push`: accoda `v` e ritorna il blocco, nuovo se è cresciuto.
+    fn pushed(&mut self, data: Value, len: Value, v: &[Value], elem: Type, pos: u32) -> Value {
+        let value = self.spill(v);
+        let size = self.int(elem_size(&self.p.structs, elem));
+        let pos = self.int(i64::from(pos));
+        self.call(self.rt.push, &[data, len, size, value, pos])[0]
+    }
+
+    /// Se nel blocco c'è posto l'elemento si scrive qui, senza chiamate: il runtime
+    /// serve solo a farlo crescere.
+    fn push_in_place(
+        &mut self,
+        data: Value,
+        len: Value,
+        v: &[Value],
+        elem: Type,
+        pos: u32,
+    ) -> Value {
+        // La capacità è la parola che precede i dati, in ogni blocco.
+        let capacity = self
+            .b
+            .ins()
+            .load(types::I64, MemFlagsData::trusted(), data, -8);
+        let room = self.b.ins().icmp(IntCC::SignedLessThan, len, capacity);
+        let [fast, full, done] = [(); 3].map(|()| self.b.create_block());
+        let new = self.b.append_block_param(done, PTR);
+        self.b.set_cold_block(full);
+        self.branch(room, fast, full);
+        self.b.switch_to_block(fast);
+        let addr = self.element_addr(data, len, elem);
+        let element = Loc::Memory {
+            addr,
+            element: true,
+        };
+        self.write(&element, elem, v);
+        self.b.ins().jump(done, &[BlockArg::Value(data)]);
+        self.b.switch_to_block(full);
+        let grown = self.pushed(data, len, v, elem, pos);
+        self.b.ins().jump(done, &[BlockArg::Value(grown)]);
+        self.b.switch_to_block(done);
+        new
     }
 
     /// L'elemento tolto passa a chi lo riceve: l'array non lo conta più.

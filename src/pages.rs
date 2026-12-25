@@ -12,12 +12,77 @@ pub use small::{alloc, dealloc, grow};
 
 mod small {
     use std::alloc::Layout;
+    use std::cell::UnsafeCell;
+
+    /// I blocchi fino a `CLASSES * STEP` byte liberati da un thread restano suoi, in una
+    /// lista per misura, e il prossimo della stessa misura li riusa senza `malloc`.
+    /// Ogni lista ha al più `KEEP` blocchi: un thread trattiene al più circa mezzo MB.
+    const STEP: usize = 16;
+    const CLASSES: usize = 32;
+    const KEEP: u32 = 64;
+
+    #[derive(Clone, Copy)]
+    struct List {
+        /// Il primo blocco libero; ognuno comincia con l'indirizzo del successivo.
+        first: *mut u8,
+        len: u32,
+    }
+
+    thread_local! {
+        // Senza distruttore: un thread di koli dura quanto il programma.
+        static LISTS: UnsafeCell<[List; CLASSES]> = const {
+            UnsafeCell::new(
+                [List {
+                    first: std::ptr::null_mut(),
+                    len: 0,
+                }; CLASSES],
+            )
+        };
+    }
+
+    /// La classe di un blocco piccolo e la sua misura vera, con cui si chiede e si rende.
+    #[inline]
+    fn class(layout: Layout) -> Option<(usize, Layout)> {
+        let size = layout.size();
+        if size > CLASSES * STEP || layout.align() > STEP {
+            return None;
+        }
+        let class = size.saturating_sub(1) / STEP;
+        // SAFETY: un multiplo di 16 fino a `CLASSES * STEP`, con allineamento 16.
+        let real = unsafe { Layout::from_size_align_unchecked((class + 1) * STEP, STEP) };
+        Some((class, real))
+    }
 
     /// Un blocco nuovo, a zero se `zeroed`; nullo se la memoria è finita.
     ///
     /// # Safety
     /// `layout` non è vuoto.
+    #[inline]
     pub unsafe fn alloc(layout: Layout, zeroed: bool) -> *mut u8 {
+        let Some((class, real)) = class(layout) else {
+            return system(layout, zeroed);
+        };
+        let kept = LISTS.with(|lists| {
+            // SAFETY: le liste sono di questo thread, e qui nessun altro le guarda.
+            let list = unsafe { &mut (*lists.get())[class] };
+            let p = list.first;
+            if !p.is_null() {
+                // SAFETY: un blocco in lista ha almeno 16 byte, con il successivo all'inizio.
+                list.first = unsafe { p.cast::<*mut u8>().read() };
+                list.len -= 1;
+            }
+            p
+        });
+        if kept.is_null() {
+            return system(real, zeroed);
+        }
+        if zeroed {
+            kept.write_bytes(0, layout.size());
+        }
+        kept
+    }
+
+    unsafe fn system(layout: Layout, zeroed: bool) -> *mut u8 {
         if zeroed {
             std::alloc::alloc_zeroed(layout)
         } else {
@@ -27,8 +92,27 @@ mod small {
 
     /// # Safety
     /// `p` viene da `alloc` con lo stesso `layout`, e non è già stato liberato.
+    #[inline]
     pub unsafe fn dealloc(p: *mut u8, layout: Layout) {
-        std::alloc::dealloc(p, layout);
+        let Some((class, real)) = class(layout) else {
+            std::alloc::dealloc(p, layout);
+            return;
+        };
+        let full = LISTS.with(|lists| {
+            // SAFETY: come in `alloc`.
+            let list = unsafe { &mut (*lists.get())[class] };
+            if list.len == KEEP {
+                return true;
+            }
+            // SAFETY: il blocco non è più di nessuno, e ha almeno 16 byte.
+            unsafe { p.cast::<*mut u8>().write(list.first) };
+            list.first = p;
+            list.len += 1;
+            false
+        });
+        if full {
+            std::alloc::dealloc(p, real);
+        }
     }
 
     /// Un blocco più grande con gli stessi byte all'inizio; `p` non è più valido.
@@ -36,14 +120,19 @@ mod small {
     ///
     /// # Safety
     /// Come `dealloc`; `to` ha lo stesso allineamento e non è più piccolo.
-    #[cfg(not(target_os = "linux"))]
     pub unsafe fn grow(p: *mut u8, from: Layout, to: Layout) -> *mut u8 {
-        let new = alloc(to, false);
-        if !new.is_null() {
-            std::ptr::copy_nonoverlapping(p, new, from.size());
-            dealloc(p, from);
+        if class(to).is_some() {
+            let new = alloc(to, false);
+            if !new.is_null() {
+                std::ptr::copy_nonoverlapping(p, new, from.size());
+                dealloc(p, from);
+            }
+            return new;
         }
-        new
+        // Spesso il blocco si allunga dov'è, o il sistema ne sposta le pagine
+        // senza copiare i byte.
+        let real = class(from).map_or(from, |(_, real)| real);
+        std::alloc::realloc(p, real, to.size())
     }
 }
 
@@ -142,10 +231,18 @@ mod large {
     ///
     /// # Safety
     /// Come `small::alloc`.
+    #[inline]
     pub unsafe fn alloc(layout: Layout, zeroed: bool) -> *mut u8 {
         if layout.size() < LARGE {
             return small::alloc(layout, zeroed);
         }
+        large(layout, zeroed)
+    }
+
+    /// # Safety
+    /// Come `small::alloc`; `layout` ha almeno `LARGE` byte.
+    #[inline(never)]
+    unsafe fn large(layout: Layout, zeroed: bool) -> *mut u8 {
         let len = span(layout.size());
         let kept = spare().take_if(|(_, kept)| *kept == len);
         let Some((p, _)) = kept else {
@@ -162,10 +259,18 @@ mod large {
     ///
     /// # Safety
     /// Come `small::dealloc`.
+    #[inline]
     pub unsafe fn dealloc(p: *mut u8, layout: Layout) {
         if layout.size() < LARGE {
             return small::dealloc(p, layout);
         }
+        unmap(p, layout);
+    }
+
+    /// # Safety
+    /// Come `small::dealloc`; `layout` ha almeno `LARGE` byte.
+    #[inline(never)]
+    unsafe fn unmap(p: *mut u8, layout: Layout) {
         let len = span(layout.size());
         let out = if len <= SPARE_LIMIT {
             spare().replace((p as usize, len))
@@ -182,6 +287,9 @@ mod large {
     /// # Safety
     /// Come `small::grow`.
     pub unsafe fn grow(p: *mut u8, from: Layout, to: Layout) -> *mut u8 {
+        if to.size() < LARGE {
+            return small::grow(p, from, to);
+        }
         if from.size() < LARGE {
             let new = alloc(to, false);
             if !new.is_null() {
@@ -215,6 +323,53 @@ mod large {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blocchi piccoli riusati, anche liberati da un altro thread: a zero quando si
+    /// chiede, mai due volte lo stesso fra i vivi, e intatti dopo essere cresciuti.
+    #[test]
+    fn small_blocks_are_reused_and_stay_apart() {
+        let layout = |size| Layout::from_size_align(size, 16).expect("layout");
+        for round in 0..3usize {
+            // SAFETY: ogni blocco si scrive nei suoi limiti e si libera una volta.
+            unsafe {
+                let sizes: Vec<usize> = (0..400).map(|i| 1 + (i * 7 + round) % 600).collect();
+                let blocks: Vec<*mut u8> = sizes.iter().map(|&n| alloc(layout(n), true)).collect();
+                for (i, (&p, &n)) in blocks.iter().zip(&sizes).enumerate() {
+                    assert!(!p.is_null() && p.align_offset(16) == 0);
+                    assert!(std::slice::from_raw_parts(p, n).iter().all(|&b| b == 0));
+                    p.write_bytes(i as u8, n);
+                }
+                let moved: Vec<(usize, usize, u8)> = blocks
+                    .iter()
+                    .zip(&sizes)
+                    .enumerate()
+                    .map(|(i, (&p, &n))| {
+                        assert!(std::slice::from_raw_parts(p, n)
+                            .iter()
+                            .all(|&b| b == i as u8));
+                        if i % 3 == 0 {
+                            let q = grow(p, layout(n), layout(2 * n));
+                            assert!(std::slice::from_raw_parts(q, n)
+                                .iter()
+                                .all(|&b| b == i as u8));
+                            q.write_bytes(i as u8, 2 * n);
+                            (q as usize, 2 * n, i as u8)
+                        } else {
+                            (p as usize, n, i as u8)
+                        }
+                    })
+                    .collect();
+                let other = std::thread::spawn(move || {
+                    for (p, n, tag) in moved {
+                        let p = p as *mut u8;
+                        assert!(std::slice::from_raw_parts(p, n).iter().all(|&b| b == tag));
+                        dealloc(p, layout(n));
+                    }
+                });
+                other.join().expect("thread");
+            }
+        }
+    }
 
     #[test]
     fn blocks_of_every_size_keep_their_bytes() {

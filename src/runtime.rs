@@ -33,6 +33,29 @@ pub fn set_panic_text(text: &[u8]) {
 static SOURCE: OnceLock<(String, LineMap)> = OnceLock::new();
 static ALLOCS: AtomicU64 = AtomicU64::new(0);
 static LIVE: AtomicU64 = AtomicU64::new(0);
+/// Vero con `--stats`: solo allora si contano i blocchi. Altrimenti, e sempre in un
+/// eseguibile, i thread di un `par for` che allocano non si contendono i contatori.
+static COUNTING: AtomicBool = AtomicBool::new(false);
+
+/// Da chiamare prima del programma, se poi si chiedono le `stats`.
+pub fn set_counting() {
+    COUNTING.store(true, Relaxed);
+}
+
+#[inline]
+fn count_alloc() {
+    if COUNTING.load(Relaxed) {
+        ALLOCS.fetch_add(1, Relaxed);
+        LIVE.fetch_add(1, Relaxed);
+    }
+}
+
+#[inline]
+fn count_free() {
+    if COUNTING.load(Relaxed) {
+        LIVE.fetch_sub(1, Relaxed);
+    }
+}
 /// Ingressi nei cicli vettoriali, contati solo con `--stats`.
 static SIMD: AtomicU64 = AtomicU64::new(0);
 
@@ -80,11 +103,19 @@ const QUARANTINE_BYTES: usize = 16 << 20;
 
 /// # Safety
 /// `p` viene da `alloc` con `layout` e non è già stato liberato.
+#[inline]
 unsafe fn discard(p: *mut u8, layout: Layout) {
     if !checking() {
         pages::dealloc(p, layout);
         return;
     }
+    quarantine(p, layout);
+}
+
+/// # Safety
+/// Come `discard`.
+#[inline(never)]
+unsafe fn quarantine(p: *mut u8, layout: Layout) {
     p.write_bytes(POISON, layout.size());
     let mut q = QUARANTINE.lock().unwrap_or_else(PoisonError::into_inner);
     q.0.push_back((p as usize, layout));
@@ -115,7 +146,7 @@ pub fn alloc_counted(size: usize, pos: i64) -> *mut u8 {
 /// # Safety
 /// `p` viene da `alloc_counted` con lo stesso `size` e non è già stato liberato.
 pub unsafe fn free_counted(p: *mut u8, size: usize) {
-    LIVE.fetch_sub(1, Relaxed);
+    count_free();
     match Layout::from_size_align(size.max(1), HEADER) {
         Ok(layout) => discard(p, layout),
         Err(_) => corrupted(),
@@ -168,6 +199,15 @@ struct Header {
 
 const HEADER: usize = std::mem::size_of::<Header>();
 const MAGIC: u64 = 0x6b6f_6c69_a11c_a7ed;
+
+/// Il blocco di tutti gli array di capacità 0: un `[]` non chiede memoria. Nessuno
+/// ci scrive, e crescendo se ne lascia il posto a un blocco vero.
+#[repr(C, align(16))]
+struct Empty(Header);
+static EMPTY: Empty = Empty(Header {
+    check: MAGIC,
+    capacity: 0,
+});
 /// Byte con cui si sporcano i blocchi liberati in modalità di verifica.
 const POISON: u8 = 0xdd;
 
@@ -185,6 +225,14 @@ fn block(capacity: i64, size: i64, zeroed: bool, pos: i64) -> *mut u8 {
     let Some(l) = layout(capacity, size) else {
         koli_trap(T_LENGTH, pos)
     };
+    // In modalità di verifica ogni array ha il suo blocco, così una doppia
+    // liberazione si vede.
+    if capacity == 0 && !checking() {
+        return std::ptr::from_ref(&EMPTY)
+            .cast::<u8>()
+            .cast_mut()
+            .wrapping_add(HEADER);
+    }
     // SAFETY: il layout comprende sempre l'intestazione, quindi non è vuoto.
     unsafe {
         let p = pages::alloc(l, zeroed);
@@ -227,15 +275,13 @@ unsafe fn release(data: *mut u8, size: i64) {
     }
     let p = data.sub(HEADER);
     let header = p.cast::<Header>().read();
+    if header.capacity == 0 && !checking() {
+        return;
+    }
     let Some(l) = layout(header.capacity, size) else {
         corrupted()
     };
     discard(p, l);
-}
-
-fn count_alloc() {
-    ALLOCS.fetch_add(1, Relaxed);
-    LIVE.fetch_add(1, Relaxed);
 }
 
 /// Scrive in `len` elementi da `size` byte la copia di quello che sta in `value`.
@@ -281,7 +327,7 @@ pub unsafe fn verify(data: *const u8) {
 /// # Safety
 /// `data` viene da `new_block` o `koli_push` con lo stesso `size`.
 pub unsafe fn free_block(data: *mut u8, size: i64) {
-    LIVE.fetch_sub(1, Relaxed);
+    count_free();
     release(data, size);
 }
 
@@ -301,6 +347,9 @@ unsafe fn larger(data: *mut u8, len: i64, size: i64, pos: i64) -> *mut u8 {
     let p = data.sub(HEADER);
     let old = p.cast::<Header>().read().capacity;
     let capacity = old.saturating_mul(2).max(4);
+    if old == 0 && !checking() {
+        return block(capacity, size, false, pos);
+    }
     if checking() {
         // Il vecchio blocco va in quarantena, quindi serve una copia.
         let new = block(capacity, size, false, pos);
@@ -340,7 +389,9 @@ pub unsafe extern "C" fn koli_push(
     let data = if len < capacity {
         data
     } else {
-        ALLOCS.fetch_add(1, Relaxed);
+        if COUNTING.load(Relaxed) {
+            ALLOCS.fetch_add(1, Relaxed);
+        }
         larger(data, len, size, pos)
     };
     std::ptr::copy_nonoverlapping(value, data.add((len * size) as usize), size as usize);
@@ -611,6 +662,22 @@ pub extern "C" fn koli_print_bool(v: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_arrays_share_a_block_until_they_grow() {
+        let (a, b) = (koli_new(0, 8, 0), koli_new(0, 1, 0));
+        // SAFETY: ogni array si libera una volta; quello condiviso non si scrive.
+        unsafe {
+            // Con la modalità di verifica di un altro test ogni array ha il suo.
+            assert!(checking() || a == b);
+            assert!(a.align_offset(HEADER) == 0 && intact(a));
+            let value = 7i64;
+            let grown = koli_push(a, 0, 8, std::ptr::from_ref(&value).cast(), 0);
+            assert!(grown != b && grown.cast::<i64>().read() == 7);
+            free_block(grown, 8);
+            free_block(b, 1);
+        }
+    }
 
     #[test]
     fn freed_array_headers_are_caught() {

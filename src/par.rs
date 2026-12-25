@@ -8,8 +8,9 @@
 //! assegnato è già assegnato, quindi il risultato non dipende dal numero di thread.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use crate::runtime::{die, koli_trap, T_SPLIT};
 
@@ -53,7 +54,17 @@ static STATE: Mutex<State> = Mutex::new(State {
 });
 static START: Condvar = Condvar::new();
 static DONE: Condvar = Condvar::new();
+/// Quanti thread ha chiesto chi lancia il programma; 0, uno per processore.
 static THREADS: AtomicUsize = AtomicUsize::new(1);
+/// `State::epoch` e `State::busy` per chi aspetta senza prendere il mutex.
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+static BUSY: AtomicUsize = AtomicUsize::new(0);
+/// Falso con più thread che processori: aspettare senza dormire li toglierebbe a
+/// chi lavora.
+static SPIN: AtomicBool = AtomicBool::new(false);
+/// Per quanto si aspetta svegli, prima di dormire: svegliare un thread costa più di
+/// molti `par for` piccoli.
+const AWAKE: Duration = Duration::from_micros(50);
 static STACK: AtomicUsize = AtomicUsize::new(0);
 static POOL: OnceLock<usize> = OnceLock::new();
 
@@ -63,11 +74,37 @@ thread_local! {
 }
 
 pub fn configure(threads: Option<usize>, stack: usize) {
-    let threads = threads.unwrap_or_else(|| {
-        std::thread::available_parallelism().map_or(1, |n| n.get().min(MAX_THREADS))
-    });
-    THREADS.store(threads, SeqCst);
+    THREADS.store(threads.unwrap_or(0), SeqCst);
     STACK.store(stack, SeqCst);
+}
+
+/// I processori si contano al primo `par for`: su Linux costa la lettura di alcuni
+/// file, che un programma senza thread non deve pagare all'avvio.
+fn processors() -> usize {
+    static COUNT: OnceLock<usize> = OnceLock::new();
+    *COUNT.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
+fn threads() -> usize {
+    match THREADS.load(SeqCst) {
+        0 => processors().min(MAX_THREADS),
+        n => n,
+    }
+}
+
+/// Aspetta sveglio che `ready` sia vero, al più per `AWAKE`; poi chi chiama dorme.
+/// Cede il processore a ogni giro, se qualcun altro lo vuole.
+fn stay_awake(ready: impl Fn() -> bool) {
+    if !SPIN.load(SeqCst) || ready() {
+        return;
+    }
+    let start = Instant::now();
+    while !ready() && start.elapsed() < AWAKE {
+        for _ in 0..32 {
+            std::hint::spin_loop();
+        }
+        std::thread::yield_now();
+    }
 }
 
 fn lock() -> MutexGuard<'static, State> {
@@ -77,7 +114,9 @@ fn lock() -> MutexGuard<'static, State> {
 /// Numero di thread effettivamente avviati, con lo stesso stack del principale.
 fn pool() -> usize {
     *POOL.get_or_init(|| {
-        (0..THREADS.load(SeqCst))
+        let threads = threads();
+        SPIN.store(threads <= processors(), SeqCst);
+        (0..threads)
             .take_while(|&index| {
                 std::thread::Builder::new()
                     .stack_size(STACK.load(SeqCst))
@@ -91,6 +130,7 @@ fn pool() -> usize {
 fn worker(index: usize) {
     let mut seen = 0;
     loop {
+        stay_awake(|| EPOCH.load(SeqCst) != seen);
         let job = {
             let mut s = lock();
             while s.epoch == seen {
@@ -142,6 +182,7 @@ fn must_wait(s: &State) -> bool {
 
 fn leave(s: &mut State) {
     s.busy -= 1;
+    BUSY.store(s.busy, SeqCst);
     if s.busy == 0 {
         DONE.notify_all();
     }
@@ -168,6 +209,7 @@ pub fn trap_with_text(code: i64, pos: i64, text: Option<&[u8]>) {
         }
         s.active[index] = None;
         s.busy -= 1;
+        BUSY.store(s.busy, SeqCst);
         DONE.notify_all();
     }
     loop {
@@ -190,7 +232,7 @@ pub extern "C" fn koli_par(body: Body, count: i64, env: *const u8) {
         return;
     }
     // Con un solo thread, o già dentro un `par for`, si esegue qui in sequenza.
-    let workers = if THREADS.load(SeqCst) == 1 || BLOCK.get().is_some() {
+    let workers = if BLOCK.get().is_some() || threads() == 1 {
         0
     } else {
         pool()
@@ -215,7 +257,12 @@ pub extern "C" fn koli_par(body: Body, count: i64, env: *const u8) {
         });
         s.busy = workers;
         s.epoch += 1;
+        BUSY.store(workers, SeqCst);
+        EPOCH.store(s.epoch, SeqCst);
         START.notify_all();
+        drop(s);
+        stay_awake(|| BUSY.load(SeqCst) == 0);
+        let mut s = lock();
         while must_wait(&s) {
             s = DONE.wait(s).unwrap_or_else(PoisonError::into_inner);
         }

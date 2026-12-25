@@ -218,18 +218,34 @@ pub unsafe extern "C" fn koli_sort(data: *mut u8, len: i64, kind: i64) {
         I64 => std::slice::from_raw_parts_mut(data.cast::<i64>(), len).sort_unstable(),
         // Ogni NaN va in fondo, qualunque sia il segno: che il ciclo vettoriale
         // e quello normale ne diano di segno diverso non si può osservare.
-        F64 => {
-            std::slice::from_raw_parts_mut(data.cast::<f64>(), len).sort_unstable_by(|a, b| match (
-                a.is_nan(),
-                b.is_nan(),
-            ) {
-                (false, false) => a.total_cmp(b),
-                (a, b) => a.cmp(&b),
-            })
-        }
+        F64 => sort_floats(std::slice::from_raw_parts_mut(data.cast::<f64>(), len)),
         _ => std::slice::from_raw_parts_mut(data.cast::<Str>(), len)
             .sort_unstable_by(|a, b| bytes(a).cmp(bytes(b))),
     }
+}
+
+/// L'ordine totale di IEEE sui numeri, poi tutti i NaN. I confronti fra interi
+/// costano meno di `total_cmp` a ogni confronto: ogni numero diventa per il tempo
+/// dell'ordinamento l'intero che ha il suo stesso posto.
+fn sort_floats(a: &mut [f64]) {
+    let mut n = a.len();
+    let mut i = 0;
+    while i < n {
+        if a[i].is_nan() {
+            n -= 1;
+            a.swap(i, n);
+        } else {
+            i += 1;
+        }
+    }
+    // SAFETY: `f64` e `i64` hanno la stessa misura e lo stesso allineamento, e ogni
+    // bit è valido nei due.
+    let keys = unsafe { std::slice::from_raw_parts_mut(a.as_mut_ptr().cast::<i64>(), n) };
+    // Nei negativi si invertono i bit dopo il segno; rifarlo li rimette com'erano.
+    let flip = |x: &mut i64| *x ^= ((*x >> 63) as u64 >> 1) as i64;
+    keys.iter_mut().for_each(flip);
+    keys.sort_unstable();
+    keys.iter_mut().for_each(flip);
 }
 
 /// Il primo elemento uguale a `value`, o -1. Fra `f64` vale `==`.

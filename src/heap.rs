@@ -80,11 +80,16 @@ unsafe fn array_at(element: *const u8, at: u32) -> (*mut u8, i64) {
 /// un riferimento e ogni array viene duplicato, a sua volta da sistemare.
 ///
 /// # Safety
-/// `table` ha il descrittore di ogni tipo, e i blocchi hanno gli elementi detti.
-unsafe fn own(table: *const Desc, mut todo: Vec<Block>, pos: i64) {
-    while let Some((data, len, id)) = todo.pop() {
+/// `table` ha il descrittore di ogni tipo, e il blocco ha gli elementi detti.
+#[inline(never)]
+unsafe fn own(table: *const Desc, first: Block, pos: i64) {
+    // La pila è per i soli array interni: senza, non chiede memoria.
+    let mut todo: Vec<Block> = Vec::new();
+    let mut next = Some(first);
+    while let Some((data, len, id)) = next {
         let d = &*table.add(id);
         if d.plain() {
+            next = todo.pop();
             continue;
         }
         for i in 0..len as usize {
@@ -106,6 +111,7 @@ unsafe fn own(table: *const Desc, mut todo: Vec<Block>, pos: i64) {
                 todo.push((copy, n, child as usize));
             }
         }
+        next = todo.pop();
     }
 }
 
@@ -126,9 +132,14 @@ pub unsafe extern "C" fn koli_alloc(
     }
     let d = &*table.add(id as usize);
     let size = d.size as usize;
-    let zero = std::slice::from_raw_parts(value, size)
-        .iter()
-        .all(|&b| b == 0);
+    // I numeri e i `bool` si guardano in un colpo.
+    let zero = match size {
+        8 => value.cast::<u64>().read_unaligned() == 0,
+        1 => value.read() == 0,
+        _ => std::slice::from_raw_parts(value, size)
+            .iter()
+            .all(|&b| b == 0),
+    };
     let data = runtime::new_block(len, d.size, zero, pos);
     if !zero {
         runtime::fill(data, len, d.size, value);
@@ -144,7 +155,7 @@ pub unsafe extern "C" fn koli_alloc(
             }
         }
     } else {
-        own(table, vec![(data, len, id as usize)], pos);
+        own(table, (data, len, id as usize), pos);
     }
     data
 }
@@ -161,10 +172,12 @@ pub unsafe extern "C" fn koli_copy(
     id: i64,
     pos: i64,
 ) -> *mut u8 {
-    let size = (*table.add(id as usize)).size;
-    let data = runtime::new_block(len, size, false, pos);
-    std::ptr::copy_nonoverlapping(src, data, (len * size) as usize);
-    own(table, vec![(data, len, id as usize)], pos);
+    let d = &*table.add(id as usize);
+    let data = runtime::new_block(len, d.size, false, pos);
+    std::ptr::copy_nonoverlapping(src, data, (len * d.size) as usize);
+    if !d.plain() {
+        own(table, (data, len, id as usize), pos);
+    }
     data
 }
 
@@ -183,8 +196,19 @@ pub unsafe extern "C" fn koli_free(data: *mut u8, len: i64, table: *const Desc, 
         runtime::free_block(data, d.size);
         return;
     }
-    let mut todo: Vec<Block> = vec![(data, len, id as usize)];
-    while let Some((data, len, id)) = todo.pop() {
+    free_contents(data, len, table, id as usize);
+}
+
+/// `koli_free` di un array i cui elementi possiedono qualcosa. A parte, così il caso
+/// più comune non ne paga la pila.
+///
+/// # Safety
+/// Come `koli_free`, con `data` non nullo.
+#[inline(never)]
+unsafe fn free_contents(data: *mut u8, len: i64, table: *const Desc, id: usize) {
+    let mut todo: Vec<Block> = Vec::new();
+    let mut next = Some((data, len, id));
+    while let Some((data, len, id)) = next {
         let d = &*table.add(id);
         // Prima di leggere gli elementi: in una doppia liberazione sono già sporchi.
         runtime::verify(data);
@@ -197,12 +221,21 @@ pub unsafe extern "C" fn koli_free(data: *mut u8, len: i64, table: *const Desc, 
             }
             for &(at, child) in &d.arrays {
                 let (inner, n) = array_at(element, at);
-                if !inner.is_null() {
+                if inner.is_null() {
+                    continue;
+                }
+                // Un array senza niente dentro, come le righe di una griglia, si
+                // libera subito: la pila resta per chi va visitato.
+                let c = &*table.add(child as usize);
+                if c.plain() {
+                    runtime::free_block(inner, c.size);
+                } else {
                     todo.push((inner, n, child as usize));
                 }
             }
         }
         runtime::free_block(data, d.size);
+        next = todo.pop();
     }
 }
 
