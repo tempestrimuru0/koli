@@ -1,10 +1,11 @@
 //! Le funzioni di libreria su array e testi chiamate dal codice generato.
 //! Nessuna di queste può andare in panic.
 
-use std::io::{IsTerminal, Write};
+use std::cell::Cell;
+use std::io::Write;
 
 use crate::runtime::{self, koli_trap, T_INDEX, T_PANIC};
-use crate::strings::{bytes, from_parts, parse_f64, parse_i64, Str};
+use crate::strings::{bytes, from_parts, joined, parse_f64, parse_i64, piece, Str};
 
 /// Come sono fatti gli elementi di un array, o un valore di `print`.
 pub const I64: i64 = 0;
@@ -12,9 +13,60 @@ pub const F64: i64 = 1;
 pub const STR: i64 = 2;
 pub const BOOL: i64 = 3;
 
-/// Le posizioni di `sep` in `s`, da sinistra e senza sovrapposizioni, in tempo
-/// lineare (Knuth, Morris e Pratt): ritorna le parti fra una e l'altra.
-fn parts<'a>(s: &'a [u8], sep: &[u8]) -> Vec<&'a [u8]> {
+/// Chiama `f` con la posizione di ogni byte uguale a `b`, da sinistra, finché `f` rende
+/// vero. Otto byte per volta.
+fn each_byte(s: &[u8], b: u8, mut f: impl FnMut(usize) -> bool) {
+    const ONES: u64 = u64::from_le_bytes([1; 8]);
+    const LOW: u64 = ONES * 0x7f;
+    let want = ONES * u64::from(b);
+    let (words, rest) = s.as_chunks::<8>();
+    for (i, word) in words.iter().enumerate() {
+        let x = u64::from_le_bytes(*word) ^ want;
+        // Il bit alto di un byte è a uno solo dove `x` ha un byte zero, senza riporti.
+        let mut found = !(((x & LOW) + LOW) | x | LOW);
+        while found != 0 {
+            if !f(8 * i + found.trailing_zeros() as usize / 8) {
+                return;
+            }
+            found &= found - 1;
+        }
+    }
+    let done = 8 * words.len();
+    for (i, &x) in rest.iter().enumerate() {
+        if x == b && !f(done + i) {
+            return;
+        }
+    }
+}
+
+/// Oltre questa lunghezza confrontare ogni posizione possibile può costare `|s| * |sep|`.
+const LONG_PATTERN: usize = 64;
+
+/// Chiama `f` con la posizione di ogni `sep`, non vuoto, da sinistra e senza
+/// sovrapposizioni, finché `f` rende vero. In tempo lineare.
+pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool) {
+    let Some(&first) = sep.first() else {
+        return;
+    };
+    if sep.len() == 1 {
+        return each_byte(s, first, f);
+    }
+    if sep.len() > LONG_PATTERN {
+        return each_long(s, sep, f);
+    }
+    // I candidati sono le posizioni del primo byte, fuori dalla corrispondenza di prima.
+    let mut next = 0;
+    each_byte(s, first, |i| {
+        if i < next || !s[i..].starts_with(sep) {
+            return true;
+        }
+        next = i + sep.len();
+        f(i)
+    });
+}
+
+/// Come `each_match`, con Knuth, Morris e Pratt: per i testi cercati lunghi.
+fn each_long(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool) {
     // `back[i]`: il più lungo bordo proprio di `sep[..=i]`.
     let mut back = vec![0; sep.len()];
     let mut k = 0;
@@ -25,34 +77,42 @@ fn parts<'a>(s: &'a [u8], sep: &[u8]) -> Vec<&'a [u8]> {
         k += usize::from(sep[i] == sep[k]);
         back[i] = k;
     }
-    let mut out = Vec::new();
-    let (mut start, mut k) = (0, 0);
+    let mut k = 0;
     for (i, &b) in s.iter().enumerate() {
         while k > 0 && b != sep[k] {
             k = back[k - 1];
         }
         k += usize::from(b == sep[k]);
         if k == sep.len() {
-            out.push(&s[start..i + 1 - k]);
-            start = i + 1;
+            if !f(i + 1 - k) {
+                return;
+            }
             k = 0;
         }
     }
-    out.push(&s[start..]);
-    out
 }
 
-/// Un array nuovo con le parti come stringhe, la cui lunghezza va in `len`.
+/// Un array nuovo di `count` stringhe, che `fill` consegna una per volta come estremi in
+/// `all`; il loro numero va in `len`.
 ///
 /// # Safety
 /// `len` è scrivibile.
-unsafe fn array_of(parts: &[&[u8]], len: *mut i64, pos: i64) -> *mut u8 {
-    let count = parts.len() as i64;
-    let data = runtime::koli_new(count, std::mem::size_of::<Str>() as i64, pos);
-    for (i, part) in parts.iter().enumerate() {
-        data.cast::<Str>().add(i).write(from_parts(&[part], pos));
-    }
-    len.write(count);
+unsafe fn array_of(
+    all: &[u8],
+    count: usize,
+    fill: impl FnOnce(&mut dyn FnMut(usize, usize)),
+    len: *mut i64,
+    pos: i64,
+) -> *mut u8 {
+    let data = runtime::koli_new(count as i64, std::mem::size_of::<Str>() as i64, pos);
+    let mut at = 0;
+    fill(&mut |from, to| {
+        if at < count {
+            data.cast::<Str>().add(at).write(piece(all, from, to, pos));
+            at += 1;
+        }
+    });
+    len.write(count as i64);
     data
 }
 
@@ -76,7 +136,24 @@ pub unsafe extern "C" fn koli_str_split(
     if sep.is_empty() {
         koli_trap(T_INDEX, pos);
     }
-    array_of(&parts(bytes(&Str { word, tail }), sep), len, pos)
+    let s = Str { word, tail };
+    let s = bytes(&s);
+    // Due passate: prima quanti pezzi, così l'array nasce della misura giusta.
+    let mut count = 1;
+    each_match(s, sep, |_| {
+        count += 1;
+        true
+    });
+    let fill = |give: &mut dyn FnMut(usize, usize)| {
+        let mut from = 0;
+        each_match(s, sep, |i| {
+            give(from, i);
+            from = i + sep.len();
+            true
+        });
+        give(from, s.len());
+    };
+    array_of(s, count, fill, len, pos)
 }
 
 /// Ordine crescente; per `f64` quello totale di IEEE, per `str` quello dei byte.
@@ -147,24 +224,22 @@ pub unsafe extern "C" fn koli_index_of(
 /// # Safety
 /// `list` ha `3 * n` parole, e ogni stringa indicata è viva.
 pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
+    thread_local!(static LINE: Cell<Vec<u8>> = const { Cell::new(Vec::new()) });
     let list = std::slice::from_raw_parts(list, 3 * n as usize);
-    let mut line = Vec::new();
+    // La riga di prima presta il suo spazio a questa.
+    let mut line = LINE.take();
+    line.clear();
     for &[kind, value, tail] in list.as_chunks::<3>().0 {
         // Scrivere in un `Vec` non fallisce.
         let _ = match kind {
-            I64 => write!(line, "{value}"),
-            F64 => write!(line, "{:?}", f64::from_bits(value as u64)),
+            I64 => line.write_all(runtime::decimal(value, &mut [0; 20])),
+            F64 => line.write_all(runtime::shortest(f64::from_bits(value as u64), &mut [0; 32])),
             BOOL => write!(line, "{}", value != 0),
             _ => line.write_all(bytes(&Str { word: value, tail })),
         };
     }
-    line.push(b'\n');
-    let mut out = std::io::stdout().lock();
-    if out.is_terminal() {
-        let _ = out.write_all(String::from_utf8_lossy(&line).as_bytes());
-    } else {
-        let _ = out.write_all(&line);
-    }
+    runtime::print_line(&line);
+    LINE.set(line);
 }
 
 /// Vero se `parse_i64` riuscirebbe.
@@ -194,8 +269,28 @@ fn blank(b: &u8) -> bool {
 /// Le parole sono di una stringa viva; `len` è scrivibile.
 pub unsafe extern "C" fn koli_fields(word: i64, tail: i64, len: *mut i64, pos: i64) -> *mut u8 {
     let s = Str { word, tail };
-    let parts: Vec<&[u8]> = bytes(&s).split(blank).filter(|p| !p.is_empty()).collect();
-    array_of(&parts, len, pos)
+    let s = bytes(&s);
+    // Un pezzo comincia a un byte che non è spazio dopo uno che lo è.
+    let first = usize::from(s.first().is_some_and(|b| !blank(b)));
+    let count = first
+        + s.windows(2)
+            .filter(|w| blank(&w[0]) && !blank(&w[1]))
+            .count();
+    let fill = |give: &mut dyn FnMut(usize, usize)| {
+        let mut from = 0;
+        for (i, b) in s.iter().enumerate() {
+            if blank(b) {
+                if i > from {
+                    give(from, i);
+                }
+                from = i + 1;
+            }
+        }
+        if s.len() > from {
+            give(from, s.len());
+        }
+    };
+    array_of(s, count, fill, len, pos)
 }
 
 /// `s` senza spazi, tab, `\r` e a capo in testa e in coda.
@@ -207,7 +302,7 @@ pub unsafe extern "C" fn koli_trim(word: i64, tail: i64, pos: i64, out: *mut Str
     let all = bytes(&s);
     let from = all.iter().position(|b| !blank(b)).unwrap_or(all.len());
     let to = all.iter().rposition(|b| !blank(b)).map_or(from, |i| i + 1);
-    out.write(from_parts(&[&all[from..to]], pos));
+    out.write(piece(all, from, to, pos));
 }
 
 /// # Safety
@@ -267,6 +362,16 @@ pub unsafe extern "C" fn koli_join(
 ) {
     let sep = Str { word, tail };
     let sep = bytes(&sep);
+    if kind == STR {
+        // Dei testi si sa subito la lunghezza: si scrive direttamente nel blocco.
+        let items = if len == 0 {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(data.cast::<Str>(), len as usize)
+        };
+        out.write(joined(items, sep, pos));
+        return;
+    }
     let mut text = Vec::new();
     for i in 0..len as usize {
         if i > 0 {
@@ -276,9 +381,8 @@ pub unsafe extern "C" fn koli_join(
         // Scrivere in un `Vec` non fallisce.
         let _ = match kind {
             BOOL => write!(text, "{}", data.add(i).read() != 0),
-            I64 => write!(text, "{}", word()),
-            F64 => write!(text, "{:?}", f64::from_bits(word() as u64)),
-            _ => text.write_all(bytes(&*data.cast::<Str>().add(i))),
+            I64 => text.write_all(runtime::decimal(word(), &mut [0; 20])),
+            _ => text.write_all(runtime::shortest(f64::from_bits(word() as u64), &mut [0; 32])),
         };
     }
     out.write(from_parts(&[&text], pos));
@@ -313,19 +417,12 @@ pub unsafe extern "C" fn koli_find(word: i64, tail: i64, sub_word: i64, sub_tail
     if sub.is_empty() {
         return 0;
     }
-    // Finestra per finestra costa fino a |s| * |sub|: oltre questa misura si usa
-    // la ricerca lineare di `split`.
-    if sub.len() > 64 {
-        let found = parts(s, sub);
-        return if found.len() > 1 {
-            found[0].len() as i64
-        } else {
-            -1
-        };
-    }
-    s.windows(sub.len())
-        .position(|w| w == sub)
-        .map_or(-1, |i| i as i64)
+    let mut found = -1;
+    each_match(s, sub, |i| {
+        found = i as i64;
+        false
+    });
+    found
 }
 
 /// `panic(testo)`: ferma il programma con T08.
@@ -347,7 +444,7 @@ pub unsafe extern "C" fn koli_panic(word: i64, tail: i64, pos: i64) -> ! {
 /// Le parole sono di una stringa viva.
 pub unsafe extern "C" fn koli_fail(word: i64, tail: i64) -> ! {
     let s = Str { word, tail };
-    let _ = std::io::stdout().flush();
+    runtime::flush();
     let mut line = b"error: ".to_vec();
     line.extend_from_slice(bytes(&s));
     line.push(b'\n');
@@ -358,6 +455,18 @@ pub unsafe extern "C" fn koli_fail(word: i64, tail: i64) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parts<'a>(s: &'a [u8], sep: &[u8]) -> Vec<&'a [u8]> {
+        let mut out = Vec::new();
+        let mut from = 0;
+        each_match(s, sep, |i| {
+            out.push(&s[from..i]);
+            from = i + sep.len();
+            true
+        });
+        out.push(&s[from..]);
+        out
+    }
 
     #[test]
     fn splits_like_rust() {
@@ -372,10 +481,25 @@ mod tests {
             "aabaabaaab",
         ];
         let seps = [",", "a", "aa", "ab", "aab", "abab", "aabaa", "zzzzzzzzzzzz"];
-        for s in texts {
-            for sep in seps {
+        // Oltre la parola di otto byte, e oltre la misura dei testi cercati corti.
+        let long = "ab,".repeat(100) + &"x".repeat(200) + ",\u{e8}";
+        let patterns = ["x".repeat(64), "x".repeat(65), "ab,".repeat(30)];
+        let seps: Vec<&str> = seps
+            .into_iter()
+            .chain([",ab", "b,a", "\u{e8}", "x"])
+            .chain(patterns.iter().map(String::as_str))
+            .collect();
+        for s in texts.into_iter().chain([long.as_str()]) {
+            for &sep in &seps {
                 let want: Vec<&[u8]> = s.split(sep).map(str::as_bytes).collect();
                 assert_eq!(parts(s.as_bytes(), sep.as_bytes()), want, "{s:?} {sep:?}");
+                let at: Vec<usize> = s.match_indices(sep).map(|m| m.0).collect();
+                let mut got = Vec::new();
+                each_match(s.as_bytes(), sep.as_bytes(), |i| {
+                    got.push(i);
+                    true
+                });
+                assert_eq!(got, at, "{s:?} {sep:?}");
             }
         }
     }

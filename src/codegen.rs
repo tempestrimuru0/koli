@@ -2171,6 +2171,13 @@ impl<'a, 'f> Gen<'a, 'f> {
                 let pos = self.int(pos);
                 self.call_text(self.rt.trim, &[a, b, pos])
             }
+            // La stringa di un byte è le sue due parole: niente chiamata.
+            Builtin::Chr if self.shared.opt => {
+                let c = self.scalar(&args[0]);
+                let bad = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, c, 255);
+                self.trap_if(bad, T_INDEX, e.pos);
+                vec![c, self.int(1 << 56)]
+            }
             Builtin::Chr => {
                 let c = self.scalar(&args[0]);
                 let pos = self.int(pos);

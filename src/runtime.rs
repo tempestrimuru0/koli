@@ -1,10 +1,13 @@
 //! Funzioni chiamate dal codice generato. Nessuna di queste può andare in panic.
 
 use std::alloc::Layout;
+use std::cell::UnsafeCell;
 use std::collections::VecDeque;
-use std::io::Write;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::io::{IsTerminal, Write};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
 
 use crate::diag::LineMap;
 use crate::pages;
@@ -142,7 +145,7 @@ pub fn die(code: i64, pos: i64) -> ! {
         T_PANIC | T_EXTERN => "",
         _ => "invalid split into parts for `par for`",
     };
-    let _ = std::io::stdout().flush();
+    flush();
     let (file, (line, col)) = match SOURCE.get() {
         Some((f, m)) => (m.file(pos as u32).unwrap_or(f), m.line_col(pos as u32)),
         None => ("?", (0, 0)),
@@ -197,7 +200,7 @@ fn block(capacity: i64, size: i64, zeroed: bool, pos: i64) -> *mut u8 {
 }
 
 pub fn corrupted() -> ! {
-    let _ = std::io::stdout().flush();
+    flush();
     let _ = writeln!(
         std::io::stderr(),
         "koli: internal error: invalid memory of an array or a string"
@@ -357,17 +360,251 @@ pub unsafe extern "C" fn koli_count_true(p: *const u8, n: i64) -> i64 {
         .sum()
 }
 
+// Standard output. Verso un terminale ogni riga esce subito. Verso un file o una pipe le
+// righe si raccolgono in `PENDING`, con una sola scrittura per blocco invece di una per
+// riga, ed escono: a blocco pieno, prima di ogni attesa e di ogni uscita del programma,
+// prima di ciò che va su stderr o di una libreria esterna, e al più tardi dopo
+// `PATIENCE`. I byte e il loro ordine sono quelli di prima.
+
+const OUT_SIZE: usize = 1 << 16;
+const PATIENCE: Duration = Duration::from_millis(10);
+
+/// Righe intere non ancora scritte: `data[..len]`. Scrive solo chi ha `OUTPUT`; la
+/// lunghezza è atomica per chi le salva quando il processo muore.
+struct Pending {
+    data: UnsafeCell<[u8; OUT_SIZE]>,
+    len: AtomicUsize,
+}
+
+// SAFETY: `data` si scrive solo con il lucchetto `OUTPUT`, e oltre `len`.
+unsafe impl Sync for Pending {}
+
+static PENDING: Pending = Pending {
+    data: UnsafeCell::new([0; OUT_SIZE]),
+    len: AtomicUsize::new(0),
+};
+
+#[derive(Clone, Copy)]
+enum Mode {
+    /// Nessuno ha ancora stampato.
+    Unknown,
+    Terminal,
+    /// File o pipe, senza chi svuoti dopo un po': ogni riga subito.
+    Direct,
+    Held,
+}
+
+static OUTPUT: Mutex<Mode> = Mutex::new(Mode::Unknown);
+/// `PENDING` non è più vuoto.
+static FILLED: Condvar = Condvar::new();
+
+fn output() -> MutexGuard<'static, Mode> {
+    OUTPUT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Scrive ciò che resta. Solo con il lucchetto `OUTPUT`.
+fn drain() {
+    let mut out = std::io::stdout().lock();
+    let len = PENDING.len.load(Relaxed);
+    if len > 0 {
+        // SAFETY: i primi `len` byte sono scritti, e nessun altro scrive ora.
+        let data = unsafe { std::slice::from_raw_parts(PENDING.data.get().cast::<u8>(), len) };
+        let _ = out.write_all(data);
+    }
+    let _ = out.flush();
+    PENDING.len.store(0, Relaxed);
+}
+
+/// Tutto ciò che il programma ha stampato esce ora.
+pub fn flush() {
+    let _held = output();
+    drain();
+}
+
+/// Una riga scritta subito, senza passare da `PENDING`.
+fn now(line: &[u8]) {
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(line);
+    let _ = out.write_all(b"\n");
+    let _ = out.flush();
+}
+
+/// Il modo di questo processo, e per `Held` chi svuota e chi salva.
+fn start() -> Mode {
+    if std::io::stdout().is_terminal() {
+        return Mode::Terminal;
+    }
+    let flusher = std::thread::Builder::new()
+        .stack_size(1 << 16)
+        .spawn(|| loop {
+            let mut held = output();
+            while PENDING.len.load(Relaxed) == 0 {
+                held = FILLED.wait(held).unwrap_or_else(PoisonError::into_inner);
+            }
+            drop(held);
+            std::thread::sleep(PATIENCE);
+            flush();
+        });
+    if flusher.is_err() {
+        return Mode::Direct;
+    }
+    crash::watch();
+    Mode::Held
+}
+
+/// Una riga di `print`, senza l'a capo.
+pub fn print_line(line: &[u8]) {
+    let mut mode = output();
+    if let Mode::Unknown = *mode {
+        *mode = start();
+    }
+    match *mode {
+        Mode::Held => {}
+        // Un terminale Windows rifiuta i byte non UTF-8: solo lì si sostituiscono,
+        // per non perdere la riga.
+        Mode::Terminal => return now(String::from_utf8_lossy(line).as_bytes()),
+        _ => return now(line),
+    }
+    let mut len = PENDING.len.load(Relaxed);
+    if line.len() >= OUT_SIZE - len {
+        drain();
+        len = 0;
+        if line.len() >= OUT_SIZE {
+            return now(line);
+        }
+    }
+    // SAFETY: `len + line.len() + 1 <= OUT_SIZE`, e scrive solo chi ha il lucchetto.
+    unsafe {
+        let at = PENDING.data.get().cast::<u8>().add(len);
+        std::ptr::copy_nonoverlapping(line.as_ptr(), at, line.len());
+        at.add(line.len()).write(b'\n');
+    }
+    PENDING.len.store(len + line.len() + 1, Ordering::Release);
+    if len == 0 {
+        FILLED.notify_one();
+    }
+}
+
+/// Quando il processo muore senza passare da `flush` (lo stack esaurito), le righe
+/// rimaste si scrivono con la sola chiamata di sistema.
+mod crash {
+    use super::{Ordering, PENDING};
+
+    fn rest() -> (*const u8, usize) {
+        let len = PENDING.len.swap(0, Ordering::Acquire);
+        (PENDING.data.get().cast::<u8>(), len)
+    }
+
+    #[cfg(unix)]
+    pub fn watch() {
+        extern "C" {
+            fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
+            fn write(file: i32, data: *const u8, len: usize) -> isize;
+        }
+        const SIGABRT: i32 = 6;
+        extern "C" fn save(_: i32) {
+            let (mut at, mut len) = rest();
+            while len > 0 {
+                // SAFETY: `at` ha `len` byte scritti.
+                let n = unsafe { write(1, at, len) };
+                if n <= 0 {
+                    break;
+                }
+                // SAFETY: `write` non ne scrive più di `len`.
+                at = unsafe { at.add(n as usize) };
+                len -= n as usize;
+            }
+        }
+        // Lo stack esaurito finisce in `abort`; al ritorno il processo muore come prima.
+        // SAFETY: il gestore usa solo un'atomica e `write`.
+        unsafe { signal(SIGABRT, save) };
+    }
+
+    /// Un gestore vettoriale, non il filtro finale: il codice generato non ha le
+    /// tabelle per risalire i suoi riquadri, e il filtro non arriverebbe.
+    #[cfg(windows)]
+    pub fn watch() {
+        use std::ffi::c_void;
+        extern "system" {
+            fn AddVectoredExceptionHandler(
+                first: u32,
+                handler: extern "system" fn(*const *const u32) -> i32,
+            ) -> *mut c_void;
+            fn GetStdHandle(which: u32) -> *mut c_void;
+            fn WriteFile(
+                file: *mut c_void,
+                data: *const u8,
+                len: u32,
+                written: *mut u32,
+                overlapped: *mut c_void,
+            ) -> i32;
+        }
+        const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+        const STACK_OVERFLOW: u32 = 0xC000_00FD;
+        extern "system" fn save(what: *const *const u32) -> i32 {
+            // SAFETY: il sistema passa `EXCEPTION_POINTERS`, il cui primo campo punta
+            // al record che comincia con il codice.
+            if unsafe { **what } == STACK_OVERFLOW {
+                let (at, len) = rest();
+                let mut written = 0;
+                if len > 0 {
+                    // SAFETY: `at` ha `len` byte scritti.
+                    unsafe {
+                        let out = GetStdHandle(STD_OUTPUT_HANDLE);
+                        WriteFile(out, at, len as u32, &mut written, std::ptr::null_mut());
+                    }
+                }
+            }
+            // L'eccezione prosegue: il processo muore come prima.
+            0
+        }
+        // SAFETY: il gestore usa solo un'atomica e `WriteFile`.
+        unsafe { AddVectoredExceptionHandler(1, save) };
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn watch() {}
+}
+
+/// Le cifre di `v` nel fondo di `buffer`.
+pub fn decimal(v: i64, buffer: &mut [u8; 20]) -> &[u8] {
+    let mut at = buffer.len();
+    let mut rest = v.unsigned_abs();
+    loop {
+        at -= 1;
+        buffer[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    if v < 0 {
+        at -= 1;
+        buffer[at] = b'-';
+    }
+    &buffer[at..]
+}
+
+/// La forma più corta di `v` che si rilegge uguale, scritta in `buffer`.
+pub fn shortest(v: f64, buffer: &mut [u8; 32]) -> &[u8] {
+    let mut at = &mut buffer[..];
+    // La forma più lunga di un `f64` sta in 24 byte.
+    let _ = write!(at, "{v:?}");
+    let len = 32 - at.len();
+    &buffer[..len]
+}
+
 pub extern "C" fn koli_print_i64(v: i64) {
-    let _ = writeln!(std::io::stdout(), "{v}");
+    print_line(decimal(v, &mut [0; 20]));
 }
 
 /// La forma più corta che si rilegge uguale, sempre con `.` o esponente (o `inf`, `NaN`).
 pub extern "C" fn koli_print_f64(v: f64) {
-    let _ = writeln!(std::io::stdout(), "{v:?}");
+    print_line(shortest(v, &mut [0; 32]));
 }
 
 pub extern "C" fn koli_print_bool(v: i64) {
-    let _ = writeln!(std::io::stdout(), "{}", v != 0);
+    print_line(if v != 0 { b"true" } else { b"false" });
 }
 
 #[cfg(test)]

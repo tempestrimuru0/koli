@@ -26,6 +26,7 @@
 //! ```
 
 use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -118,6 +119,8 @@ fn done(result: Result<Value, String>) -> Value {
 
 /// Il percorso in `v`, e l'operazione su di lui.
 fn on_path(v: &KoliValue, what: &str, f: impl FnOnce(&str) -> std::io::Result<Value>) -> Value {
+    // Il file può essere quello dove va lo standard output.
+    runtime::flush();
     done(match std::str::from_utf8(bytes(v)) {
         Ok(path) => f(path).map_err(|e| format!("cannot {what} {path}: {e}")),
         Err(_) => Err(format!("cannot {what}: the path is not valid UTF-8")),
@@ -190,7 +193,7 @@ fn env_var(a: &[KoliValue]) -> Value {
 }
 
 fn exit(a: &[KoliValue]) -> Value {
-    let _ = std::io::stdout().flush();
+    runtime::flush();
     std::process::exit(i32::try_from(a[0].a as i64).unwrap_or(1))
 }
 
@@ -208,18 +211,43 @@ fn ticks_ns(_: &[KoliValue]) -> Value {
 }
 
 fn sleep_ms(a: &[KoliValue]) -> Value {
-    let _ = std::io::stdout().flush();
+    runtime::flush();
     let ms = u64::try_from(a[0].a as i64).unwrap_or(0);
     std::thread::sleep(std::time::Duration::from_millis(ms));
     Value::Nothing
 }
 
-fn read_line(_: &[KoliValue]) -> Value {
-    let _ = std::io::stdout().flush();
+/// La prossima riga con il suo a capo, o ciò che resta; vuota alla fine. Ciò che il
+/// programma ha stampato esce prima di aspettare altro input, e solo allora: finché le
+/// righe sono già arrivate, leggerle non costa una scrittura ciascuna.
+fn line_of_input() -> std::io::Result<Vec<u8>> {
+    /// I byte che il lettore di `stdin` ha ancora, senza chiederne al sistema.
+    static BUFFERED: AtomicUsize = AtomicUsize::new(0);
+    let mut input = std::io::stdin().lock();
     let mut line = Vec::new();
-    match std::io::stdin().lock().read_until(b'\n', &mut line) {
-        Ok(0) | Err(_) => Value::None,
-        Ok(_) => {
+    loop {
+        if BUFFERED.load(Relaxed) == 0 {
+            runtime::flush();
+        }
+        let ready = match input.fill_buf() {
+            Ok(ready) => ready,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let end = ready.iter().position(|&b| b == b'\n');
+        let used = end.map_or(ready.len(), |i| i + 1);
+        line.extend_from_slice(&ready[..used]);
+        BUFFERED.store(ready.len() - used, Relaxed);
+        input.consume(used);
+        if end.is_some() || used == 0 {
+            return Ok(line);
+        }
+    }
+}
+
+fn read_line(_: &[KoliValue]) -> Value {
+    match line_of_input() {
+        Ok(mut line) if !line.is_empty() => {
             if line.last() == Some(&b'\n') {
                 line.pop();
                 if line.last() == Some(&b'\r') {
@@ -228,12 +256,13 @@ fn read_line(_: &[KoliValue]) -> Value {
             }
             Value::Str(line)
         }
+        _ => Value::None,
     }
 }
 
 fn eprint(a: &[KoliValue]) -> Value {
     // Prima ciò che il programma ha già stampato, così l'ordine resta.
-    let _ = std::io::stdout().flush();
+    runtime::flush();
     let mut line = bytes(&a[0]).to_vec();
     line.push(b'\n');
     let _ = std::io::stderr().write_all(&line);

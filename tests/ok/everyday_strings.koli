@@ -1,0 +1,99 @@
+// Splitting, searching, joining and converting text at the edges: empty texts, pieces
+// around 15 and 16 bytes, UTF-8, numbers at their limits.
+fn show(a: [str]) {
+    print(len(a), " [", join(a, "|"), "]")
+}
+
+fn pos(v: i64?) {
+    print(v else -1)
+}
+
+fn pieces(s: str) {
+    for sep in [",", "a", "aa", "ab", "aab", ", ", "è", "0123456789abcdef", "zz"] {
+        print(sep, ":")
+        show(split(s, sep))
+        pos(index_of(s, sep))
+    }
+    show(fields(s))
+    print("[", trim(s), "]")
+}
+
+fn main() {
+    let texts = [
+        "", "a", ",", "a,,b", ",a,", "aaaaa", "abababab", "aabaabaaab", " \t\r\n", "  x  ",
+        "caffè, perché, è", "12345678901234,123456789012345,1234567890123456,1", "0123456789abcdef0123456789abcdef",
+        "one two\tthree\r\nfour   five a b c d e f g h i j k l m n o p q r s t u v w x y z",
+        ",,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", "exactly fifteen", "exactly sixteen!", "   padded with spaces around it   ",
+    ]
+    for s in texts {
+        print("== ", s)
+        pieces(s)
+    }
+
+    // Every length from 0 to 40, sliced at every start.
+    var long = ""
+    for i in 0..40 {
+        long += chr('a' + i % 26)
+    }
+    var check = 0
+    for i in 0..len(long) + 1 {
+        for j in i..len(long) + 1 {
+            let part = slice(long, i, j)
+            for c in part {
+                check = (check * 31 + c) % 1000000007
+            }
+            check = (check * 31 + len(part)) % 1000000007
+            if part == slice(long, i, j) { check += 1 }
+        }
+    }
+    print(check)
+
+    // Long patterns, longer than a machine word and than the short search.
+    var hay = ""
+    for i in 0..300 {
+        hay += "ab"
+    }
+    var needle = ""
+    for i in 0..40 {
+        needle += "ab"
+    }
+    pos(index_of(hay + "!" + hay, needle + "!"))
+    print(len(split(hay, needle)), " ", len(split(hay, "b")), " ", len(split(hay, "ba")))
+
+    // Every byte, one at a time and as a one byte text.
+    var bytes = ""
+    for i in 0..256 {
+        bytes += chr(i)
+    }
+    var total = 0
+    for i, c in bytes {
+        let one = chr(c)
+        if len(one) != 1 or one[0] != i or one != slice(bytes, i, i + 1) { total += 1 }
+    }
+    print(total, " ", len(bytes), " ", len(split(bytes, "A")), " ", len(fields(bytes)))
+    pos(index_of(bytes, chr(255)))
+    pos(index_of(bytes, chr(0)))
+
+    let numbers: [i64] = [0, -1, 9223372036854775807, -9223372036854775807 - 1, 1000000]
+    let reals = [0.0, -0.0, 1.0, -1.5, 0.1, 1e30, 1e-30, 1e300 * 1e300, 123456789.125, 5e-324]
+    let yes = [true, false]
+    let nothing: [i64] = []
+    let no_text: [str] = []
+    print(join(numbers, ","), " ", join(reals, " "), " ", join(yes, "+"), " [", join(nothing, ","), join(no_text, ","), "]")
+    print(join(["", "", ""], ""), ".", join(["a"], "--"), ".", join(["", "b"], "--"))
+    print(join(["123456789", "1234567"], ""), " ", join(["123456789", "123456"], ""), " ", join(["1234567", "1234567"], ","))
+    for x in reals {
+        print(x, " ", to_str(x), " ", len(to_str(x)))
+    }
+    for v in numbers {
+        print(v, " ", to_str(v), " ", true, " ", to_str(false))
+    }
+    for t in ["0", "-0", "007", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809",
+        "99999999999999999999999999", "", "-", "--1", "+1", "1_000", " 1", "1 ", "1.0", "a", "12a"] {
+        print("[", t, "] ", parse_i64(t) else -7)
+    }
+    for t in ["0", "-0", "1.5", "1_000.5", "1_0e1_0", "1e999", "-1e999", "inf", "-inf", "NaN", "nan", "1.", ".5", "+1",
+        "1__0", "_1", "1_", "", "-", "1E3", "1.5e+3", "-2E-2", "0.000000000000000000000000000001", "1234567890.0987654321"] {
+        print("[", t, "] ", parse_f64(t) else -7.0)
+    }
+}

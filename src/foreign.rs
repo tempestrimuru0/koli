@@ -312,7 +312,7 @@ fn type_name(tag: i64) -> &'static str {
 }
 
 fn stop(text: String, pos: i64) -> ! {
-    let _ = std::io::Write::flush(&mut std::io::stdout());
+    runtime::flush();
     runtime::set_panic_text(text.as_bytes());
     runtime::die(T_EXTERN, pos)
 }
@@ -362,12 +362,16 @@ unsafe fn call(f: &Resolved, args: *const i64) -> Reply {
     }
     let mut reply = Reply::default();
     match f.function {
-        Code::Library(function) => function(
-            values.as_ptr(),
-            values.len(),
-            std::ptr::addr_of_mut!(reply).cast(),
-            give,
-        ),
+        Code::Library(function) => {
+            // La libreria può scrivere sullo stesso standard output, o non tornare.
+            runtime::flush();
+            function(
+                values.as_ptr(),
+                values.len(),
+                std::ptr::addr_of_mut!(reply).cast(),
+                give,
+            )
+        }
         Code::Koli(function) => reply.value = Some(Ok(function(values))),
     }
     reply

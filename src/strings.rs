@@ -3,7 +3,7 @@
 //! atomico, e la lunghezza. I letterali sono immortali.
 //! Nessuna di queste funzioni può andare in panic.
 
-use std::io::{IsTerminal, Read, Write};
+use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
 use crate::runtime::{self, koli_trap, T_INDEX, T_LENGTH};
@@ -234,6 +234,57 @@ pub fn from_parts(parts: &[&[u8]], pos: i64) -> Str {
     }
 }
 
+/// La stringa dei byte `all[from..to]`, con `from <= to <= all.len()`. Di una corta,
+/// se dietro c'è ancora testo, bastano una lettura di 16 byte e una maschera.
+pub fn piece(all: &[u8], from: usize, to: usize, pos: i64) -> Str {
+    let len = to - from;
+    if len <= SMALL {
+        if let Some(room) = all[from..].first_chunk::<16>() {
+            let kept = u128::from_le_bytes(*room) & !(u128::MAX << (8 * len));
+            let word = kept | (len as u128) << 120;
+            return Str {
+                word: word as i64,
+                tail: (word >> 64) as i64,
+            };
+        }
+    }
+    from_parts(&[&all[from..to]], pos)
+}
+
+/// Le stringhe di `items` in fila, con `sep` fra l'una e l'altra: una sola allocazione
+/// e una sola copia.
+///
+/// # Safety
+/// Ogni stringa di `items` è viva.
+pub unsafe fn joined(items: &[Str], sep: &[u8], pos: i64) -> Str {
+    let mut total = 0usize;
+    for (i, item) in items.iter().enumerate() {
+        let more = bytes(item).len() + if i > 0 { sep.len() } else { 0 };
+        total = match total.checked_add(more) {
+            Some(t) if t <= MAX_LEN => t,
+            _ => koli_trap(T_LENGTH, pos),
+        };
+    }
+    let parts = items.iter().enumerate().flat_map(|(i, item)| {
+        let before: &[u8] = if i > 0 { sep } else { b"" };
+        [before, bytes(item)]
+    });
+    if total <= SMALL {
+        let mut word = [0u8; SMALL];
+        let mut len = 0;
+        for part in parts {
+            word[len..len + part.len()].copy_from_slice(part);
+            len += part.len();
+        }
+        return small(&word[..len]);
+    }
+    let block = new_block(total, pos);
+    for part in parts {
+        append_part(block, part);
+    }
+    Str::long(block)
+}
+
 /// Una lunghezza sta nei sette byte bassi di `tail`; la memoria finisce molto prima.
 const MAX_LEN: usize = 1 << 55;
 
@@ -398,35 +449,22 @@ pub unsafe extern "C" fn koli_str_cmp(word: i64, tail: i64, word_b: i64, tail_b:
 /// Le parole sono di una stringa viva, `out` è scrivibile.
 pub unsafe extern "C" fn koli_slice(word: i64, tail: i64, a: i64, b: i64, pos: i64, out: *mut Str) {
     let s = Str { word, tail };
-    out.write(from_parts(&[cut(bytes(&s), a, b, pos)], pos));
+    let all = bytes(&s);
+    let len = cut(all, a, b, pos).len();
+    out.write(piece(all, a as usize, a as usize + len, pos));
 }
 
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_i64(v: i64, pos: i64, out: *mut Str) {
     // Le cifre dall'ultima, senza passare da un testo di Rust.
-    let mut digits = [0u8; 20];
-    let mut at = digits.len();
-    let mut rest = v.unsigned_abs();
-    loop {
-        at -= 1;
-        digits[at] = b'0' + (rest % 10) as u8;
-        rest /= 10;
-        if rest == 0 {
-            break;
-        }
-    }
-    if v < 0 {
-        at -= 1;
-        digits[at] = b'-';
-    }
-    out.write(from_parts(&[&digits[at..]], pos));
+    out.write(from_parts(&[runtime::decimal(v, &mut [0; 20])], pos));
 }
 
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_f64(v: f64, pos: i64, out: *mut Str) {
-    out.write(from_parts(&[format!("{v:?}").as_bytes()], pos));
+    out.write(from_parts(&[runtime::shortest(v, &mut [0; 32])], pos));
 }
 
 /// # Safety
@@ -451,11 +489,27 @@ fn digits(s: &[u8]) -> Option<&[u8]> {
 
 /// Intero decimale con `-` facoltativo, nell'intervallo di `i64`.
 pub fn parse_i64(s: &[u8]) -> Option<i64> {
-    let unsigned = s.strip_prefix(b"-").unwrap_or(s);
-    if unsigned.is_empty() || !unsigned.iter().all(u8::is_ascii_digit) {
+    let (negative, digits) = match s {
+        [b'-', rest @ ..] => (true, rest),
+        _ => (false, s),
+    };
+    if digits.is_empty() {
         return None;
     }
-    std::str::from_utf8(s).ok()?.parse().ok()
+    // Un passo solo, con i negativi: `i64::MIN` ci sta.
+    let mut v = 0i64;
+    for &c in digits {
+        let digit = c.wrapping_sub(b'0');
+        if digit > 9 {
+            return None;
+        }
+        v = v.checked_mul(10)?.checked_sub(i64::from(digit))?;
+    }
+    if negative {
+        Some(v)
+    } else {
+        v.checked_neg()
+    }
 }
 
 /// Ciò che produce `to_str` di un numero, e i letterali koli con `-` facoltativo.
@@ -481,8 +535,13 @@ pub fn parse_f64(s: &[u8]) -> Option<f64> {
             return None;
         }
     }
-    let text: String = std::str::from_utf8(s).ok()?.replace('_', "");
-    let v: f64 = text.parse().ok()?;
+    let text = std::str::from_utf8(s).ok()?;
+    // La copia senza `_` serve solo se ce n'è uno.
+    let v: f64 = if s.contains(&b'_') {
+        text.replace('_', "").parse().ok()?
+    } else {
+        text.parse().ok()?
+    };
     // Un numero finito fuori intervallo non diventa infinito.
     (infinite || !v.is_infinite()).then_some(v)
 }
@@ -506,6 +565,8 @@ pub unsafe extern "C" fn koli_parse_f64(word: i64, tail: i64, other: f64) -> f64
 pub unsafe extern "C" fn koli_read_input(pos: i64, out: *mut Str) {
     static READ: AtomicBool = AtomicBool::new(false);
     let mut input = Vec::new();
+    // Chi scrive l'input può aspettare ciò che il programma ha già stampato.
+    runtime::flush();
     if !READ.swap(true, Ordering::Relaxed) && std::io::stdin().read_to_end(&mut input).is_err() {
         input.clear();
     }
@@ -518,15 +579,7 @@ pub unsafe extern "C" fn koli_read_input(pos: i64, out: *mut Str) {
 /// # Safety
 /// Le parole sono di una stringa viva.
 pub unsafe extern "C" fn koli_print_str(word: i64, tail: i64) {
-    let s = Str { word, tail };
-    let mut out = std::io::stdout().lock();
-    let data = bytes(&s);
-    if out.is_terminal() {
-        let _ = out.write_all(String::from_utf8_lossy(data).as_bytes());
-    } else {
-        let _ = out.write_all(data);
-    }
-    let _ = out.write_all(b"\n");
+    runtime::print_line(bytes(&Str { word, tail }));
 }
 
 #[cfg(test)]

@@ -303,9 +303,9 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
     let before = llvm::cycles();
     let start = Instant::now();
     run();
+    runtime::flush();
     let run_us = start.elapsed().as_micros();
     let run_cycles = llvm::cycles() - before;
-    let _ = std::io::stdout().flush();
     if o.time {
         eprintln!("time frontend_us={frontend_us} codegen_us={codegen_us} run_us={run_us} run_cycles={run_cycles}");
     }

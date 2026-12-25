@@ -18,7 +18,6 @@ mod runtime;
 mod shared;
 mod strings;
 
-use std::io::Write;
 use std::process::ExitCode;
 
 use shared::{header, STACK};
@@ -219,7 +218,7 @@ fn main() -> ExitCode {
         .stack_size(STACK)
         .spawn(move || {
             entry();
-            let _ = std::io::stdout().flush();
+            runtime::flush();
         });
     match worker.map(std::thread::JoinHandle::join) {
         Ok(Ok(())) => ExitCode::SUCCESS,

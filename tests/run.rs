@@ -2123,3 +2123,41 @@ fn searching_a_long_text_in_a_longer_one_is_linear() {
     let o = koli(&["run"], &temp("long_search.koli", src));
     assert_eq!(text(&o.stdout), "-1\n12582912\n", "{}", text(&o.stderr));
 }
+
+/// Verso una pipe le righe escono a blocchi: nessuna si perde, nell'ordine di sempre, né
+/// quando il programma finisce male.
+#[test]
+fn printed_lines_reach_a_pipe() {
+    let mut want = String::new();
+    for i in 0..20_000 {
+        want += &format!("{i}\nrow {i} of 20000 1.5 true\n");
+    }
+    // Una riga più lunga del blocco, con righe corte prima e dopo.
+    let long = "x".repeat(200_000);
+    want += &format!("{long}\nè\n\nlast\n");
+    let body = "fn main() {\n    for i in 0..20000 {\n        print(i)\n        \
+        print(\"row \", i, \" of \", 20000, \" \", 1.5, \" \", true)\n    }\n    \
+        var long = \"\"\n    for i in 0..200000 {\n        long += \"x\"\n    }\n    \
+        print(long)\n    print(\"è\")\n    print(\"\")\n    print(\"last\")\n";
+    let trap = format!("{body}    var a = [1]\n    print(a[1])\n}}\n");
+    let deep = format!(
+        "fn down(n: i64) -> i64 {{\n    let a = array(4, n)\n    if n == 0 {{\n        \
+         return a[0]\n    }}\n    return down(n - 1) + a[1]\n}}\n{body}    \
+         print(down(100000000))\n}}\n"
+    );
+    let ends = format!("{body}}}\n");
+    for (name, source) in [("intere", ends), ("trap", trap), ("profonde", deep)] {
+        let file = project(name, &[("a.koli", &source)]);
+        for mode in modes(&file) {
+            let o = run(&file, &["run"], &mode);
+            assert!(
+                text(&o.stdout) == want,
+                "{name} {mode:?}: {} byte invece di {}: {}",
+                o.stdout.len(),
+                want.len(),
+                text(&o.stderr)
+            );
+            assert_eq!(o.status.success(), name == "intere", "{name} {mode:?}");
+        }
+    }
+}
