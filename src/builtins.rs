@@ -61,8 +61,8 @@ pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool)
     match *sep {
         [] => return,
         [b] => return each_byte(s, b, f),
-        _ if m > LONG_PATTERN => return each_long(s, sep, f),
         _ if m > s.len() => return,
+        _ if m > LONG_PATTERN => return each_long(s, sep, f),
         _ => {}
     }
     // I candidati hanno al loro posto il primo byte, quello di mezzo e l'ultimo: con al
@@ -103,7 +103,23 @@ pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool)
 /// Come `each_match`, con Knuth, Morris e Pratt: per i testi cercati lunghi.
 fn each_long(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool) {
     // `back[i]`: il più lungo bordo proprio di `sep[..=i]`.
-    let mut back = vec![0; sep.len()];
+    let mut back = Vec::new();
+    if back.try_reserve_exact(sep.len()).is_err() {
+        // Senza memoria per la tabella si prova ogni posizione.
+        let mut at = 0;
+        while at + sep.len() <= s.len() {
+            if s[at..].starts_with(sep) {
+                if !f(at) {
+                    return;
+                }
+                at += sep.len();
+            } else {
+                at += 1;
+            }
+        }
+        return;
+    }
+    back.resize(sep.len(), 0);
     let mut k = 0;
     for i in 1..sep.len() {
         while k > 0 && sep[i] != sep[k] {
@@ -305,7 +321,15 @@ pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
                 &mut [0; 32],
             )),
             BOOL => write!(line, "{}", value != 0),
-            _ => line.write_all(bytes(&Str { word: value, tail })),
+            _ => {
+                let text = Str { word: value, tail };
+                let text = bytes(&text);
+                if line.try_reserve(text.len()).is_err() {
+                    // Il processo sta per finire: le righe di prima escono.
+                    runtime::flush();
+                }
+                line.write_all(text)
+            }
         };
     }
     runtime::print_line(&line);
