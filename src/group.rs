@@ -96,6 +96,48 @@ pub(super) fn changed(block: &[TStmt], out: &mut HashSet<usize>) {
     }
 }
 
+/// Come `changed`, ma un `mut` che la funzione chiamata non cambia non conta: di un
+/// array riscrive al più gli elementi, e `len` resta quella.
+pub(super) fn altered(funcs: &[TFunc], block: &[TStmt], out: &mut HashSet<usize>) {
+    fn expr(funcs: &[TFunc], e: &TExpr, out: &mut HashSet<usize>) {
+        if let Some((v, access, _)) = e.own_access() {
+            if access != Access::Read {
+                out.insert(v);
+            }
+        }
+        let keeps = |i: usize| match &e.kind {
+            TKind::Call(g, _) => funcs[*g].changed[i].is_empty(),
+            TKind::Builtin(Builtin::Sort | Builtin::Swap, _) => i == 0,
+            _ => false,
+        };
+        let mut i = 0;
+        e.each_child(&mut |c| {
+            let whole = matches!(&c.kind, TKind::Mut(p) if p.steps.is_empty() && p.var().is_some());
+            if !(whole && keeps(i)) {
+                expr(funcs, c, out);
+            }
+            i += 1;
+        });
+    }
+    for s in block {
+        let element = match s {
+            TStmt::Store { place, .. } if place.has_index() => place.var(),
+            _ => None,
+        };
+        s.own_accesses(&mut |v, access, _| {
+            let same_length = access == Access::Write && Some(v) == element;
+            if access != Access::Read && !same_length {
+                out.insert(v);
+            }
+        });
+        if let TStmt::Let(v, _) | TStmt::Borrow(v, _) = s {
+            out.insert(*v);
+        }
+        s.each_expr(&mut |e| expr(funcs, e, out));
+        s.each_block(&mut |b| altered(funcs, b, out));
+    }
+}
+
 pub(super) fn visit<'a>(e: &'a TExpr, f: &mut dyn FnMut(&'a TExpr)) {
     f(e);
     e.each_child(&mut |c| visit(c, f));
@@ -124,13 +166,19 @@ fn stores<'a>(f: &TFunc, block: &'a [TStmt], access: &mut dyn FnMut(usize, &'a T
 }
 
 /// `certain`: l'array il cui elemento `[v]` sta già nei limiti senza prove.
-fn plan<'a>(f: &TFunc, v: usize, certain: Option<usize>, body: &'a [TStmt]) -> Option<Plan<'a>> {
+fn plan<'a>(
+    funcs: &[TFunc],
+    f: &TFunc,
+    v: usize,
+    certain: Option<usize>,
+    body: &'a [TStmt],
+) -> Option<Plan<'a>> {
     if has_loop(body) {
         return None;
     }
     // `v` non può cambiare: il linguaggio vieta di assegnarla e di cederla.
     let mut moving = HashSet::new();
-    changed(body, &mut moving);
+    altered(funcs, body, &mut moving);
     let mut accesses: Vec<(usize, &TExpr)> = Vec::new();
     let mut chains: Vec<&TExpr> = Vec::new();
     let mut nodes = 0;
@@ -197,7 +245,7 @@ impl<'a> Gen<'a, '_> {
         if !self.shared.opt || self.shared.copies >= MAX_COPIES {
             return None;
         }
-        plan(self.f, v, certain.map(|c| c.0), body)
+        plan(&self.p.funcs, self.f, v, certain.map(|c| c.0), body)
     }
 
     /// Controlli senza trap prima del ciclo veloce: al primo dubbio si salta a

@@ -59,7 +59,11 @@ impl Free {
                 min,
                 unsigned,
                 narrow,
-            } => 3 + 4 * (u32::from(zero) + u32::from(min)) + 2 - u32::from(unsigned) - u32::from(narrow),
+            } => {
+                3 + 4 * (u32::from(zero) + u32::from(min)) + 2
+                    - u32::from(unsigned)
+                    - u32::from(narrow)
+            }
         }
     }
 
@@ -152,18 +156,16 @@ fn step(
             (r, r.map(|_| Free::Plain))
         }
         BinOp::Div | BinOp::Rem => {
-            let known = |r: Option<Range>| {
-                r.map_or(interval::FULL, |(lo, hi)| interval::Range { lo, hi })
-            };
+            let known =
+                |r: Option<Range>| r.map_or(interval::FULL, |(lo, hi)| interval::Range { lo, hi });
             if literal.is_some_and(|d| d <= 0) {
                 return (None, None);
             }
             let (r, free) = interval::divide(op, known(a), known(b), literal);
             // Un divisore letterale non ha controlli: per il solo segno, tranne con
             // una potenza di due, una copia non conviene.
-            let free = free.filter(|f| {
-                literal.is_none() || !matches!(f, Free::Divide { .. } | Free::Once(_))
-            });
+            let free = free
+                .filter(|f| literal.is_none() || !matches!(f, Free::Divide { .. } | Free::Once(_)));
             ((r != interval::FULL).then_some((r.lo, r.hi)), free)
         }
         _ => (None, None),
@@ -345,7 +347,7 @@ pub(super) fn plan<'a>(
         return None;
     }
     let mut moving = HashSet::new();
-    group::changed(body, &mut moving);
+    group::altered(funcs, body, &mut moving);
     let mut assigned = HashSet::new();
     reassigned(body, &mut assigned);
     let mut own = HashMap::new();

@@ -24,6 +24,8 @@ use super::*;
 /// Più lungo di così non può essere né un array né un testo: non sta in memoria.
 const LENGTH: i64 = 1 << 48;
 const WORD: i128 = 1 << 64;
+/// Una distanza che porta fuori da un `i64` chiunque parta da dentro.
+const FAR: i128 = 1 << 80;
 
 /// Cambiamenti di una cella prima di allargarla.
 const PATIENCE: u8 = 3;
@@ -105,7 +107,10 @@ impl Range {
             i64::MAX,
         ];
         let hi = if self.hi > old.hi {
-            STOPS.into_iter().find(|&s| s >= self.hi).unwrap_or(i64::MAX)
+            STOPS
+                .into_iter()
+                .find(|&s| s >= self.hi)
+                .unwrap_or(i64::MAX)
         } else {
             self.hi
         };
@@ -140,12 +145,7 @@ fn exact(op: BinOp, a: Range, b: Range) -> (i128, i128) {
 /// `x / y` o `x % y`: l'intervallo del risultato e come calcolarlo. `literal` è il
 /// divisore scritto nel programma: con uno positivo il codice normale non ha
 /// comunque controlli.
-pub(super) fn divide(
-    op: BinOp,
-    a: Range,
-    b: Range,
-    literal: Option<i64>,
-) -> (Range, Option<Free>) {
+pub(super) fn divide(op: BinOp, a: Range, b: Range, literal: Option<i64>) -> (Range, Option<Free>) {
     if a.is_empty() || b.is_empty() {
         return (EMPTY, None);
     }
@@ -241,6 +241,9 @@ pub(super) struct Known {
     /// Indici le cui somme si possono controllare insieme al limite: se una va in
     /// overflow, il risultato non è mai un indice valido.
     pub(super) fused: HashSet<*const TExpr>,
+    /// Dove si calcola un'espressione lineare in una sola variabile, l'intervallo
+    /// della variabile.
+    pub(super) vars: HashMap<*const TExpr, Range>,
 }
 
 /// Gli scalari `i64` in un punto della funzione, per numero di variabile.
@@ -308,7 +311,11 @@ pub(super) fn analyze(p: &TProgram) -> Known {
     let n = p.funcs.len();
     let mut a = Analysis {
         p,
-        cells: p.funcs.iter().map(|f| vec![EMPTY; f.locals.len()]).collect(),
+        cells: p
+            .funcs
+            .iter()
+            .map(|f| vec![EMPTY; f.locals.len()])
+            .collect(),
         rets: vec![EMPTY; n],
         reached: vec![false; n],
         next: None,
@@ -523,6 +530,130 @@ impl<'a> Walk<'a, '_> {
         }
     }
 
+    /// In un ciclo di al più `turns` giri, ciò che cambia solo con `v = v + ...` parte
+    /// da `entry` e si sposta al più di `turns` volte la somma dei passi: vale in ogni
+    /// punto del corpo e all'uscita.
+    fn accumulate(&mut self, body: &'a [TStmt], turns: i128, entry: &Env, out: &mut Env) {
+        let mut steps = HashMap::new();
+        self.steps(body, 1, &mut steps);
+        for (v, step) in steps {
+            let Some((down, up)) = step else {
+                continue;
+            };
+            let (lo, hi) = entry.vars[v].wide();
+            let (Some(down), Some(up)) = (turns.checked_mul(down), turns.checked_mul(up)) else {
+                continue;
+            };
+            if lo > hi || down < -FAR || up > FAR {
+                continue;
+            }
+            let most = clip(lo + down, hi + up);
+            for env in [&mut self.env, &mut *out] {
+                env.vars[v] = env.vars[v].meet(most);
+            }
+        }
+    }
+
+    /// Di ogni variabile che il blocco cambia, di quanto al più in giù e in su ogni
+    /// volta che lo si esegue, `times` volte; `None` se cambia in altro modo.
+    fn steps(
+        &mut self,
+        block: &'a [TStmt],
+        times: i128,
+        out: &mut HashMap<usize, Option<(i128, i128)>>,
+    ) {
+        for s in block {
+            self.all.work += 1;
+            s.accesses(&mut |v, access, _| {
+                let own = matches!(s, TStmt::Assign { var, .. } if *var == v);
+                if access != Access::Read && !(own && access == Access::Write) {
+                    out.insert(v, None);
+                }
+            });
+            let inner = match s {
+                TStmt::Let(v, _) | TStmt::Borrow(v, _) => {
+                    out.insert(*v, None);
+                    0
+                }
+                TStmt::Assign { var, value, .. } => {
+                    let step = self.step(*var, value).and_then(|(lo, hi)| {
+                        let (down, up) = (*out.get(var).unwrap_or(&Some((0, 0))))?;
+                        let down = down + lo.min(0).checked_mul(times)?;
+                        let up = up + hi.max(0).checked_mul(times)?;
+                        (down >= -FAR && up <= FAR).then_some((down, up))
+                    });
+                    out.insert(*var, step);
+                    0
+                }
+                TStmt::For {
+                    var, start, end, ..
+                } => {
+                    out.insert(*var, None);
+                    let (from, to) = (self.anywhere(start), self.anywhere(end));
+                    if from.is_empty() || to.is_empty() {
+                        0
+                    } else {
+                        (i128::from(to.hi) - i128::from(from.lo)).max(0)
+                    }
+                }
+                TStmt::ForEach(each) => {
+                    out.insert(each.var, None);
+                    out.insert(each.source, None);
+                    if let Some(i) = each.index {
+                        out.insert(i, None);
+                    }
+                    i128::from(LENGTH)
+                }
+                TStmt::If(..) | TStmt::Match(_) => 1,
+                // Quanti giri, non si sa.
+                TStmt::While(..) | TStmt::ParFor(_) => {
+                    let mut changed = HashSet::new();
+                    group::changed(std::slice::from_ref(s), &mut changed);
+                    out.extend(changed.into_iter().map(|v| (v, None)));
+                    continue;
+                }
+                _ => 0,
+            };
+            // Oltre, un passo qualsiasi porta comunque fuori.
+            let times = times.saturating_mul(inner).min(FAR);
+            s.each_block(&mut |b| self.steps(b, times, out));
+        }
+    }
+
+    /// `v = v + a - b`, con `a` e `b` che non leggono `v`: il passo.
+    fn step(&self, v: usize, value: &TExpr) -> Option<(i128, i128)> {
+        let TKind::Chain(first, rest) = &value.kind else {
+            return None;
+        };
+        if !self.is_int(v) || !matches!(first.kind, TKind::Var(x) if x == v) {
+            return None;
+        }
+        let mut sum = (0, 0);
+        for (op, _, x) in rest {
+            let (lo, hi) = self.anywhere(x).wide();
+            // Ancora senza valori: non si è ancora arrivati qui.
+            if lo > hi {
+                return Some((0, 0));
+            }
+            sum = match op {
+                BinOp::Add => (sum.0 + lo, sum.1 + hi),
+                BinOp::Sub => (sum.0 - hi, sum.1 - lo),
+                _ => return None,
+            };
+            let mut reads = false;
+            x.accesses(&mut |r, _, _| reads |= r == v);
+            if reads {
+                return None;
+            }
+        }
+        Some(sum)
+    }
+
+    /// L'intervallo di un'espressione in qualunque punto della funzione.
+    fn anywhere(&self, e: &TExpr) -> Range {
+        self.look(e, &|v| self.all.cells[self.f][v])
+    }
+
     /// Dopo un ciclo: chi ne esce dalla condizione, `out`, e chi con `break`.
     fn leave_loop(&mut self, out: Env) {
         self.env = out;
@@ -612,11 +743,15 @@ impl<'a> Walk<'a, '_> {
                 let from = self.eval(start);
                 let to = self.eval(end);
                 let before = self.fork();
+                let entry = self.fork();
                 self.enter_loop(s);
                 let out = std::mem::replace(&mut self.env, before);
                 // Se c'è almeno un giro, `end` passa `start`.
                 self.refine(end, range(from.lo.saturating_add(1), i64::MAX));
                 self.widen_moving(s);
+                let turns = (i128::from(to.hi) - i128::from(from.lo)).max(0);
+                let mut out = out;
+                self.accumulate(body, turns, &entry, &mut out);
                 let i = range(from.lo, to.hi.saturating_sub(1));
                 if from.is_empty() || to.is_empty() || i.is_empty() {
                     self.env.dead = true;
@@ -631,10 +766,7 @@ impl<'a> Walk<'a, '_> {
                 self.eval(&p.by);
                 self.enter_loop(s);
                 let out = self.fork();
-                self.set(
-                    p.var,
-                    range(from.lo, to.hi.saturating_sub(1)),
-                );
+                self.set(p.var, range(from.lo, to.hi.saturating_sub(1)));
                 // La riga è un pezzo dell'array: ciò che si scrive in una si legge
                 // nell'altro.
                 self.set(p.row, self.var(p.array));
@@ -647,8 +779,10 @@ impl<'a> Walk<'a, '_> {
                     let r = self.eval(init);
                     self.set(each.source, r);
                 }
+                let entry = self.fork();
                 self.enter_loop(s);
-                let out = self.fork();
+                let mut out = self.fork();
+                self.accumulate(&each.body, i128::from(LENGTH), &entry, &mut out);
                 let r = if self.func.locals[each.source] == Type::Str {
                     range(0, 255)
                 } else {
@@ -863,18 +997,30 @@ impl<'a> Walk<'a, '_> {
 
     /// L'intervallo di un'espressione già calcolata, senza seguirne gli effetti.
     fn peek(&self, e: &TExpr) -> Range {
+        self.look(e, &|v| {
+            if self.touched.contains(&v) {
+                self.all.cells[self.f][v]
+            } else {
+                self.var(v)
+            }
+        })
+    }
+
+    /// L'intervallo di `e` dati quelli delle variabili.
+    fn look(&self, e: &TExpr, var: &dyn Fn(usize) -> Range) -> Range {
         match &e.kind {
             TKind::Int(k) => range(*k, *k),
-            TKind::Var(v) if self.is_int(*v) && !self.touched.contains(v) => self.env.vars[*v],
+            TKind::Var(v) if self.is_int(*v) => var(*v),
             TKind::Builtin(Builtin::Len, _) => LENGTHS,
             TKind::Place(p) if matches!(p.steps.last(), Some(s) if matches!(s.kind, StepKind::Byte(_))) => {
                 range(0, 255)
             }
-            TKind::Place(p) => p.var().map_or(FULL, |v| self.var(v)),
+            TKind::Place(p) => p.var().map_or(FULL, var),
+            TKind::Call(g, _) => self.all.rets[*g],
             TKind::Chain(first, rest) if int(e.ty) => {
-                let mut acc = self.peek(first);
+                let mut acc = self.look(first, var);
                 for (op, _, x) in rest {
-                    acc = apply(*op, acc, self.peek(x), None).0;
+                    acc = apply(*op, acc, self.look(x, var), None).0;
                 }
                 acc
             }
@@ -947,6 +1093,11 @@ impl<'a> Walk<'a, '_> {
 
     /// Una catena di operazioni su `i64` che dà un `i64`.
     fn chain(&mut self, e: &'a TExpr, first: &'a TExpr, rest: &'a [(BinOp, u32, TExpr)]) -> Range {
+        if self.all.record && !self.env.dead {
+            if let Some(l) = super::range::of_variable(e) {
+                self.all.known.vars.insert(e, self.env.vars[l.var()]);
+            }
+        }
         let mut acc = self.eval(first);
         let mut ranges = Vec::new();
         // I risultati esatti delle somme che restano da controllare.
@@ -1193,7 +1344,10 @@ impl<'a> Walk<'a, '_> {
                 if r[0].lo >= 0 && r[1].lo >= 0 {
                     // Nessun bit sopra il più alto dei due.
                     let top = r[0].hi.max(r[1].hi) as u64;
-                    range(0, (u64::MAX.checked_shr(top.leading_zeros()).unwrap_or(0)) as i64)
+                    range(
+                        0,
+                        (u64::MAX.checked_shr(top.leading_zeros()).unwrap_or(0)) as i64,
+                    )
                 } else {
                     FULL
                 }

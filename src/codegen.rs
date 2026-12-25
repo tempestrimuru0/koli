@@ -1466,7 +1466,7 @@ impl<'a, 'f> Gen<'a, 'f> {
                 body,
             } => {
                 let certain = if self.shared.opt {
-                    range::whole(*var, start, end, body)
+                    range::whole(&self.p.funcs, *var, start, end, body)
                 } else {
                     None
                 };
