@@ -762,6 +762,8 @@ impl<'a> Translation<'a> {
                     Opcode::Imul => "mul",
                     Opcode::Sdiv => "sdiv",
                     Opcode::Srem => "srem",
+                    Opcode::Udiv => "udiv",
+                    Opcode::Urem => "urem",
                     Opcode::Band => "and",
                     Opcode::Bor => "or",
                     Opcode::Bxor => "xor",

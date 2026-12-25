@@ -18,8 +18,6 @@ const MAX_K: u32 = 40;
 /// Intervallo di un `i64`, estremi compresi.
 type Range = (i64, i64);
 
-const FULL: Range = (i64::MIN, i64::MAX);
-
 /// Una copia del ciclo si fa solo se toglie almeno tanti controlli; una chiamata
 /// alla gemella ne vale due.
 const WORTH: usize = 2;
@@ -33,8 +31,45 @@ pub(super) enum Free {
     Shift(i64),
     /// `x % 2^m` con `x >= 0`: la maschera.
     Mask(i64),
-    /// `/` o `%` per una variabile: resta il divisore zero, `MIN / -1` no.
-    NoMin,
+    /// `x % d` con `0 <= x < d`.
+    Same,
+    /// `x / d` con `0 <= x < d`.
+    Zero,
+    /// `x % d` con `0 <= x < 2 * d`: al più una sottrazione.
+    Once(i64),
+    /// `/` o `%`: quali controlli restano, se nessuno dei due è negativo e se
+    /// stanno in 32 bit.
+    Divide {
+        zero: bool,
+        min: bool,
+        unsigned: bool,
+        narrow: bool,
+    },
+}
+
+impl Free {
+    /// Quanto costa: fra due modi giusti si prende il più basso.
+    fn cost(self) -> u32 {
+        match self {
+            Free::Same | Free::Zero => 0,
+            Free::Shift(_) | Free::Mask(_) | Free::Plain => 1,
+            Free::Once(_) => 2,
+            Free::Divide {
+                zero,
+                min,
+                unsigned,
+                narrow,
+            } => 3 + 4 * (u32::from(zero) + u32::from(min)) + 2 - u32::from(unsigned) - u32::from(narrow),
+        }
+    }
+
+    /// Il migliore dei due, se ce n'è uno.
+    pub(super) fn best(a: Option<Free>, b: Option<Free>) -> Option<Free> {
+        match (a, b) {
+            (Some(a), Some(b)) if b.cost() < a.cost() => Some(b),
+            (a, b) => a.or(b),
+        }
+    }
 }
 
 /// Ciò che deve stare in `0..=2^k` perché i conti siano liberi.
@@ -116,28 +151,21 @@ fn step(
             };
             (r, r.map(|_| Free::Plain))
         }
-        BinOp::Div | BinOp::Rem => match literal {
-            Some(d) if d > 0 => {
-                let x = a.unwrap_or(FULL);
-                // Il controllo di un divisore letterale non c'è comunque: qui resta
-                // solo da togliere la correzione del segno.
-                let shift = (d & (d - 1) == 0 && a.is_some() && x.0 >= 0).then_some(d);
-                if op == BinOp::Div {
-                    let free = shift.map(|d| Free::Shift(i64::from(d.trailing_zeros())));
-                    (Some((x.0 / d, x.1 / d)), free)
-                } else if a.is_some() && x.0 >= 0 {
-                    (Some((0, x.1.min(d - 1))), shift.map(|d| Free::Mask(d - 1)))
-                } else {
-                    (Some((1 - d, d - 1)), None)
-                }
+        BinOp::Div | BinOp::Rem => {
+            let known = |r: Option<Range>| {
+                r.map_or(interval::FULL, |(lo, hi)| interval::Range { lo, hi })
+            };
+            if literal.is_some_and(|d| d <= 0) {
+                return (None, None);
             }
-            Some(_) => (None, None),
-            None => {
-                // Il divisore zero si controlla sempre.
-                let free = a.filter(|x| x.0 > i64::MIN).map(|_| Free::NoMin);
-                (None, free)
-            }
-        },
+            let (r, free) = interval::divide(op, known(a), known(b), literal);
+            // Un divisore letterale non ha controlli: per il solo segno, tranne con
+            // una potenza di due, una copia non conviene.
+            let free = free.filter(|f| {
+                literal.is_none() || !matches!(f, Free::Divide { .. } | Free::Once(_))
+            });
+            ((r != interval::FULL).then_some((r.lo, r.hi)), free)
+        }
         _ => (None, None),
     }
 }
@@ -271,36 +299,12 @@ fn lets<'a>(block: &'a [TStmt], fixed: &HashSet<usize>, out: &mut HashMap<usize,
     }
 }
 
-/// Le operazioni di `f` sicure comunque, per letterali e resti di letterali:
-/// si emettono senza controllo ovunque, senza copie.
-pub(super) fn always(f: &TFunc) -> HashMap<(*const TExpr, usize), Free> {
-    let mut assigned = HashSet::new();
-    reassigned(&f.body, &mut assigned);
-    let mut own = HashMap::new();
-    lets(&f.body, &assigned, &mut own);
-    // Nessuna variabile è una sorgente.
-    let moving = (0..f.locals.len()).collect();
-    let mut scan = Scan {
-        f,
-        var: None,
-        moving: &moving,
-        lets: own,
-        known: HashMap::new(),
-    };
-    let mut chains = Vec::new();
-    group::exprs(&f.body, &mut |e| {
-        if matches!(&e.kind, TKind::Chain(first, _) if int(first)) {
-            chains.push(e);
-        }
-    });
-    let mut out = HashMap::new();
-    for e in chains {
-        // Senza sorgenti il risultato non dipende da `k`.
-        for (i, free, _) in scan.chain(e, MIN_K) {
-            out.insert((e as *const TExpr, i), free);
-        }
-    }
-    out
+/// Le operazioni che si sanno già fare per tutto il programma.
+type Known = HashMap<(*const TExpr, usize), Free>;
+
+/// Vero se `free` fa meglio di ciò che si sa già.
+fn gains(known: &Known, at: (*const TExpr, usize), free: Free) -> bool {
+    known.get(&at).is_none_or(|k| free.cost() < k.cost())
 }
 
 /// Vero se la funzione non ha cicli né chiamate: integrata, costa poco.
@@ -321,6 +325,7 @@ pub(super) fn plan<'a>(
     body: &'a [TStmt],
     proven: &HashSet<*const TExpr>,
     twins: &BTreeMap<usize, Twin>,
+    known: &Known,
     skip: &dyn Fn(&TExpr) -> bool,
 ) -> Option<Fast> {
     let mut nodes = 0;
@@ -360,8 +365,7 @@ pub(super) fn plan<'a>(
         match &e.kind {
             TKind::Chain(first, _) if int(first) && !proven.contains(&at) && !skip(e) => {
                 for (i, k, free, uses) in scan.best(e) {
-                    // Senza sorgenti è già libera ovunque.
-                    if !uses.is_empty() {
+                    if !uses.is_empty() && gains(known, (at, i), free) {
                         fast.free.insert((at, i), free);
                         fast.limit(&uses, k);
                     }
@@ -412,7 +416,7 @@ fn plain(e: &TExpr) -> bool {
 }
 
 /// La gemella di `f`, se ha la forma ammessa e perde almeno un controllo.
-fn twin(f: &TFunc) -> Option<Twin> {
+fn twin(f: &TFunc, known: &Known) -> Option<Twin> {
     let scalar = |t: &Type| matches!(t, Type::Scalar(_));
     let simple = f.locals.iter().all(scalar)
         && f.ret.is_some_and(|t| scalar(&t))
@@ -453,17 +457,21 @@ fn twin(f: &TFunc) -> Option<Twin> {
     });
     let mut free = HashMap::new();
     let mut most = MAX_K;
-    let mut gains = false;
+    let mut useful = false;
     for e in chains {
         for (i, k, kind, uses) in scan.best(e) {
-            free.insert((e as *const TExpr, i), kind);
+            let at = (e as *const TExpr, i);
+            if !gains(known, at, kind) {
+                continue;
+            }
+            free.insert(at, kind);
             if !uses.is_empty() {
                 most = most.min(k);
-                gains = true;
+                useful = true;
             }
         }
     }
-    gains.then_some(Twin {
+    useful.then_some(Twin {
         id: 0,
         k: most,
         free,
@@ -472,7 +480,7 @@ fn twin(f: &TFunc) -> Option<Twin> {
 
 /// Le gemelle delle funzioni chiamate dentro un `for`, con il loro posto fra le
 /// funzioni dichiarate.
-pub(super) fn twins(p: &TProgram) -> BTreeMap<usize, Twin> {
+pub(super) fn twins(p: &TProgram, known: &Known) -> BTreeMap<usize, Twin> {
     fn called(block: &[TStmt], inside: bool, out: &mut HashSet<usize>) {
         for s in block {
             let inside = inside || matches!(s, TStmt::For { .. });
@@ -494,7 +502,7 @@ pub(super) fn twins(p: &TProgram) -> BTreeMap<usize, Twin> {
     }
     let mut out: BTreeMap<usize, Twin> = (0..p.funcs.len())
         .filter(|i| wanted.contains(i))
-        .filter_map(|i| Some((i, twin(&p.funcs[i])?)))
+        .filter_map(|i| Some((i, twin(&p.funcs[i], known)?)))
         .collect();
     for (n, t) in out.values_mut().enumerate() {
         t.id = p.funcs.len() + n;
@@ -518,6 +526,7 @@ impl<'a> Gen<'a, '_> {
             body,
             &self.exact,
             &self.shared.twins,
+            &self.shared.known.ops,
             &skip,
         )
     }
@@ -578,13 +587,51 @@ impl<'a> Gen<'a, '_> {
             Free::Shift(0) => a,
             Free::Shift(m) => self.b.ins().ushr_imm_u(a, m),
             Free::Mask(mask) => self.b.ins().band_imm_s(a, mask),
-            Free::NoMin => {
-                let zero = self.b.ins().icmp_imm_s(IntCC::Equal, b, 0);
-                self.trap_if(zero, T_DIV_ZERO, pos);
-                if op == BinOp::Div {
-                    self.b.ins().sdiv(a, b)
+            Free::Same => a,
+            Free::Zero => self.int(0),
+            Free::Once(d) => {
+                let less = self.b.ins().iadd_imm_s(a, -d);
+                self.shared.hints.nsw.insert(less);
+                let big = self
+                    .b
+                    .ins()
+                    .icmp_imm_s(IntCC::SignedGreaterThanOrEqual, a, d);
+                let r = self.b.ins().select(big, less, a);
+                self.shared.hints.unpredictable.insert(r);
+                r
+            }
+            Free::Divide {
+                zero,
+                min,
+                unsigned,
+                narrow,
+            } => {
+                if zero {
+                    let zero = self.b.ins().icmp_imm_s(IntCC::Equal, b, 0);
+                    self.trap_if(zero, T_DIV_ZERO, pos);
+                }
+                if min {
+                    let min = self.b.ins().icmp_imm_s(IntCC::Equal, a, i64::MIN);
+                    let neg = self.b.ins().icmp_imm_s(IntCC::Equal, b, -1);
+                    let both = self.b.ins().band(min, neg);
+                    self.trap_if(both, T_OVERFLOW, pos);
+                }
+                let (a, b) = if narrow {
+                    let a = self.b.ins().ireduce(types::I32, a);
+                    (a, self.b.ins().ireduce(types::I32, b))
                 } else {
-                    self.b.ins().srem(a, b)
+                    (a, b)
+                };
+                let r = match (op, unsigned) {
+                    (BinOp::Div, true) => self.b.ins().udiv(a, b),
+                    (BinOp::Div, false) => self.b.ins().sdiv(a, b),
+                    (_, true) => self.b.ins().urem(a, b),
+                    (_, false) => self.b.ins().srem(a, b),
+                };
+                if narrow {
+                    self.b.ins().uextend(types::I64, r)
+                } else {
+                    r
                 }
             }
         }

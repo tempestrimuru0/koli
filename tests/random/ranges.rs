@@ -1,0 +1,432 @@
+//! Programmi casuali per gli intervalli di tutto il programma: contatori, resti,
+//! contenuti di array, indici con somme, ricorsioni e parametri `mut`, con valori
+//! intorno a dove un conto trabocca o un indice esce. Le variabili cambiano dopo i
+//! confronti che le restringono: ciò che si sapeva deve sparire.
+
+use std::fmt::Write;
+
+struct Rng(u64);
+
+impl Rng {
+    /// xorshift64*
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+
+    fn chance(&mut self, percent: u64) -> bool {
+        self.below(100) < percent
+    }
+
+    fn of<T: Copy>(&mut self, v: &[T]) -> T {
+        v[self.below(v.len() as u64) as usize]
+    }
+}
+
+fn literal(v: i64) -> String {
+    match v {
+        i64::MIN => "(0 - 9223372036854775807 - 1)".into(),
+        v if v < 0 => format!("(0 - {})", -v),
+        v => v.to_string(),
+    }
+}
+
+const PRIMES: [i64; 6] = [998_244_353, 1_000_000_007, 97, 10_007, 7, 4_294_967_291];
+
+struct Gen {
+    rng: Rng,
+    out: String,
+    /// Le variabili `i64` leggibili e quelle assegnabili.
+    ints: Vec<String>,
+    vars: Vec<String>,
+    /// Quanti cicli sono aperti, e quanti nomi si sono usati.
+    loops: u32,
+    names: u32,
+    /// Dentro una funzione ricorsiva: il suo nome.
+    own: Option<String>,
+}
+
+impl Gen {
+    fn edge(&mut self) -> i64 {
+        let base = self.rng.of(&[
+            0,
+            1 << 31,
+            1 << 32,
+            1 << 48,
+            1 << 61,
+            1 << 62,
+            i64::MAX - 2,
+            i64::MIN + 2,
+            998_244_353,
+        ]);
+        base + self.rng.of(&[-2, -1, 0, 1, 2])
+    }
+
+    fn value(&mut self) -> i64 {
+        match self.rng.below(10) {
+            0..=4 => self.rng.below(12) as i64,
+            5 => -(self.rng.below(12) as i64),
+            _ => self.edge(),
+        }
+    }
+
+    fn atom(&mut self) -> String {
+        match self.rng.below(12) {
+            0..=6 => {
+                let n = self.rng.below(self.ints.len() as u64) as usize;
+                self.ints[n].clone()
+            }
+            7 => format!("a[{}]", self.rng.below(8)),
+            8 => format!("b[{}]", self.rng.below(8)),
+            9 => "len(a)".into(),
+            _ => literal(self.rng.below(9) as i64),
+        }
+    }
+
+    fn modulus(&mut self) -> i64 {
+        if self.rng.chance(35) {
+            1 << self.rng.of(&[1, 3, 10, 16, 31, 40])
+        } else {
+            self.rng.of(&PRIMES)
+        }
+    }
+
+    fn expr(&mut self) -> String {
+        let (x, y, z) = (self.atom(), self.atom(), self.atom());
+        let m = self.modulus();
+        match self.rng.below(22) {
+            0 => format!("{x} + {y}"),
+            1 => format!("{x} - {y}"),
+            2 => format!("({x} + {y}) % {m}"),
+            3 => format!("({x} % {m} + {y} % {m}) % {m}"),
+            4 => format!("({x} % {m} - {y} % {m} + {m}) % {m}"),
+            5 => format!("({x} % 998244353) * ({y} % 998244353) % {m}"),
+            6 => format!("{x} / {m}"),
+            7 => format!("{x} / ({y} + 1)"),
+            8 => format!("{x} % ({y} - {z})"),
+            9 => format!("0 - {x}"),
+            10 => format!("-({x})"),
+            11 => format!("abs({x}) - {y}"),
+            12 => format!("min({x}, {y}) + max({y}, {z}) % {m}"),
+            13 => format!("bit_and({x}, {y}) + {z}"),
+            14 => format!("bit_xor(bit_or({x}, {y}), {z})"),
+            15 => format!("shl({x}, {y} % 70)"),
+            16 => format!("shr({x}, {y} % 64) + shl({z} % 256, 3)"),
+            17 => format!("wrapping_mul({x}, {y}) / 2 + {z} % 5"),
+            18 => format!("({x} * 31 + {y}) % {m}"),
+            19 => format!("{x} * {}", self.rng.of(&[2i64, 3, 8, 1 << 31, 1 << 32])),
+            20 => format!("bit_not({x}) % {m} + {y}"),
+            _ => format!("{x} + {y} - {z} - 1"),
+        }
+    }
+
+    /// Un'espressione che non cresce: così il programma va avanti.
+    fn tame(&mut self) -> String {
+        let m = self.modulus();
+        let e = self.expr();
+        match self.rng.below(4) {
+            0 => format!("({e}) % {m}"),
+            1 => format!("(({e}) % {m} + {m}) % {m}"),
+            _ => self.atom(),
+        }
+    }
+
+    fn some(&mut self) -> String {
+        if self.rng.chance(20) {
+            self.expr()
+        } else {
+            self.tame()
+        }
+    }
+
+    fn cond(&mut self) -> String {
+        let one = |g: &mut Gen| {
+            let (x, y) = (g.atom(), g.atom());
+            let op = g.rng.of(&["<", "<=", ">", ">=", "==", "!="]);
+            match g.rng.below(6) {
+                0 => format!("{x} {op} {}", literal(g.value())),
+                1 => format!("{x} + {y} {op} {}", literal(g.value())),
+                2 => format!("{x} - {y} {op} {}", g.atom()),
+                3 => format!("{x} % 2 == 0"),
+                4 => format!("{x} * 4 {op} {}", literal(g.value())),
+                _ => format!("{x} {op} {y}"),
+            }
+        };
+        let first = one(self);
+        match self.rng.below(5) {
+            0 => format!("{first} and {}", one(self)),
+            1 => format!("{first} or {}", one(self)),
+            2 => format!("not ({first} or {})", one(self)),
+            _ => first,
+        }
+    }
+
+    /// Un indice: di solito valido, a volte appena fuori o traboccante.
+    fn index(&mut self) -> String {
+        let (x, y) = (self.atom(), self.atom());
+        match self.rng.below(24) {
+            0..=3 | 12.. => format!("({x} % 8 + 8) % 8"),
+            4 => format!("abs({x} % 4) + abs({y} % 4)"),
+            5 => x,
+            6 => format!("{x} + {y}"),
+            7 => format!("{x} - {y} + {}", self.rng.below(4)),
+            8 => format!("{x} + {y} - {x} % 3 - 1"),
+            9 => format!("{} + {x}", literal(self.edge())),
+            10 => format!("{x} - {}", self.rng.below(3)),
+            11 => format!("({x} % 2 + 1) * ({y} % 2 + 1) + 1"),
+        }
+    }
+
+    fn line(&mut self, s: impl AsRef<str>) {
+        self.out.push_str(s.as_ref());
+        self.out.push('\n');
+    }
+
+    fn name(&mut self, prefix: &str) -> String {
+        self.names += 1;
+        format!("{prefix}{}", self.names)
+    }
+
+    fn array(&mut self) -> &'static str {
+        self.rng.of(&["a", "b"])
+    }
+
+    fn var(&mut self) -> String {
+        let n = self.rng.below(self.vars.len() as u64) as usize;
+        self.vars[n].clone()
+    }
+
+    /// Un blocco fra graffe: ciò che vi nasce sparisce.
+    fn block(&mut self, depth: u32) {
+        let (ints, vars) = (self.ints.len(), self.vars.len());
+        for _ in 0..1 + self.rng.below(3) {
+            self.stmt(depth);
+        }
+        self.ints.truncate(ints);
+        self.vars.truncate(vars);
+    }
+
+    fn stmt(&mut self, depth: u32) {
+        let v = self.var();
+        let deep = depth < 3;
+        match self.rng.below(24) {
+            0..=2 => {
+                let e = self.some();
+                self.line(format!("{v} = {e}"));
+            }
+            3 | 4 => {
+                let (a, i, e) = (self.array(), self.index(), self.some());
+                self.line(format!("{a}[{i}] = {e}"));
+            }
+            5 | 6 => {
+                let (a, i) = (self.array(), self.index());
+                self.line(format!("{v} = {a}[{i}]"));
+            }
+            7 => {
+                let (n, e) = (self.name("t"), self.some());
+                self.line(format!("let {n} = {e}"));
+                self.ints.push(n);
+            }
+            8 => {
+                let (n, e) = (self.name("v"), self.tame());
+                self.line(format!("var {n} = {e}"));
+                self.ints.push(n.clone());
+                self.vars.push(n);
+            }
+            9 | 10 if deep => {
+                let c = self.cond();
+                self.line(format!("if {c} {{"));
+                self.block(depth + 1);
+                if self.rng.chance(50) {
+                    self.line("} else {");
+                    self.block(depth + 1);
+                }
+                self.line("}");
+            }
+            11 | 12 if deep => {
+                // Pochi giri, contati da una variabile a parte; il corpo cambia le altre.
+                let (n, step) = (self.name("w"), self.rng.of(&[1, 2, 3]));
+                let c = self.cond();
+                self.line(format!("var {n} = 0"));
+                self.line(format!("while {n} < {} and ({c}) {{", 3 * step));
+                self.line(format!("{n} = {n} + {step}"));
+                self.ints.push(n);
+                self.loops += 1;
+                self.block(depth + 1);
+                self.loops -= 1;
+                self.line("}");
+            }
+            13 | 14 if deep => {
+                let n = self.name("i");
+                let few = self.rng.below(5);
+                let (lo, hi) = match self.rng.below(5) {
+                    0 => ("0".into(), "len(a)".into()),
+                    1 => {
+                        let top = self.edge().min(i64::MAX - 6);
+                        (literal(top), literal(top + few as i64))
+                    }
+                    2 => (format!("{v} % 5"), format!("{v} % 5 + {few}")),
+                    3 => (literal(-2), few.to_string()),
+                    _ => ("0".into(), few.to_string()),
+                };
+                self.line(format!("for {n} in {lo}..{hi} {{"));
+                let kept = self.ints.len();
+                self.ints.push(n);
+                self.loops += 1;
+                self.block(depth + 1);
+                self.loops -= 1;
+                self.ints.truncate(kept);
+                self.line("}");
+            }
+            15 if self.loops > 0 => {
+                let c = self.cond();
+                let exit = self.rng.of(&["break", "continue"]);
+                self.line(format!("if {c} {{\n{exit}\n}}"));
+            }
+            16 => {
+                let (x, y) = (self.some(), self.tame());
+                self.line(format!("{v} = plain({x}, {y})"));
+            }
+            17 => {
+                let (a, x) = (self.array(), self.some());
+                let i = self.index();
+                self.line(format!("put(mut {a}, {i}, {x})"));
+            }
+            18 => {
+                let x = self.some();
+                self.line(format!("change(mut {v}, {x})"));
+            }
+            19 => match self.own.clone() {
+                Some(own) => {
+                    let (x, y) = (self.tame(), self.some());
+                    self.line(format!("if d > 0 {{"));
+                    self.line(format!("{v} = {own}(d - 1, {x}, {y}, mut a, b)"));
+                    self.line("}");
+                }
+                None => {
+                    let (x, y) = (self.some(), self.tame());
+                    let d = self.rng.below(4);
+                    self.line(format!("{v} = deep({d}, {x}, {y}, mut a, b)"));
+                }
+            },
+            20 => {
+                let (x, y, k) = (self.expr(), self.tame(), self.rng.below(3));
+                self.line(format!("rec.n = {x}\nrec.xs[{k}] = {y}"));
+            }
+            21 => {
+                let i = self.index();
+                self.line(format!("{v} = rec.n % 1000 + rec.xs[{i}]"));
+            }
+            22 => {
+                let i = self.index();
+                self.line(format!("{v} = text[{i}] * 31 + {v} % 1000"));
+            }
+            _ => {
+                let e = self.tame();
+                self.line(format!("print({v}, {e})"));
+            }
+        }
+    }
+
+    /// Il corpo di una funzione con `a: mut` e, se può, `b: mut`.
+    fn body(&mut self, params: &[&str], count: u64) {
+        self.ints = params.iter().map(|p| p.to_string()).collect();
+        self.vars.clear();
+        for (n, start) in ["p", "q", "s"].into_iter().zip([0, 1, 5]) {
+            // `s` cresce e basta, se nessuno la tocca: mai negativa.
+            let e = if self.rng.chance(50) {
+                literal(start)
+            } else {
+                self.tame()
+            };
+            self.line(format!("var {n} = {e}"));
+            self.ints.push(n.into());
+            self.vars.push(n.into());
+        }
+        self.line("var rec = Rec(n: 3, xs: [1, 2, 3])\nlet text = \"koli, intervalli e limiti\"");
+        for _ in 0..count {
+            self.stmt(0);
+        }
+        self.line("print(p, q, s, rec.n, rec.xs[0] + rec.xs[1] % 1000)");
+    }
+}
+
+pub fn program(seed: u64) -> String {
+    let mut g = Gen {
+        rng: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
+        out: String::from("struct Rec { n: i64, xs: [i64] }\n"),
+        ints: Vec::new(),
+        vars: Vec::new(),
+        loops: 0,
+        names: 0,
+        own: None,
+    };
+    g.rng.next();
+
+    // Funzioni piccole: gli argomenti dicono gli intervalli dei parametri.
+    g.ints = vec!["x".into(), "y".into()];
+    let guard = literal(g.value());
+    let (low, high) = (g.rng.of(&["x", "y", "x % 1000", "y / 2"]), g.modulus());
+    g.line(format!(
+        "fn plain(x: i64, y: i64) -> i64 {{\nif x < {guard} {{\nreturn {low}\n}}\n\
+         return (x - y % 3) % {high}\n}}"
+    ));
+    let e = g.rng.of(&["x", "x % 97", "(x % 10007 + 10007) % 10007"]);
+    let f = g.rng.of(&["i", "i + 1", "i - 1", "i + x % 2"]);
+    g.line(format!(
+        "fn put(v: mut [i64], i: i64, x: i64) {{\nif i < len(v) - 1 and i > 0 {{\nv[{f}] = {e}\n}}\n}}"
+    ));
+    let e = g.rng.of(&["n + d", "n % 1000 + d % 7", "d", "n / 2"]);
+    g.line(format!(
+        "fn change(n: mut i64, d: i64) {{\nif d != 0 {{\nn = {e}\n}}\n}}"
+    ));
+
+    g.own = Some("deep".into());
+    g.line("fn deep(d: i64, x: i64, y: i64, a: mut [i64], c: [i64]) -> i64 {\nvar b = copy(c)");
+    let count = 2 + g.rng.below(4);
+    g.body(&["d", "x", "y"], count);
+    let e = g.tame();
+    g.line(format!("return {e}\n}}"));
+
+    g.own = None;
+    // Valori che a compilazione non si conoscono.
+    g.line("fn run(x: i64, y: i64, z: i64) {");
+    let fill = [g.value(), g.rng.below(50) as i64].map(literal);
+    let (one, two) = (g.rng.of(&[0, 1]), g.rng.of(&[0, 1]));
+    g.line(format!(
+        "var a = array(8, {})\nvar b = array(8, {})",
+        fill[one], fill[two]
+    ));
+    let count = 4 + g.rng.below(7);
+    g.body(&["x", "y", "z"], count);
+    g.line("for i in 0..8 {\nprint(a[i], b[i])\n}\n}");
+
+    let _ = writeln!(g.out, "fn main() {{");
+    for _ in 0..1 + g.rng.below(2) {
+        let v: Vec<String> = (0..3)
+            .map(|_| {
+                let v = g.value();
+                if g.rng.chance(50) {
+                    format!("parse_i64(\"{v}\") else 0")
+                } else {
+                    literal(v)
+                }
+            })
+            .collect();
+        for (n, v) in ["x", "y", "z"].into_iter().zip(&v) {
+            g.names += 1;
+            let _ = writeln!(g.out, "let {n}{} = {v}", g.names);
+            g.ints.push(format!("{n}{}", g.names));
+        }
+        let args = g.ints.split_off(g.ints.len() - 3);
+        let _ = writeln!(g.out, "run({})", args.join(", "));
+    }
+    g.out.push_str("}\n");
+    g.out
+}
