@@ -1,0 +1,35 @@
+// T03 33:22
+fn tick(n: mut i64) -> bool {
+    n = n + 1
+    return true
+}
+fn back(n: mut i64) -> bool {
+    n = 0 - 2
+    return true
+}
+fn size(v: mut [i64]) -> i64 {
+    let n = len(v)
+    pop(mut v)
+    pop(mut v)
+    return n
+}
+fn deep(v: mut [i64], k: i64) -> bool {
+    if k > 0 {
+        return deep(mut v, k - 1)
+    }
+    if len(v) > 3 {
+        pop(mut v)
+    }
+    return true
+}
+fn main() {
+    var a = array(9, 1)
+    var b = array(4, 2)
+    var m = 0
+    for i in 0..8 {
+        if i % 3 == 0 {
+            m = i
+        }
+        print(a[m] + b[m])
+    }
+}

@@ -1,0 +1,33 @@
+// T01 29:19
+fn tick(n: mut i64) -> bool {
+    n = n + 1
+    return true
+}
+fn back(n: mut i64) -> bool {
+    n = 0 - 2
+    return true
+}
+fn size(v: mut [i64]) -> i64 {
+    let n = len(v)
+    pop(mut v)
+    pop(mut v)
+    return n
+}
+fn deep(v: mut [i64], k: i64) -> bool {
+    if k > 0 {
+        return deep(mut v, k - 1)
+    }
+    if len(v) > 3 {
+        pop(mut v)
+    }
+    return true
+}
+fn main() {
+    var s = 9223372036854775799
+    for i in 0..4 {
+        for j in i..4 {
+            s = s + 1
+        }
+        print(s)
+    }
+}
