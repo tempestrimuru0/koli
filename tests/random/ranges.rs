@@ -45,6 +45,8 @@ struct Gen {
     /// Le variabili `i64` leggibili e quelle assegnabili.
     ints: Vec<String>,
     vars: Vec<String>,
+    /// Solo cicli, e pochi: il primo trap nasconde ciò che viene dopo.
+    focus: bool,
     /// Quanti cicli sono aperti, e quanti nomi si sono usati.
     loops: u32,
     names: u32,
@@ -418,14 +420,236 @@ impl Gen {
         self.line(format!("}}\nprint({m}, {c})"));
     }
 
+    /// Una condizione che chiama con `mut`: cambia un numero o un array, o nessuno.
+    fn changing(&mut self, count: &str, arrays: &[&str], n: &str) -> String {
+        let a = self.rng.of(arrays);
+        match self.rng.below(7) {
+            0 | 1 => format!("tick(mut {count})"),
+            2 | 3 => format!("cut(mut {a}, {n})"),
+            4 => format!("(tick(mut {count}) or {n} == 1)"),
+            5 => format!("({n} == 0 or cut(mut {a}, {n}))"),
+            _ => format!("calm(mut {a}, {n})"),
+        }
+    }
+
+    /// `while` in cui un giro può non avanzare, uscire prima, o cambiare qualcosa
+    /// nella condizione, da soli o dentro un altro ciclo.
+    fn stalling(&mut self) {
+        let n = self.name("k");
+        let (a, b) = (format!("{n}a"), format!("{n}b"));
+        let (c, off, fuel) = (format!("{n}c"), format!("{n}o"), format!("{n}f"));
+        let pick = format!("{n}m");
+        let (one, two) = (4 + self.rng.below(9), 4 + self.rng.below(9));
+        self.line(format!(
+            "var {a} = array({one}, 3)\nvar {b} = array({two}, 5)"
+        ));
+        let start = self.rng.of(&["0", "0", "3", "9"]);
+        self.line(format!(
+            "var {c} = 0\nvar {off} = 0\nvar {fuel} = 0\nvar {pick} = {start}"
+        ));
+        let nested = self.rng.of(&["", "", "for", "while"]);
+        match nested {
+            "for" => self.line(format!("for {n}x in 0..2 {{")),
+            "while" => self.line(format!("var {n}x = 0\nwhile {n}x < 2 {{\n{n}x = {n}x + 1")),
+            _ => {}
+        }
+        let up = self.rng.chance(75);
+        let top = 2 + self.rng.below(5);
+        let (first, test) = if up {
+            (0, format!("{n} < {top}"))
+        } else {
+            (top - 1, format!("{n} >= 0"))
+        };
+        let mut cond = test;
+        for _ in 0..self.rng.below(3) {
+            let more = if self.rng.chance(60) {
+                self.changing(&off, &[&a, &b], &n)
+            } else {
+                let i = self.rng.of(&[&n, &c, &off]).clone();
+                format!("{a}[{i}] < 900")
+            };
+            // Ciò che passa con `mut` compare una volta sola nella condizione.
+            if [&a, &b, &off].iter().all(|x| {
+                let twice = cond.contains(*x) && more.contains(*x);
+                !(twice
+                    && (cond.contains(&format!("mut {x}")) || more.contains(&format!("mut {x}"))))
+            }) {
+                cond = format!("{cond} and {more}");
+            }
+        }
+        // Un `for` avanza sempre, ma il suo limite può accorciare l'array.
+        let steady = self.rng.chance(25);
+        if steady {
+            let end = match self.rng.below(4) {
+                0 => format!("size(mut {a})"),
+                1 => format!("len({a})"),
+                2 => format!("size(mut {b})"),
+                _ => top.to_string(),
+            };
+            self.line(format!("for {n} in 0..{end} {{"));
+        } else {
+            self.line(format!("var {n} = {first}\nwhile {cond} {{"));
+        }
+        // Il carburante ferma i giri che non avanzano.
+        self.line(format!("{fuel} = {fuel} + 1\nif {fuel} > 40 {{\nbreak\n}}"));
+        for _ in 0..1 + self.rng.below(4) {
+            let (x, y) = (
+                self.rng.of(&[&a, &b]).clone(),
+                self.rng.of(&[&a, &b]).clone(),
+            );
+            let k = self.rng.of(&["1", "1", "2"]);
+            match self.rng.below(14) {
+                10 => self.line(format!("if {x}[{n}] < {x}[{pick}] {{\n{pick} = {n}\n}}")),
+                11 => {
+                    // Lo scostamento cambia prima che l'indice si usi.
+                    let t = self.name("t");
+                    self.line(format!("let {t} = {n} + {off}\n{off} = {off} + 1"));
+                    self.line(format!("{x}[{t}] = {x}[{t}] + {y}[{t}] % 3"));
+                }
+                12 => {
+                    let t = self.name("t");
+                    self.line(format!("var {t} = {n}\nif {fuel} % 3 == 0 {{\n{t} = {t} + {c}\n}}"));
+                    self.line(format!("{y}[{t}] = {fuel}"));
+                }
+                13 => self.line(format!("{x}[{c}] += {y}[{pick}] % 5\n{c} += {k}")),
+                0 | 1 => self.line(format!("{c} = {c} + {k}")),
+                2 => self.line(format!("{x}[{c}] = {n}")),
+                3 => self.line(format!("{off} = {off} + {y}[{c}] % 2")),
+                4 => self.line(format!("{x}[{n}] = {x}[{n}] + {off}")),
+                5 => self.line(format!("{x}[{n} + {off}] = {n}")),
+                6 | 7 => {
+                    let m = 2 + self.rng.below(4);
+                    let what = self.rng.of(&["continue", "continue", "continue", "break"]);
+                    self.line(format!("if {fuel} % {m} != 0 {{\n{what}\n}}"));
+                }
+                8 => self.line(format!(
+                    "match {fuel} % 3 {{\n0 => {{\ncontinue\n}}\n1 => {{\n{c} = {c} + 1\n}}\nelse => {{\n{y}[{n}] = 1\n}}\n}}"
+                )),
+                _ => {
+                    let call = self.changing(&off, &[&a, &b], &n);
+                    self.line(format!("if {call} {{\n{c} = {c} + 1\n}}"));
+                }
+            }
+        }
+        if !steady {
+            self.line(format!("{n} = {n} {} 1", if up { "+" } else { "-" }));
+        }
+        self.line("}");
+        if !nested.is_empty() {
+            self.line("}");
+        }
+        if nested.is_empty() && !steady {
+            self.line(format!("print({n})"));
+        }
+        self.line(format!(
+            "print({pick}, {c}, {off}, {fuel}, len({a}), len({b}))"
+        ));
+        self.line(format!("for {n}z in 0..len({a}) {{\nprint({a}[{n}z])\n}}"));
+    }
+
+    /// Lo stesso indice, preso da un `let`, su due o tre array lunghi diverso, anche
+    /// con un numero di giri enorme da cui si esce subito: il conto dell'ultimo giro
+    /// trabocca, e modulo `2^64` può tornare un indice valido.
+    fn shared(&mut self) {
+        let n = self.name("k");
+        let names = ["a", "b", "c"].map(|s| format!("{n}{s}"));
+        for x in &names {
+            let len = 8 + self.rng.below(30);
+            self.line(format!("var {x} = array({len}, {})", len % 5));
+        }
+        let (k, far) = self.rng.of(&[
+            (8i64, (1i64 << 61) + 1),
+            (4, (1 << 62) + 1),
+            (16, (1 << 60) + 1),
+            (3, 6_148_914_691_236_517_207),
+            (1, i64::MAX),
+            (2, 1 << 62),
+        ]);
+        // `lo + low` esce sotto, vicino a `i64::MIN`.
+        let low = self.rng.chance(35);
+        // Con giri enormi si esce dopo pochi, a volte già fuori dagli array.
+        let endless = self.rng.chance(65);
+        let turns = 1 + self.rng.below(if endless { 9 } else { 3 }) as i64;
+        let end = if endless { far } else { turns };
+        let hidden = |v: i64| format!("parse_i64(\"{v}\") else 0");
+        let (from, plus) = if low {
+            self.rng
+                .of(&[(i64::MIN, i64::MIN), (i64::MIN, i64::MIN), (-5, 5), (-2, 1)])
+        } else {
+            (0, self.rng.below(3) as i64)
+        };
+        // Ciò che si sa degli estremi decide quanto vale ogni prova.
+        let first = if low || self.rng.chance(30) {
+            hidden(from)
+        } else {
+            literal(from)
+        };
+        self.line(format!("let {n}p = {}\nlet {n}l = {first}", hidden(plus)));
+        if low {
+            self.line(format!(
+                "var {n}e = {n}l + {turns}\nif {n}e > 100 {{\n{n}e = 100\n}}"
+            ));
+        } else {
+            self.line(format!("let {n}e = {}", hidden(end)));
+        }
+        let index = if low {
+            format!("{n} + {n}p")
+        } else {
+            let k = if self.rng.chance(80) { k } else { 1 };
+            let other = format!("{n} * {k}");
+            self.rng
+                .of(&[
+                    &other,
+                    &format!("{other} + {n}p"),
+                    &format!("{n}p + {other}"),
+                ])
+                .clone()
+        };
+        let v = self.var();
+        let looped = self.rng.chance(25);
+        if looped {
+            self.line(format!("var {n} = {n}l\nwhile {n} < {n}e {{"));
+        } else {
+            self.line(format!("for {n} in {n}l..{n}e {{"));
+        }
+        self.line(format!("let {n}i = {index}"));
+        let mut order = [0, 1, 2];
+        order.swap(0, self.rng.below(3) as usize);
+        for &x in &order[..2 + self.rng.below(2) as usize] {
+            let x = &names[x];
+            match self.rng.below(4) {
+                0 => self.line(format!("{x}[{n}i] = {v} % 100")),
+                1 => self.line(format!("{x}[{n}i] += 1")),
+                _ => self.line(format!("{v} = {v} % 1000 + {x}[{n}i]")),
+            }
+        }
+        if !low {
+            self.line(format!("if {n} >= {turns} {{\nbreak\n}}"));
+        }
+        if looped {
+            self.line(format!("{n} = {n} + 1"));
+        }
+        self.line(format!("}}\nprint({v}, {}[0], {}[7])", names[0], names[1]));
+    }
+
     fn stmt(&mut self, depth: u32) {
         let v = self.var();
         let deep = depth < 3;
+        if self.focus {
+            return match self.rng.below(8) {
+                0..=3 => self.stalling(),
+                4 | 5 => self.shared(),
+                6 => self.counting(),
+                _ => self.grouped(),
+            };
+        }
         if self.rng.chance(35) {
             let v = self.atom();
             self.probe(&v);
         }
-        match self.rng.below(38) {
+        match self.rng.below(46) {
+            38..=42 => self.stalling(),
+            43..=45 => self.shared(),
             35..=37 => self.counting(),
             33 | 34 => self.grouped(),
             24 | 25 => self.on_edge(),
@@ -606,6 +830,7 @@ pub fn program(seed: u64) -> String {
         loops: 0,
         names: 0,
         exact: Vec::new(),
+        focus: false,
         own: None,
     };
     g.rng.next();
@@ -630,6 +855,17 @@ pub fn program(seed: u64) -> String {
 
     // Chi tocca solo gli elementi, chi cambia la lunghezza, chi lo fa per altri.
     g.line("fn keep(v: mut [i64], i: i64, x: i64) {\nif i < len(v) {\nv[i] = x % 50\n}\n}");
+    g.line("fn size(v: mut [i64]) -> i64 {\nlet n = len(v)\nif n > 4 {\nlet last = pop(mut v)\nprint(last)\n}\nreturn n\n}");
+    g.line("fn tick(n: mut i64) -> bool {\nn = n + 1\nreturn true\n}");
+    g.line("fn calm(v: mut [i64], i: i64) -> bool {\nif i >= 0 and i < len(v) {\nv[i] = v[i] + 1\n}\nreturn true\n}");
+    let cut = g.rng.of(&[
+        "if len(v) > 2 {\nlet last = pop(mut v)\nprint(last)\n}",
+        "if i == 1 {\nv = [1]\n}",
+        "push(mut v, i)",
+    ]);
+    g.line(format!(
+        "fn cut(v: mut [i64], i: i64) -> bool {{\n{cut}\nreturn true\n}}"
+    ));
     let when = g.rng.below(6);
     let grow = g.rng.of(&[
         "push(mut v, x)",
@@ -660,7 +896,12 @@ pub fn program(seed: u64) -> String {
         "var a = array(8, {})\nvar b = array(8, {})",
         fill[one], fill[two]
     ));
-    let count = 2 + g.rng.below(6);
+    g.focus = seed % 2 == 1;
+    let count = if g.focus {
+        1 + g.rng.below(2)
+    } else {
+        2 + g.rng.below(6)
+    };
     let values: Vec<i64> = (0..3).map(|_| g.value()).collect();
     g.exact = ["x", "y", "z"].into_iter().zip(values.clone()).collect();
     g.body(&["x", "y", "z"], count);
