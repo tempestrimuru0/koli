@@ -1,0 +1,333 @@
+// Ported from the Rust crate glob 0.3.4 (https://github.com/rust-lang/glob),
+// used under the MIT license: the original notice is in THIRD-PARTY.md.
+
+// koli "glob": the counterpart of Rust's glob crate (0.3.4), the Pattern part: Unix shell style patterns.
+// Only "/" is a path separator (as on Linux). The file system part of glob (glob, Paths) is not here.
+// Positions in syntax errors count characters (Unicode code points), as in Rust.
+
+// Options that change how a pattern matches (MatchOptions). case_sensitive is true by default.
+struct Options {
+    case_sensitive: bool,
+    literal_separator: bool,
+    literal_leading_dot: bool,
+}
+
+// Internal: one item of a bracket expression: a single character (is_range false, lo = hi) or the range lo..hi.
+struct Spec {
+    is_range: bool,
+    lo: i64,
+    hi: i64,
+}
+
+// Internal: one token of a compiled pattern. Characters are code points.
+enum Tok {
+    lit(c: i64),
+    any_char,
+    any_seq,
+    any_rec,
+    within(specs: [Spec]),
+    except(specs: [Spec]),
+}
+
+// A compiled pattern: the original text and its tokens.
+struct Pattern {
+    original: str,
+    tokens: [Tok],
+}
+
+// Internal: decodes UTF-8 into code points; a byte that is not part of valid UTF-8 becomes 1114112 + byte.
+fn chars(s: str) -> [i64] {
+    var out: [i64] = []
+    let n = len(s)
+    var i = 0
+    while i < n {
+        let b = s[i]
+        if b < 128 {
+            push(mut out, b)
+            i += 1
+        } else {
+            var need = 0
+            var base = 0
+            var lo = 128
+            var hi = 191
+            if b >= 194 and b <= 223 {
+                need = 1
+                base = 192
+            } else if b >= 224 and b <= 239 {
+                need = 2
+                base = 224
+                if b == 224 { lo = 160 }
+                if b == 237 { hi = 159 }
+            } else if b >= 240 and b <= 244 {
+                need = 3
+                base = 240
+                if b == 240 { lo = 144 }
+                if b == 244 { hi = 143 }
+            }
+            var ok = need > 0 and i + need < n
+            if ok {
+                let b1 = s[i + 1]
+                if b1 < lo or b1 > hi { ok = false }
+            }
+            var k = 2
+            while ok and k <= need {
+                let bk = s[i + k]
+                if bk < 128 or bk > 191 { ok = false }
+                k += 1
+            }
+            if ok {
+                var cp = b - base
+                for m in 1..need + 1 {
+                    cp = cp * 64 + (s[i + m] - 128)
+                }
+                push(mut out, cp)
+                i += need + 1
+            } else {
+                push(mut out, 1114112 + b)
+                i += 1
+            }
+        }
+    }
+    return out
+}
+
+// Internal: the text of a syntax error, as Rust's PatternError.
+fn syntax_error(pos: i64, msg: str) -> str {
+    return "Pattern syntax error near position " + to_str(pos) + ": " + msg
+}
+
+// Internal: ASCII lowercase of a code point.
+fn lower(x: i64) -> i64 {
+    if x >= 65 and x <= 90 { return x + 32 }
+    return x
+}
+
+// Internal: true for the ASCII lowercase letters.
+fn is_letter(x: i64) -> bool {
+    return x >= 97 and x <= 122
+}
+
+// Internal: true for the path separator.
+fn is_sep(c: i64) -> bool {
+    return c == 47
+}
+
+// Internal: true for the token `**`.
+fn is_rec(t: Tok) -> bool {
+    return match t {
+        any_rec => true
+        else => false
+    }
+}
+
+// Internal: true for the token `*`.
+fn is_seq(t: Tok) -> bool {
+    return match t {
+        any_seq => true
+        else => false
+    }
+}
+
+// Internal: index of the first ']' at or after `from`, or -1 if there is none.
+fn find_close(pc: [i64], from: i64) -> i64 {
+    for j in from..len(pc) {
+        if pc[j] == 93 { return j }
+    }
+    return -1
+}
+
+// Internal: the bracket items in pc[from..to] (as Rust's parse_char_specifiers).
+fn specs_of(pc: [i64], from: i64, to: i64) -> [Spec] {
+    var out: [Spec] = []
+    var i = from
+    while i < to {
+        if i + 3 <= to and pc[i + 1] == 45 {
+            push(mut out, Spec(is_range: true, lo: pc[i], hi: pc[i + 2]))
+            i += 3
+        } else {
+            push(mut out, Spec(is_range: false, lo: pc[i], hi: pc[i]))
+            i += 1
+        }
+    }
+    return out
+}
+
+// Compiles a pattern (as Pattern::new). A syntax error fails with the text of Rust's PatternError.
+fn parse(pattern: str) -> Pattern! {
+    let pc = chars(pattern)
+    let n = len(pc)
+    var toks: [Tok] = []
+    var i = 0
+    while i < n {
+        let c = pc[i]
+        if c == 63 {
+            push(mut toks, Tok.any_char)
+            i += 1
+        } else if c == 42 {
+            let old = i
+            while i < n and pc[i] == 42 {
+                i += 1
+            }
+            let count = i - old
+            if count > 2 {
+                fail syntax_error(old + 2, "wildcards are either regular `*` or recursive `**`")
+            }
+            if count == 2 {
+                // ** must be a whole path component: a/**/b, **/b, a/**, or the whole pattern.
+                var valid = false
+                if i == 2 or is_sep(pc[i - count - 1]) {
+                    if i < n and is_sep(pc[i]) {
+                        i += 1
+                        valid = true
+                    } else if i == n {
+                        valid = true
+                    } else {
+                        fail syntax_error(i, "recursive wildcards must form a single path component")
+                    }
+                } else {
+                    fail syntax_error(old - 1, "recursive wildcards must form a single path component")
+                }
+                if valid {
+                    // consecutive ** collapse into one, as in Rust (only when there are more than one token)
+                    var collapse = false
+                    if len(toks) > 1 {
+                        collapse = is_rec(toks[len(toks) - 1])
+                    }
+                    if not collapse {
+                        push(mut toks, Tok.any_rec)
+                    }
+                }
+            } else {
+                push(mut toks, Tok.any_seq)
+            }
+        } else if c == 91 {
+            var done = false
+            if i + 4 <= n and pc[i + 1] == 33 {
+                let j = find_close(pc, i + 3)
+                if j >= 0 {
+                    push(mut toks, Tok.except(specs_of(pc, i + 2, j)))
+                    i = j + 1
+                    done = true
+                }
+            } else if i + 3 <= n and pc[i + 1] != 33 {
+                let j = find_close(pc, i + 2)
+                if j >= 0 {
+                    push(mut toks, Tok.within(specs_of(pc, i + 1, j)))
+                    i = j + 1
+                    done = true
+                }
+            }
+            if not done {
+                fail syntax_error(i, "invalid range pattern")
+            }
+        } else {
+            push(mut toks, Tok.lit(c))
+            i += 1
+        }
+    }
+    return Pattern(original: pattern, tokens: toks)
+}
+
+// Escapes the metacharacters ? * [ ] by putting each in brackets, so the result matches only the text itself.
+fn escape(s: str) -> str {
+    var out = ""
+    for b in s {
+        if b == 63 or b == 42 or b == 91 or b == 93 {
+            out = out + "[" + chr(b) + "]"
+        } else {
+            out = out + chr(b)
+        }
+    }
+    return out
+}
+
+// The default options: case sensitive, separators and leading dots are matched by wildcards.
+fn default_options() -> Options {
+    return Options(case_sensitive: true, literal_separator: false, literal_leading_dot: false)
+}
+
+// Returns true if the whole text matches the pattern with the default options.
+fn matches(p: Pattern, s: str) -> bool {
+    return matches_with(p, s, default_options())
+}
+
+// Returns true if the whole text matches the pattern with the given options.
+fn matches_with(p: Pattern, s: str, o: Options) -> bool {
+    return run(p, true, chars(s), 0, 0, o) == 0
+}
+
+// Internal: true if the two characters are equal (ASCII letters ignore case if case_sensitive is false).
+fn chars_eq(a: i64, b: i64, case_sensitive: bool) -> bool {
+    if not case_sensitive and a < 128 and b < 128 {
+        return lower(a) == lower(b)
+    }
+    return a == b
+}
+
+// Internal: true if c is an item of the bracket expression.
+fn in_specs(specs: [Spec], c: i64, o: Options) -> bool {
+    for s in specs {
+        if not s.is_range {
+            if chars_eq(c, s.lo, o.case_sensitive) { return true }
+        } else {
+            if not o.case_sensitive and c < 128 and s.lo < 128 and s.hi < 128 {
+                let start = lower(s.lo)
+                let end = lower(s.hi)
+                if is_letter(start) and is_letter(end) {
+                    let cl = lower(c)
+                    if cl >= start and cl <= end { return true }
+                }
+            }
+            if c >= s.lo and c <= s.hi { return true }
+        }
+    }
+    return false
+}
+
+// Internal: matches the tokens from index `start` on, against text from position `pos`, where `follows`
+// tells whether the previous character was a separator. Returns 0 if the whole pattern matches, 1 if this
+// branch does not match (others may), 2 if the pattern cannot match at this point at all.
+fn run(p: Pattern, follows: bool, text: [i64], pos: i64, start: i64, o: Options) -> i64 {
+    var fs = follows
+    var at = pos
+    var k = start
+    let n = len(p.tokens)
+    let tl = len(text)
+    while k < n {
+        let rec = is_rec(p.tokens[k])
+        let seq = is_seq(p.tokens[k])
+        if seq or rec {
+            let sub = run(p, fs, text, at, k + 1, o)
+            if sub != 1 { return sub }
+            while at < tl {
+                let c = text[at]
+                at += 1
+                if fs and o.literal_leading_dot and c == 46 { return 1 }
+                fs = is_sep(c)
+                if rec and not fs { continue }
+                if seq and o.literal_separator and fs { return 1 }
+                let sub2 = run(p, fs, text, at, k + 1, o)
+                if sub2 != 1 { return sub2 }
+            }
+        } else {
+            if at >= tl { return 2 }
+            let c = text[at]
+            at += 1
+            let sep = is_sep(c)
+            let blocked = (o.literal_separator and sep) or (fs and o.literal_leading_dot and c == 46)
+            var ok = false
+            match p.tokens[k] {
+                lit(c2) => ok = chars_eq(c, c2, o.case_sensitive)
+                any_char => ok = not blocked
+                within(specs) => ok = (not blocked) and in_specs(specs, c, o)
+                except(specs) => ok = (not blocked) and not in_specs(specs, c, o)
+                any_seq, any_rec => ok = false
+            }
+            if not ok { return 1 }
+            fs = sep
+        }
+        k += 1
+    }
+    if at >= tl { return 0 }
+    return 1
+}

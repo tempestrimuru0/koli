@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::io::Write;
 
-use crate::runtime::{self, koli_trap, T_INDEX, T_LENGTH, T_PANIC};
+use crate::runtime::{self, koli_trap, T_BYTE, T_LENGTH, T_PANIC, T_SEPARATOR};
 use crate::strings::{bytes, from_parts, joined, parse_f64, parse_i64, piece, Str};
 
 /// Come sono fatti gli elementi di un array, o un valore di `print`.
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn koli_str_split(
     };
     let sep = bytes(&sep);
     if sep.is_empty() {
-        koli_trap(T_INDEX, pos);
+        koli_trap(T_SEPARATOR, pos);
     }
     let s = Str { word, tail };
     let s = bytes(&s);
@@ -435,7 +435,7 @@ pub unsafe extern "C" fn koli_ends_with(
 pub unsafe extern "C" fn koli_chr(c: i64, pos: i64, out: *mut Str) {
     match u8::try_from(c) {
         Ok(b) => out.write(from_parts(&[&[b]], pos)),
-        Err(_) => koli_trap(T_INDEX, pos),
+        Err(_) => koli_trap(T_BYTE, pos),
     }
 }
 

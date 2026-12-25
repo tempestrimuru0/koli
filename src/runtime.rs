@@ -22,6 +22,11 @@ pub const T_SHIFT: i64 = 7;
 pub const T_PANIC: i64 = 8;
 /// Una funzione `extern` che non si trova o non risponde come dichiarato.
 pub const T_EXTERN: i64 = 9;
+/// Varianti di T03 con un messaggio loro: il codice stampato è il byte basso.
+pub const T_SLICE: i64 = T_INDEX | 1 << 8;
+pub const T_EMPTY: i64 = T_INDEX | 2 << 8;
+pub const T_BYTE: i64 = T_INDEX | 3 << 8;
+pub const T_SEPARATOR: i64 = T_INDEX | 4 << 8;
 
 /// Il testo del `panic` che si sta per stampare.
 static PANIC_TEXT: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
@@ -170,6 +175,10 @@ pub fn die(code: i64, pos: i64) -> ! {
         T_OVERFLOW => "integer overflow",
         T_DIV_ZERO => "division by zero",
         T_INDEX => "index out of bounds",
+        T_SLICE => "slice out of range",
+        T_EMPTY => "`pop` on an empty array",
+        T_BYTE => "`chr` needs a number from 0 to 255",
+        T_SEPARATOR => "`split` needs a separator that is not empty",
         T_LENGTH => "invalid length or out of memory",
         T_CONVERSION => "invalid conversion",
         T_SHIFT => "shift out of range",
@@ -181,7 +190,8 @@ pub fn die(code: i64, pos: i64) -> ! {
         Some((f, m)) => (m.file(pos as u32).unwrap_or(f), m.line_col(pos as u32)),
         None => ("?", (0, 0)),
     };
-    let mut text = format!("trap[T{code:02}] {file}:{line}:{col}: {msg}").into_bytes();
+    let shown = code & 0xff;
+    let mut text = format!("trap[T{shown:02}] {file}:{line}:{col}: {msg}").into_bytes();
     if code == T_PANIC || code == T_EXTERN {
         text.extend_from_slice(&PANIC_TEXT.lock().unwrap_or_else(|e| e.into_inner()));
     }

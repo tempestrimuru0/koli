@@ -902,7 +902,7 @@ pub(crate) fn abi(p: &TProgram, f: &TFunc) -> Abi {
 }
 
 /// Vero se in `stmts` si chiama la funzione `i`.
-fn calls(stmts: &[TStmt], i: usize) -> bool {
+pub(crate) fn calls(stmts: &[TStmt], i: usize) -> bool {
     fn inside(e: &TExpr, i: usize) -> bool {
         let mut yes = matches!(e.kind, TKind::Call(g, _) if g == i);
         e.each_child(&mut |c| yes |= inside(c, i));
@@ -2262,7 +2262,7 @@ impl<'a, 'f> Gen<'a, 'f> {
             Builtin::Chr if self.shared.opt => {
                 let c = self.scalar(&args[0]);
                 let bad = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, c, 255);
-                self.trap_if(bad, T_INDEX, e.pos);
+                self.trap_if(bad, T_BYTE, e.pos);
                 vec![c, self.int(1 << 56)]
             }
             Builtin::Chr => {

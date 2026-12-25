@@ -280,7 +280,7 @@ impl<'a> Gen<'a, '_> {
         let ty = args[0].ty.expect("tipo");
         let (loc, a) = self.mut_target(&args[0]);
         let empty = self.b.ins().icmp_imm_s(IntCC::Equal, a[1], 0);
-        self.trap_if(empty, T_INDEX, e.pos);
+        self.trap_if(empty, T_EMPTY, e.pos);
         let len = self.b.ins().iadd_imm_s(a[1], -1);
         self.write(&loc, ty, &[a[0], len]);
         let elem = self.elem_of(ty);

@@ -1,0 +1,202 @@
+use strsim
+use hex
+
+// Tests of the library: vectors of the original crate's test suite and edge cases.
+// The expected output is the .out file next to this one, taken from the original crates.
+
+// Decodes hex text into a string; an error is not expected in these tests.
+fn hex_text(h: str) -> str {
+    return hex.decode(h) else "?"
+}
+
+// A string of n bytes of 'a', and that string with its last byte changed (mode 1 = 'b').
+fn big_a(n: i64, mode: i64) -> str {
+    var s = ""
+    for i in 0..n {
+        s = s + "a"
+    }
+    if mode == 1 {
+        s = slice(s, 0, n - 1) + "b"
+    }
+    return s
+}
+
+fn r_hamming(a: str, b: str) -> str {
+    let r = strsim.hamming(a, b) else err {
+        return "err " + err
+    }
+    return to_str(r)
+}
+
+fn r_levenshtein(a: str, b: str) -> str {
+    return to_str(strsim.levenshtein(a, b))
+}
+
+fn r_osa_distance(a: str, b: str) -> str {
+    return to_str(strsim.osa_distance(a, b))
+}
+
+fn r_damerau_levenshtein(a: str, b: str) -> str {
+    return to_str(strsim.damerau_levenshtein(a, b))
+}
+
+fn r_normalized_levenshtein(a: str, b: str) -> str {
+    return to_str(strsim.normalized_levenshtein(a, b))
+}
+
+fn r_normalized_damerau_levenshtein(a: str, b: str) -> str {
+    return to_str(strsim.normalized_damerau_levenshtein(a, b))
+}
+
+fn r_jaro(a: str, b: str) -> str {
+    return to_str(strsim.jaro(a, b))
+}
+
+fn r_jaro_winkler(a: str, b: str) -> str {
+    return to_str(strsim.jaro_winkler(a, b))
+}
+
+fn r_sorensen_dice(a: str, b: str) -> str {
+    return to_str(strsim.sorensen_dice(a, b))
+}
+
+fn main() {
+    print("hamming_empty ", r_hamming(hex_text(""), hex_text("")))
+    print("hamming_same ", r_hamming(hex_text("68616d6d696e67"), hex_text("68616d6d696e67")))
+    print("hamming_diff ", r_hamming(hex_text("68616d6d696e67"), hex_text("68616d6d657273")))
+    print("hamming_diff_multibyte ", r_hamming(hex_text("68616d6d696e67"), hex_text("68e9a6996d6dc3bc6e67")))
+    print("hamming_unequal_length ", r_hamming(hex_text("68616d"), hex_text("68616d6d696e67")))
+    print("hamming_names ", r_hamming(hex_text("467269656472696368204e6965747a73"), hex_text("4a65616e2d5061756c20536172747265")))
+    print("jaro_both_empty ", r_jaro(hex_text(""), hex_text("")))
+    print("jaro_first_empty ", r_jaro(hex_text(""), hex_text("6a61726f")))
+    print("jaro_second_empty ", r_jaro(hex_text("64697374616e6365"), hex_text("")))
+    print("jaro_same ", r_jaro(hex_text("6a61726f"), hex_text("6a61726f")))
+    print("jaro_multibyte ", r_jaro(hex_text("7465737461626374657374"), hex_text("74657374c3b6e0a699e9a69974657374")))
+    print("jaro_multibyte_rev ", r_jaro(hex_text("74657374c3b6e0a699e9a69974657374"), hex_text("7465737461626374657374")))
+    print("jaro_diff_short ", r_jaro(hex_text("6469786f6e"), hex_text("6469636b736f6e78")))
+    print("jaro_diff_one_character ", r_jaro(hex_text("61"), hex_text("62")))
+    print("jaro_same_one_character ", r_jaro(hex_text("61"), hex_text("61")))
+    print("jaro_diff_one_and_two ", r_jaro(hex_text("61"), hex_text("6162")))
+    print("jaro_diff_two_and_one ", r_jaro(hex_text("6162"), hex_text("61")))
+    print("jaro_diff_no_transposition ", r_jaro(hex_text("647761796e65"), hex_text("6475616e65")))
+    print("jaro_martha ", r_jaro(hex_text("6d6172746861"), hex_text("6d6172687461")))
+    print("jaro_a_jke ", r_jaro(hex_text("61206a6b65"), hex_text("6a616e652061206b")))
+    print("jaro_names ", r_jaro(hex_text("467269656472696368204e6965747a73636865"), hex_text("4a65616e2d5061756c20536172747265")))
+    print("jaro_doc_example ", r_jaro(hex_text("467269656472696368204e6965747a73636865"), hex_text("4a65616e2d5061756c20536172747265")))
+    print("jw_both_empty ", r_jaro_winkler(hex_text(""), hex_text("")))
+    print("jw_first_empty ", r_jaro_winkler(hex_text(""), hex_text("6a61726f2d77696e6b6c6572")))
+    print("jw_second_empty ", r_jaro_winkler(hex_text("64697374616e6365"), hex_text("")))
+    print("jw_same ", r_jaro_winkler(hex_text("4a61726f2d57696e6b6c6572"), hex_text("4a61726f2d57696e6b6c6572")))
+    print("jw_multibyte ", r_jaro_winkler(hex_text("7465737461626374657374"), hex_text("74657374c3b6e0a699e9a69974657374")))
+    print("jw_multibyte_rev ", r_jaro_winkler(hex_text("74657374c3b6e0a699e9a69974657374"), hex_text("7465737461626374657374")))
+    print("jw_diff_short ", r_jaro_winkler(hex_text("6469786f6e"), hex_text("6469636b736f6e78")))
+    print("jw_diff_short_rev ", r_jaro_winkler(hex_text("6469636b736f6e78"), hex_text("6469786f6e")))
+    print("jw_diff_one_character ", r_jaro_winkler(hex_text("61"), hex_text("62")))
+    print("jw_same_one_character ", r_jaro_winkler(hex_text("61"), hex_text("61")))
+    print("jw_diff_no_transposition ", r_jaro_winkler(hex_text("647761796e65"), hex_text("6475616e65")))
+    print("jw_martha ", r_jaro_winkler(hex_text("6d6172746861"), hex_text("6d6172687461")))
+    print("jw_a_jke ", r_jaro_winkler(hex_text("61206a6b65"), hex_text("6a616e652061206b")))
+    print("jw_names ", r_jaro_winkler(hex_text("467269656472696368204e6965747a73636865"), hex_text("4672616e2d5061756c20536172747265")))
+    print("jw_long_prefix ", r_jaro_winkler(hex_text("636865657365627572676572"), hex_text("636865657365206672696573")))
+    print("jw_more_names ", r_jaro_winkler(hex_text("54686f726b656c"), hex_text("54686f7267696572")))
+    print("jw_length_of_one ", r_jaro_winkler(hex_text("44696e7364616c65"), hex_text("44")))
+    print("jw_very_long_prefix ", r_jaro_winkler(hex_text("746865717569636b62726f776e666f786a756d7065646f76657278"), hex_text("746865717569636b62726f776e666f786a756d7065646f76657279")))
+    print("lev_empty ", r_levenshtein(hex_text(""), hex_text("")))
+    print("lev_same ", r_levenshtein(hex_text("6c6576656e73687465696e"), hex_text("6c6576656e73687465696e")))
+    print("lev_diff_short ", r_levenshtein(hex_text("6b697474656e"), hex_text("73697474696e67")))
+    print("lev_diff_with_space ", r_levenshtein(hex_text("68656c6c6f2c20776f726c64"), hex_text("6279652c20776f726c64")))
+    print("lev_multibyte ", r_levenshtein(hex_text("c3b6e0a699e9a699"), hex_text("616263")))
+    print("lev_multibyte_rev ", r_levenshtein(hex_text("616263"), hex_text("c3b6e0a699e9a699")))
+    print("lev_diff_longer ", r_levenshtein(hex_text("54686520717569636b2062726f776e20666f78206a756d706564206f7665722074686520616e67727920646f672e"), hex_text("4c6f72656d20697073756d20646f6c6f722073697420616d65742c206469637461206c6174696e6520616e2065616d2e")))
+    print("lev_first_empty ", r_levenshtein(hex_text(""), hex_text("73697474696e67")))
+    print("lev_second_empty ", r_levenshtein(hex_text("6b697474656e"), hex_text("")))
+    print("nlev_diff_short ", r_normalized_levenshtein(hex_text("6b697474656e"), hex_text("73697474696e67")))
+    print("nlev_empty_strings ", r_normalized_levenshtein(hex_text(""), hex_text("")))
+    print("nlev_first_empty ", r_normalized_levenshtein(hex_text(""), hex_text("7365636f6e64")))
+    print("nlev_second_empty ", r_normalized_levenshtein(hex_text("6669727374"), hex_text("")))
+    print("nlev_identical ", r_normalized_levenshtein(hex_text("6964656e746963616c"), hex_text("6964656e746963616c")))
+    print("osa_empty ", r_osa_distance(hex_text(""), hex_text("")))
+    print("osa_same ", r_osa_distance(hex_text("64616d65726175"), hex_text("64616d65726175")))
+    print("osa_first_empty ", r_osa_distance(hex_text(""), hex_text("64616d65726175")))
+    print("osa_second_empty ", r_osa_distance(hex_text("64616d65726175"), hex_text("")))
+    print("osa_diff ", r_osa_distance(hex_text("6361"), hex_text("616263")))
+    print("osa_diff_short ", r_osa_distance(hex_text("64616d65726175"), hex_text("616465727561")))
+    print("osa_diff_reversed ", r_osa_distance(hex_text("616465727561"), hex_text("64616d65726175")))
+    print("osa_multibyte ", r_osa_distance(hex_text("c3b6e0a699e9a699"), hex_text("616263")))
+    print("osa_multibyte_rev ", r_osa_distance(hex_text("616263"), hex_text("c3b6e0a699e9a699")))
+    print("osa_unequal_length ", r_osa_distance(hex_text("64616d65726175"), hex_text("61646572756178797a")))
+    print("osa_unequal_length_rev ", r_osa_distance(hex_text("61646572756178797a"), hex_text("64616d65726175")))
+    print("osa_comedians ", r_osa_distance(hex_text("53746577617274"), hex_text("436f6c62657274")))
+    print("osa_many_transpositions ", r_osa_distance(hex_text("6162636465666768696a6b6c"), hex_text("6261636564666769686a6c6b")))
+    print("osa_diff_longer ", r_osa_distance(hex_text("54686520717569636b2062726f776e20666f78206a756d706564206f7665722074686520616e67727920646f672e"), hex_text("4c6568656d20697073756d20646f6c6f722073697420616d65742c206469637461206c6174696e6520616e2065616d2e")))
+    print("osa_beginning_transposition ", r_osa_distance(hex_text("666f6f626172"), hex_text("6f666f626172")))
+    print("osa_end_transposition ", r_osa_distance(hex_text("73706563746572"), hex_text("73706563747265")))
+    print("osa_restricted_edit ", r_osa_distance(hex_text("6120636174"), hex_text("616e2061626374")))
+    print("dl_empty ", r_damerau_levenshtein(hex_text(""), hex_text("")))
+    print("dl_same ", r_damerau_levenshtein(hex_text("64616d65726175"), hex_text("64616d65726175")))
+    print("dl_first_empty ", r_damerau_levenshtein(hex_text(""), hex_text("64616d65726175")))
+    print("dl_second_empty ", r_damerau_levenshtein(hex_text("64616d65726175"), hex_text("")))
+    print("dl_diff ", r_damerau_levenshtein(hex_text("6361"), hex_text("616263")))
+    print("dl_diff_short ", r_damerau_levenshtein(hex_text("64616d65726175"), hex_text("616465727561")))
+    print("dl_diff_reversed ", r_damerau_levenshtein(hex_text("616465727561"), hex_text("64616d65726175")))
+    print("dl_multibyte ", r_damerau_levenshtein(hex_text("c3b6e0a699e9a699"), hex_text("616263")))
+    print("dl_multibyte_rev ", r_damerau_levenshtein(hex_text("616263"), hex_text("c3b6e0a699e9a699")))
+    print("dl_unequal_length ", r_damerau_levenshtein(hex_text("64616d65726175"), hex_text("61646572756178797a")))
+    print("dl_unequal_length_rev ", r_damerau_levenshtein(hex_text("61646572756178797a"), hex_text("64616d65726175")))
+    print("dl_comedians ", r_damerau_levenshtein(hex_text("53746577617274"), hex_text("436f6c62657274")))
+    print("dl_many_transpositions ", r_damerau_levenshtein(hex_text("6162636465666768696a6b6c"), hex_text("6261636564666769686a6c6b")))
+    print("dl_diff_longer ", r_damerau_levenshtein(hex_text("54686520717569636b2062726f776e20666f78206a756d706564206f7665722074686520616e67727920646f672e"), hex_text("4c6568656d20697073756d20646f6c6f722073697420616d65742c206469637461206c6174696e6520616e2065616d2e")))
+    print("dl_beginning_transposition ", r_damerau_levenshtein(hex_text("666f6f626172"), hex_text("6f666f626172")))
+    print("dl_end_transposition ", r_damerau_levenshtein(hex_text("73706563746572"), hex_text("73706563747265")))
+    print("dl_unrestricted_edit ", r_damerau_levenshtein(hex_text("6120636174"), hex_text("616e2061626374")))
+    print("ndl_diff_short ", r_normalized_damerau_levenshtein(hex_text("6c6576656e73687465696e"), hex_text("6cc3b677656e6272c3a475")))
+    print("ndl_empty_strings ", r_normalized_damerau_levenshtein(hex_text(""), hex_text("")))
+    print("ndl_first_empty ", r_normalized_damerau_levenshtein(hex_text(""), hex_text("666c6f776572")))
+    print("ndl_second_empty ", r_normalized_damerau_levenshtein(hex_text("74726565"), hex_text("")))
+    print("ndl_identical ", r_normalized_damerau_levenshtein(hex_text("73756e676c6173736573"), hex_text("73756e676c6173736573")))
+    print("sd_a_a ", r_sorensen_dice(hex_text("61"), hex_text("61")))
+    print("sd_a_b ", r_sorensen_dice(hex_text("61"), hex_text("62")))
+    print("sd_empty ", r_sorensen_dice(hex_text(""), hex_text("")))
+    print("sd_a_empty ", r_sorensen_dice(hex_text("61"), hex_text("")))
+    print("sd_empty_a ", r_sorensen_dice(hex_text(""), hex_text("61")))
+    print("sd_spaces ", r_sorensen_dice(hex_text("6170706c65206576656e74"), hex_text("6170706c65202020206576656e74")))
+    print("sd_iphone ", r_sorensen_dice(hex_text("6970686f6e65"), hex_text("6970686f6e652078")))
+    print("sd_french ", r_sorensen_dice(hex_text("6672656e6368"), hex_text("717565626563")))
+    print("sd_france ", r_sorensen_dice(hex_text("6672616e6365"), hex_text("6672616e6365")))
+    print("sd_case ", r_sorensen_dice(hex_text("6652614e6365"), hex_text("6672616e6365")))
+    print("sd_healed ", r_sorensen_dice(hex_text("6865616c6564"), hex_text("7365616c6564")))
+    print("sd_web ", r_sorensen_dice(hex_text("776562206170706c69636174696f6e73"), hex_text("6170706c69636174696f6e73206f662074686520776562")))
+    print("sd_typo ", r_sorensen_dice(hex_text("746869732077696c6c20686176652061207479706f20736f6d657768657265"), hex_text("746869732077696c6c20687576652061207479706f20736f6d657768657265")))
+    print("sd_olive_sale ", r_sorensen_dice(hex_text("4f6c6976652d677265656e207461626c6520666f722073616c652c20696e2065787472656d656c7920676f6f6420636f6e646974696f6e2e"), hex_text("466f722073616c653a207461626c6520696e207665727920676f6f642020636f6e646974696f6e2c206f6c69766520677265656e20696e20636f6c6f75722e")))
+    print("sd_olive_subaru ", r_sorensen_dice(hex_text("4f6c6976652d677265656e207461626c6520666f722073616c652c20696e2065787472656d656c7920676f6f6420636f6e646974696f6e2e"), hex_text("466f722073616c653a20677265656e2053756261727520496d7072657a612c203231302c303030206d696c6573")))
+    print("sd_olive_bike ", r_sorensen_dice(hex_text("4f6c6976652d677265656e207461626c6520666f722073616c652c20696e2065787472656d656c7920676f6f6420636f6e646974696f6e2e"), hex_text("57616e7465643a206d6f756e7461696e2062696b652077697468206174206c656173742032312067656172732e")))
+    print("sd_extra_word ", r_sorensen_dice(hex_text("7468697320686173206f6e6520657874726120776f7264"), hex_text("7468697320686173206f6e6520776f7264")))
+    print("sd_doc_feris ", r_sorensen_dice(hex_text("6665726973"), hex_text("666572726973")))
+    print("sd_nbsp ", r_sorensen_dice(hex_text("61c2a062"), hex_text("6162")))
+    print("sd_ideographic ", r_sorensen_dice(hex_text("61e3808062"), hex_text("6162")))
+    print("sd_ctrl_not_space ", r_sorensen_dice(hex_text("611c62"), hex_text("6162")))
+    // expected value written from the definition (not from the reference program)
+    print("new_osa_invalid_vs_empty ", r_osa_distance(hex_text("e09fbf"), hex_text("")))
+    print("new_sorensen_space_equal ", r_sorensen_dice(hex_text("e280af6220"), hex_text("62e280af20")))
+    print("new_sorensen_byte_lengths ", r_sorensen_dice(hex_text("e0a080c480"), hex_text("f0908080e0a080c480")))
+    print("new_damerau_transposition ", r_damerau_levenshtein(hex_text("61616220"), hex_text("626361")))
+    print("new_jaro_no_zero ", r_jaro(hex_text("7466"), hex_text("66")))
+    // expected value written from the definition (not from the reference program)
+    print("edge_hamming_invalid_byte ", r_hamming(hex_text("ff"), hex_text("41")))
+    // expected value written from the definition (not from the reference program)
+    print("edge_lev_invalid_byte ", r_levenshtein(hex_text("ff"), hex_text("41")))
+    // expected value written from the definition (not from the reference program)
+    print("edge_lev_invalid_same ", r_levenshtein(hex_text("ffff"), hex_text("ffff")))
+    // expected value written from the definition (not from the reference program)
+    print("edge_sorensen_invalid_same ", r_sorensen_dice(hex_text("ffff"), hex_text("ffff")))
+    // expected value written from the definition (not from the reference program)
+    print("edge_sorensen_invalid_diff ", r_sorensen_dice(hex_text("ffff"), hex_text("fffe")))
+    // expected value written from the definition (not from the reference program)
+    print("edge_jaro_invalid_same ", r_jaro(hex_text("ff"), hex_text("ff")))
+    // expected value written from the definition (not from the reference program)
+    print("edge_damerau_invalid_swap ", r_damerau_levenshtein(hex_text("ff41"), hex_text("41ff")))
+    // expected value written from the definition (not from the reference program)
+    print("big_hamming_100k ", r_hamming(big_a(100000, 0), big_a(100000, 1)))
+    // expected value written from the definition (not from the reference program)
+    print("big_sorensen_100k ", r_sorensen_dice(big_a(100000, 0), big_a(100000, 1)))
+}

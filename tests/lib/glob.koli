@@ -1,0 +1,165 @@
+use glob
+use hex
+
+// Tests of the library: vectors of the original crate's test suite and edge cases.
+// The expected output is the .out file next to this one, taken from the original crates.
+
+// Decodes hex text into a string; an error is not expected in these tests.
+fn hex_text(h: str) -> str {
+    return hex.decode(h) else "?"
+}
+
+// A string of n bytes of 'a', and that string with its last byte changed (mode 1 = 'b').
+fn big_a(n: i64, mode: i64) -> str {
+    var s = ""
+    for i in 0..n {
+        s = s + "a"
+    }
+    if mode == 1 {
+        s = slice(s, 0, n - 1) + "b"
+    }
+    return s
+}
+
+// Matches the glob pattern p against s; a syntax error gives "err " and its message.
+fn g_match(p: str, s: str, cs: bool, ls: bool, ld: bool) -> str {
+    let pat = glob.parse(p) else err {
+        return "err " + err
+    }
+    let o = glob.Options(case_sensitive: cs, literal_separator: ls, literal_leading_dot: ld)
+    if glob.matches_with(pat, s, o) {
+        return "true"
+    }
+    return "false"
+}
+
+fn main() {
+    print("glob_from_str ", g_match(hex_text("612a62"), hex_text("615f62"), true, false, false))
+    print("glob_from_str_err ", g_match(hex_text("612f2a2a62"), hex_text(""), true, false, false))
+    print("glob_err_wild_1 ", g_match(hex_text("612f2a2a62"), hex_text(""), true, false, false))
+    print("glob_err_wild_2 ", g_match(hex_text("612f62632a2a"), hex_text(""), true, false, false))
+    print("glob_err_wild_3 ", g_match(hex_text("612f2a2a2a2a2a"), hex_text(""), true, false, false))
+    print("glob_err_wild_4 ", g_match(hex_text("612f622a2a632a2a64"), hex_text(""), true, false, false))
+    print("glob_err_wild_5 ", g_match(hex_text("612a2a62"), hex_text(""), true, false, false))
+    print("glob_err_br_1 ", g_match(hex_text("6162635b646566"), hex_text(""), true, false, false))
+    print("glob_err_br_2 ", g_match(hex_text("6162635b21646566"), hex_text(""), true, false, false))
+    print("glob_err_br_3 ", g_match(hex_text("6162635b"), hex_text(""), true, false, false))
+    print("glob_err_br_4 ", g_match(hex_text("6162635b21"), hex_text(""), true, false, false))
+    print("glob_err_br_5 ", g_match(hex_text("6162635b64"), hex_text(""), true, false, false))
+    print("glob_err_br_6 ", g_match(hex_text("6162635b2164"), hex_text(""), true, false, false))
+    print("glob_err_br_7 ", g_match(hex_text("6162635b5d"), hex_text(""), true, false, false))
+    print("glob_err_br_8 ", g_match(hex_text("6162635b215d"), hex_text(""), true, false, false))
+    print("glob_w1 ", g_match(hex_text("612a62"), hex_text("615f62"), true, false, false))
+    print("glob_w2 ", g_match(hex_text("612a622a63"), hex_text("616263"), true, false, false))
+    print("glob_w3 ", g_match(hex_text("612a622a63"), hex_text("61626364"), true, false, false))
+    print("glob_w4 ", g_match(hex_text("612a622a63"), hex_text("615f625f63"), true, false, false))
+    print("glob_w5 ", g_match(hex_text("612a622a63"), hex_text("615f5f5f625f5f5f63"), true, false, false))
+    print("glob_w6 ", g_match(hex_text("6162632a6162632a616263"), hex_text("616263616263616263616263616263616263616263"), true, false, false))
+    print("glob_w7 ", g_match(hex_text("6162632a6162632a616263"), hex_text("61626361626361626361626361626361626361626361"), true, false, false))
+    print("glob_w8 ", g_match(hex_text("612a612a612a612a612a612a612a612a61"), hex_text("61616161616161616161616161616161616161616161616161616161616161"), true, false, false))
+    print("glob_w9 ", g_match(hex_text("612a625b78797a5d632a64"), hex_text("6162786364627863646464"), true, false, false))
+    print("glob_r1 ", g_match(hex_text("736f6d652f2a2a2f6e6565646c652e747874"), hex_text("736f6d652f6e6565646c652e747874"), true, false, false))
+    print("glob_r2 ", g_match(hex_text("736f6d652f2a2a2f6e6565646c652e747874"), hex_text("736f6d652f6f6e652f74776f2f6e6565646c652e747874"), true, false, false))
+    print("glob_r3 ", g_match(hex_text("736f6d652f2a2a2f6e6565646c652e747874"), hex_text("736f6d652f6f746865722f6e6f74746869732e747874"), true, false, false))
+    print("glob_r4 ", g_match(hex_text("2a2a"), hex_text("6162636465"), true, false, false))
+    print("glob_r5 ", g_match(hex_text("2a2a"), hex_text(""), true, false, false))
+    print("glob_r6 ", g_match(hex_text("2a2a"), hex_text("2e61736466"), true, false, false))
+    print("glob_r7 ", g_match(hex_text("2a2a"), hex_text("2f782f2e61736466"), true, false, false))
+    print("glob_r8 ", g_match(hex_text("736f6d652f2a2a2f2a2a2f6e6565646c652e747874"), hex_text("736f6d652f6f6e652f6e6565646c652e747874"), true, false, false))
+    print("glob_r9 ", g_match(hex_text("2a2a2f74657374"), hex_text("74657374"), true, false, false))
+    print("glob_r10 ", g_match(hex_text("2a2a2f74657374"), hex_text("6f6e652f74776f2f74657374"), true, false, false))
+    print("glob_r11 ", g_match(hex_text("2f2a2a2f74657374"), hex_text("2f74657374"), true, false, false))
+    print("glob_r12 ", g_match(hex_text("2f2a2a2f74657374"), hex_text("2f6f6e652f6e6f7474686973"), true, false, false))
+    print("glob_r13 ", g_match(hex_text("2a2a2f2e2a"), hex_text("61622e63"), true, false, false))
+    print("glob_r14 ", g_match(hex_text("2a2a2f2e2a"), hex_text("6162632f2e616263"), true, false, false))
+    print("glob_r15 ", g_match(hex_text("2a2a2f2e2a"), hex_text("6162632f61622e63"), true, false, false))
+    print("glob_star_hello_1 ", g_match(hex_text("2a68656c6c6f2e747874"), hex_text("6761726574685f736179735f68656c6c6f2e747874"), true, false, false))
+    print("glob_star_hello_2 ", g_match(hex_text("2a68656c6c6f2e747874"), hex_text("68656c6c6f2e7478742d616e642d7468656e2d736f6d65"), true, false, false))
+    print("glob_star_hello_3 ", g_match(hex_text("2a68656c6c6f2e747874"), hex_text("736f6d655c706174685c746f5c68656c6c6f2e747874"), true, false, false))
+    print("glob_dir_1 ", g_match(hex_text("2a736f6d652f706174682f746f2f68656c6c6f2e747874"), hex_text("612f6269676765722f736f6d652f706174682f746f2f68656c6c6f2e747874"), true, false, false))
+    print("glob_dir_2 ", g_match(hex_text("2a736f6d652f706174682f746f2f68656c6c6f2e747874"), hex_text("736f6d652f706174682f746f2f68656c6c6f2e7478742d616e642d7468656e2d736f6d65"), true, false, false))
+    print("glob_cls_1 ", g_match(hex_text("615b302d395d62"), hex_text("613762"), true, false, false))
+    print("glob_cls_2 ", g_match(hex_text("615b302d395d62"), hex_text("615f62"), true, false, false))
+    print("glob_cls_3 ", g_match(hex_text("615b21302d395d62"), hex_text("615f62"), true, false, false))
+    print("glob_cls_4 ", g_match(hex_text("615b21302d395d62"), hex_text("613362"), true, false, false))
+    print("glob_cls_5 ", g_match(hex_text("5b612d7a3132335d"), hex_text("71"), true, false, false))
+    print("glob_cls_6 ", g_match(hex_text("5b31612d7a32335d"), hex_text("32"), true, false, false))
+    print("glob_cls_7 ", g_match(hex_text("5b313233612d7a5d"), hex_text("7a"), true, false, false))
+    print("glob_cls_8 ", g_match(hex_text("5b6162632d5d"), hex_text("2d"), true, false, false))
+    print("glob_cls_9 ", g_match(hex_text("5b2d6162635d"), hex_text("62"), true, false, false))
+    print("glob_cls_10 ", g_match(hex_text("5b612d632d5d"), hex_text("64"), true, false, false))
+    print("glob_cls_11 ", g_match(hex_text("5b322d315d"), hex_text("31"), true, false, false))
+    print("glob_cls_12 ", g_match(hex_text("5b2d5d"), hex_text("2d"), true, false, false))
+    print("glob_cls_13 ", g_match(hex_text("5b212d5d"), hex_text("2d"), true, false, false))
+    print("glob_cls_14 ", g_match(hex_text("5b5d5d"), hex_text("5d"), true, false, false))
+    print("glob_cls_15 ", g_match(hex_text("5b215d5d"), hex_text("5d"), true, false, false))
+    print("glob_cls_16 ", g_match(hex_text("5b215d5d"), hex_text("61"), true, false, false))
+    print("glob_cls_17 ", g_match(hex_text("5b612d7a5d"), hex_text("4d"), true, false, false))
+    print("glob_cls_18 ", g_match(hex_text("5bc3a92dc3b65d"), hex_text("c3a4"), true, false, false))
+    print("glob_ci_1 ", g_match(hex_text("61426344654667"), hex_text("61426344654667"), false, false, false))
+    print("glob_ci_2 ", g_match(hex_text("61426344654667"), hex_text("61626364656667"), false, false, false))
+    print("glob_ci_3 ", g_match(hex_text("61426344654667"), hex_text("41424344454647"), false, false, false))
+    print("glob_ci_4 ", g_match(hex_text("61426344654667"), hex_text("41624364456647"), false, false, false))
+    print("glob_ci_5 ", g_match(hex_text("61426344654667"), hex_text("41624364456647"), true, false, false))
+    print("glob_ci_range_1 ", g_match(hex_text("5b615d"), hex_text("61"), false, false, false))
+    print("glob_ci_range_2 ", g_match(hex_text("5b615d"), hex_text("41"), false, false, false))
+    print("glob_ci_range_3 ", g_match(hex_text("5b615d"), hex_text("41"), true, false, false))
+    print("glob_ci_range_4 ", g_match(hex_text("5b21615d"), hex_text("61"), false, false, false))
+    print("glob_ci_range_5 ", g_match(hex_text("5b21615d"), hex_text("41"), false, false, false))
+    print("glob_ci_range_6 ", g_match(hex_text("5b21615d"), hex_text("41"), true, false, false))
+    print("glob_ci_range_7 ", g_match(hex_text("5b612d7a3132335d"), hex_text("51"), false, false, false))
+    print("glob_ci_range_8 ", g_match(hex_text("5b612d7a3132335d"), hex_text("51"), true, false, false))
+    print("glob_ls_1 ", g_match(hex_text("6162632f646566"), hex_text("6162632f646566"), true, true, false))
+    print("glob_ls_2 ", g_match(hex_text("6162633f646566"), hex_text("6162632f646566"), true, true, false))
+    print("glob_ls_3 ", g_match(hex_text("6162632a646566"), hex_text("6162632f646566"), true, true, false))
+    print("glob_ls_4 ", g_match(hex_text("6162635b2f5d646566"), hex_text("6162632f646566"), true, true, false))
+    print("glob_ls_5 ", g_match(hex_text("6162632f646566"), hex_text("6162632f646566"), true, false, false))
+    print("glob_ls_6 ", g_match(hex_text("6162633f646566"), hex_text("6162632f646566"), true, false, false))
+    print("glob_ls_7 ", g_match(hex_text("6162632a646566"), hex_text("6162632f646566"), true, false, false))
+    print("glob_ls_8 ", g_match(hex_text("6162635b2f5d646566"), hex_text("6162632f646566"), true, false, false))
+    print("glob_ld_1 ", g_match(hex_text("2a2e747874"), hex_text("2e68656c6c6f2e747874"), true, false, false))
+    print("glob_ld_2 ", g_match(hex_text("2a2e747874"), hex_text("2e68656c6c6f2e747874"), true, false, true))
+    print("glob_ld_3 ", g_match(hex_text("2e2a2e2a"), hex_text("2e68656c6c6f2e747874"), true, false, false))
+    print("glob_ld_4 ", g_match(hex_text("2e2a2e2a"), hex_text("2e68656c6c6f2e747874"), true, false, true))
+    print("glob_ld_5 ", g_match(hex_text("6161612f6262622f2a"), hex_text("6161612f6262622f2e636363"), true, false, false))
+    print("glob_ld_6 ", g_match(hex_text("6161612f6262622f2a"), hex_text("6161612f6262622f2e636363"), true, false, true))
+    print("glob_ld_7 ", g_match(hex_text("6161612f6262622f2a"), hex_text("6161612f6262622f632e632e632e"), true, false, true))
+    print("glob_ld_8 ", g_match(hex_text("6161612f6262622f2e2a"), hex_text("6161612f6262622f2e636363"), true, false, true))
+    print("glob_ld_9 ", g_match(hex_text("6161612f3f626262"), hex_text("6161612f2e626262"), true, false, true))
+    print("glob_ld_10 ", g_match(hex_text("6161612f5b2e5d626262"), hex_text("6161612f2e626262"), true, false, true))
+    print("glob_ld_11 ", g_match(hex_text("2a2a2f2a"), hex_text("2e626262"), true, false, false))
+    print("glob_ld_12 ", g_match(hex_text("2a2a2f2a"), hex_text("2e626262"), true, false, true))
+    print("glob_matches_path ", g_match(hex_text("612f62"), hex_text("612f62"), true, false, false))
+    print("glob_escape_1 ", glob.escape(hex_text("5f5b5f5d5f3f5f2a5f215f")))
+    print("glob_escape_roundtrip ", g_match(hex_text("5f5b5b5d5f5b5d5d5f5b3f5d5f5b2a5d5f215f"), hex_text("5f5b5f5d5f3f5f2a5f215f"), true, false, false))
+    print("glob_pattern_with_bang ", g_match(hex_text("2161"), hex_text("2161"), true, false, false))
+    print("glob_unicode_star ", g_match(hex_text("2ae9a699"), hex_text("6162e9a699"), true, false, false))
+    print("glob_trailing_star ", g_match(hex_text("612a"), hex_text("61"), true, false, false))
+    print("glob_empty_pattern ", g_match(hex_text(""), hex_text(""), true, false, false))
+    print("glob_empty_pattern_text ", g_match(hex_text(""), hex_text("78"), true, false, false))
+    print("new_range_ci_or ", g_match(hex_text("5b21302d415d3f"), hex_text("5b60"), false, true, false))
+    print("new_except_sep ", g_match(hex_text("5b21615d"), hex_text("2f"), true, true, false))
+    print("new_except_sep_in_path ", g_match(hex_text("615b21785d62"), hex_text("612f62"), true, true, false))
+    print("new_except_dot ", g_match(hex_text("5b21615d62"), hex_text("2e62"), true, false, true))
+    print("new_except_nodot_ok ", g_match(hex_text("5b21615d62"), hex_text("7862"), true, false, true))
+    print("new_dot_after_char ", g_match(hex_text("613f62"), hex_text("612e62"), true, false, true))
+    print("new_dot_after_sep ", g_match(hex_text("612f3f626262"), hex_text("612f2e626262"), true, false, true))
+    print("new_dot_after_sep_ok ", g_match(hex_text("612f3f626262"), hex_text("612f78626262"), true, false, true))
+    print("glob_rr_1 ", g_match(hex_text("736f6d652f2a2a2f6e6565646c652e747874"), hex_text("736f6d652f6f6e652f6e6565646c652e747874"), true, false, false))
+    print("glob_rr_2 ", g_match(hex_text("736f6d652f2a2a2f6e6565646c652e747874"), hex_text("736f6d652f6f746865722f6e6565646c652e747874"), true, false, false))
+    print("glob_rr_3 ", g_match(hex_text("2a2a2f74657374"), hex_text("6f6e652f74657374"), true, false, false))
+    print("glob_rr_4 ", g_match(hex_text("2a2a2f74657374"), hex_text("74657374"), true, false, false))
+    print("glob_rr_5 ", g_match(hex_text("2f2a2a2f74657374"), hex_text("2f6f6e652f74776f2f74657374"), true, false, false))
+    print("glob_rr_6 ", g_match(hex_text("2f2a2a2f74657374"), hex_text("2f6f6e652f74657374"), true, false, false))
+    print("glob_rr_7 ", g_match(hex_text("2f2a2a2f74657374"), hex_text("2f6e6f7474686973"), true, false, false))
+    print("glob_rr_8 ", g_match(hex_text("2a2a2f2e2a"), hex_text("2e616263"), true, false, false))
+    print("glob_rr_9 ", g_match(hex_text("736f6d652f2a2a2f2a2a2f6e6565646c652e747874"), hex_text("736f6d652f6f746865722f6e6565646c652e747874"), true, false, false))
+    // expected value written from the definition (not from the reference program)
+    print("edge_glob_invalid_text_star ", g_match(hex_text("2a"), hex_text("ffff"), true, false, false))
+    // expected value written from the definition (not from the reference program)
+    print("edge_glob_invalid_text_lit ", g_match(hex_text("61"), hex_text("ff"), true, false, false))
+    // expected value written from the definition (not from the reference program)
+    print("big_glob_star_match_100k ", g_match("*b", big_a(100000, 0) + "b", true, false, false))
+    // expected value written from the definition (not from the reference program)
+    print("big_glob_star_nomatch_100k ", g_match("*b", big_a(100000, 0), true, false, false))
+}

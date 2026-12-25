@@ -682,6 +682,46 @@ fn huge(engine: Engine) {
     clean(&[&dir, &empty]);
 }
 
+/// Un `main` lunghissimo e senza cicli passa da LLVM senza ottimizzazioni: il codice è
+/// diverso da quello di ogni altra prova, e deve collegarsi e dare lo stesso output.
+#[test]
+fn huge_main() {
+    let body: String = (0..900)
+        .map(|i| match i % 3 {
+            0 => format!("    print(n * {i}, \" \", name(n + {i}))\n"),
+            1 => format!(
+                "    push(mut a, n + {i})\n    print(a[{}], \" \", x * 1.5)\n",
+                i / 3
+            ),
+            _ => format!(
+                "    s = s + name(a[{}])\n    print(len(s), slice(s, 0, 3))\n",
+                i / 3
+            ),
+        })
+        .collect();
+    let program = format!(
+        "fn name(n: i64) -> str {{\n    return \"name \" + to_str(n)\n}}\n\nfn main() {{\n    \
+         let n = len(read_input())\n    let x = to_f64(n)\n    var a: [i64] = []\n    \
+         var s = \"\"\n{body}    print(a[n * 1000])\n}}\n"
+    );
+    let (dir, empty) = (fresh("main lungo"), fresh("vuota main lungo"));
+    let file = source(&dir, "lungo.koli", &program);
+    let mut run = Command::new(env!("CARGO_BIN_EXE_koli"));
+    run.args(["run", str_of(&file)]);
+    let want = deadline(run, b"abc", "run del main lungo");
+    assert_eq!(want.status.code(), Some(101), "{}", text(&want.stderr));
+    let mut engines = vec![Engine::Fast];
+    engines.extend(llvm_available().then_some(Engine::Llvm));
+    for engine in engines {
+        let exe = file.with_extension(EXE);
+        build(&file, &exe, engine);
+        let got = deadline(bare(&exe, &empty), b"abc", "main lungo");
+        assert_eq!(got.status.code(), Some(101), "{}", text(&got.stderr));
+        assert!(got.stdout == want.stdout, "output diverso");
+    }
+    clean(&[&dir, &empty]);
+}
+
 /// Ciò che esiste solo nell'eseguibile di Linux.
 #[cfg(unix)]
 mod linux {

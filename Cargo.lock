@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "koli"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "cranelift",
  "cranelift-jit",

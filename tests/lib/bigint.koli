@@ -1,0 +1,482 @@
+use bigint
+use text
+
+// Literal of a decimal text, as the tests write them.
+fn num(s: str) -> bigint.Big {
+    let x = bigint.parse(s) else { panic("bad literal") }
+    return x
+}
+
+fn hnum(s: str) -> bigint.Big {
+    let x = bigint.parse_radix(s, 16) else { panic("bad hex literal") }
+    return x
+}
+
+fn eqb(x: bigint.Big, y: bigint.Big) -> bool {
+    return bigint.compare(x, y) == 0
+}
+
+fn lt_abs(x: bigint.Big, y: bigint.Big) -> bool {
+    return bigint.compare(bigint.absolute(x), bigint.absolute(y)) < 0
+}
+
+fn le_abs(x: bigint.Big, y: bigint.Big) -> bool {
+    return bigint.compare(bigint.absolute(x), bigint.absolute(y)) <= 0
+}
+
+// The remainder is zero or has the sign of a.
+fn rem_sign_ok(r: bigint.Big, a: bigint.Big) -> bool {
+    return len(r.digits) == 0 or r.negative == a.negative
+}
+
+// The remainder is zero or has the sign of b.
+fn mod_sign_ok(m: bigint.Big, b: bigint.Big) -> bool {
+    return len(m.digits) == 0 or m.negative == b.negative
+}
+
+fn parses_to(s: str, want: str) -> bool {
+    let x = bigint.parse(s) else { return want == "none" }
+    return bigint.to_text(x) == want
+}
+
+fn radix_is(s: str, r: i64, want: str) -> bool {
+    let x = bigint.parse_radix(s, r) else { return want == "none" }
+    return bigint.to_text(x) == want
+}
+
+fn radix_roundtrip(s: str, r: i64, v: str) -> bool {
+    let x = bigint.parse_radix(s, r) else { return false }
+    return eqb(x, num(v))
+}
+
+fn all_radix_ok(v: bigint.Big, r: i64) -> bool {
+    let s = bigint.to_text_radix(v, r)
+    let x = bigint.parse_radix(s, r) else { return false }
+    let y = bigint.parse_radix(text.upper(s), r) else { return false }
+    return eqb(x, v) and eqb(y, v)
+}
+
+// check_sub of test_div_rem: q and r as the test gives them, with a, b.
+fn divrem_check(a: bigint.Big, b: bigint.Big, q: bigint.Big, r: bigint.Big) -> bool {
+    if not rem_sign_ok(r, a) { return false }
+    if not le_abs(r, b) { return false }
+    if not eqb(a, bigint.add(bigint.multiply(b, q), r)) { return false }
+    if not eqb(bigint.divide(a, b), q) { return false }
+    return eqb(bigint.remainder(a, b), r)
+}
+
+// check of test_div_rem (four sign variants).
+fn divrem_all(a: bigint.Big, b: bigint.Big, q: bigint.Big, r: bigint.Big) -> bool {
+    return divrem_check(a, b, q, r) and divrem_check(a, bigint.negate(b), bigint.negate(q), r) and divrem_check(bigint.negate(a), b, bigint.negate(q), bigint.negate(r)) and divrem_check(bigint.negate(a), bigint.negate(b), q, bigint.negate(r))
+}
+
+// check_sub of test_div_mod_floor.
+fn floor_check(a: bigint.Big, b: bigint.Big, d: bigint.Big, m: bigint.Big) -> bool {
+    if not eqb(bigint.div_floor(a, b), d) { return false }
+    if not eqb(bigint.mod_floor(a, b), m) { return false }
+    if not mod_sign_ok(m, b) { return false }
+    if not le_abs(m, b) { return false }
+    return eqb(a, bigint.add(bigint.multiply(b, d), m))
+}
+
+// check of test_div_mod_floor.
+fn floor_all(a: bigint.Big, b: bigint.Big, d: bigint.Big, m: bigint.Big) -> bool {
+    let one = bigint.from_i64(1)
+    if len(m.digits) == 0 {
+        return floor_check(a, b, d, m) and floor_check(a, bigint.negate(b), bigint.negate(d), m) and floor_check(bigint.negate(a), b, bigint.negate(d), m) and floor_check(bigint.negate(a), bigint.negate(b), d, m)
+    }
+    return floor_check(a, b, d, m) and floor_check(a, bigint.negate(b), bigint.subtract(bigint.negate(d), one), bigint.subtract(m, b)) and floor_check(bigint.negate(a), b, bigint.subtract(bigint.negate(d), one), bigint.subtract(b, m)) and floor_check(bigint.negate(a), bigint.negate(b), d, bigint.negate(m))
+}
+
+// BigInt::modpow checks of test_modpow (check_modpow in the crate).
+fn modpow_check(b: bigint.Big, e: bigint.Big, m: bigint.Big, r: bigint.Big) -> bool {
+    if not eqb(bigint.mod_pow(b, e, m), r) { return false }
+    let even_m = bigint.shift_left(m, 1)
+    let even_mp = bigint.mod_pow(b, e, even_m)
+    if not lt_abs(even_mp, even_m) { return false }
+    if not eqb(bigint.mod_floor(even_mp, m), r) { return false }
+    return eqb(bigint.mod_pow(b, bigint.from_i64(1), m), bigint.mod_floor(b, m))
+}
+
+fn modpow_all(b: bigint.Big, e: bigint.Big, m: bigint.Big, r: bigint.Big) -> bool {
+    let two = bigint.from_i64(2)
+    let odd = eqb(bigint.mod_floor(e, two), bigint.from_i64(1))
+    var neg_b_r = copy(r)
+    if odd { neg_b_r = bigint.mod_floor(bigint.negate(r), m) }
+    let neg_m_r = bigint.mod_floor(r, bigint.negate(m))
+    let neg_bm_r = bigint.mod_floor(neg_b_r, bigint.negate(m))
+    return modpow_check(b, e, m, r) and modpow_check(bigint.negate(b), e, m, neg_b_r) and modpow_check(b, e, bigint.negate(m), neg_m_r) and modpow_check(bigint.negate(b), e, bigint.negate(m), neg_bm_r)
+}
+
+// Unsigned modpow checks of the biguint tests (check_modpow::<T>).
+fn uint_modpow_check(b: bigint.Big, e: bigint.Big, m: bigint.Big, r: bigint.Big) -> bool {
+    if not eqb(bigint.mod_pow(b, e, m), r) { return false }
+    let even_m = bigint.shift_left(m, 1)
+    let even_mp = bigint.mod_pow(b, e, even_m)
+    if not lt_abs(even_mp, even_m) { return false }
+    return eqb(bigint.mod_floor(even_mp, m), r)
+}
+
+fn show_i64(s: str) -> str {
+    let x = bigint.parse(s) else { return "parse error" }
+    let v = bigint.as_i64(x) else { return "none" }
+    return to_str(v)
+}
+
+fn parsed(s: str) -> bigint.Big {
+    let x = bigint.parse(s) else { panic("bad literal") }
+    return x
+}
+
+fn parsed_radix(s: str, r: i64) -> bigint.Big {
+    let x = bigint.parse_radix(s, r) else { panic("bad radix literal") }
+    return x
+}fn sec_add() {
+    print(eqb(bigint.add(num("0"), num("0")), num("0")))
+    print(eqb(bigint.add(num("0"), num("0")), num("0")))
+    print(eqb(bigint.subtract(num("0"), num("0")), num("0")))
+    print(eqb(bigint.add(num("1"), num("0")), num("1")))
+    print(eqb(bigint.subtract(num("1"), num("0")), num("1")))
+    print(eqb(bigint.subtract(num("-1"), num("0")), num("-1")))
+    print(eqb(bigint.add(num("1"), num("-2")), num("-1")))
+    print(eqb(bigint.subtract(num("-1"), num("1")), num("-2")))
+    print(eqb(bigint.add(num("1"), num("4294967297")), num("4294967298")))
+    print(eqb(bigint.add(num("-1"), num("-4294967297")), num("-4294967298")))
+    print(eqb(bigint.subtract(num("4294967297"), num("-1")), num("4294967298")))
+    print(eqb(bigint.add(num("4294967296"), num("-1")), num("4294967295")))
+    print(eqb(bigint.subtract(num("4294967296"), num("1")), num("4294967295")))
+    print(eqb(bigint.subtract(num("-4294967296"), num("-1")), num("-4294967295")))
+    print(eqb(bigint.add(num("1"), num("-18446744073709551616")), num("-18446744073709551615")))
+    print(eqb(bigint.subtract(num("-18446744073709551615"), num("1")), num("-18446744073709551616")))
+    print(eqb(bigint.add(num("18446744073709551615"), num("18446744073709551615")), num("36893488147419103230")))
+    print(eqb(bigint.add(num("-18446744073709551615"), num("-18446744073709551615")), num("-36893488147419103230")))
+    print(eqb(bigint.subtract(num("18446744073709551615"), num("-18446744073709551615")), num("36893488147419103230")))
+    print(eqb(bigint.add(num("36893488151714070528"), num("-18446744078004518913")), num("18446744073709551615")))
+    print(eqb(bigint.subtract(num("36893488151714070528"), num("18446744078004518913")), num("18446744073709551615")))
+    print(eqb(bigint.subtract(num("-36893488151714070528"), num("-18446744078004518913")), num("-18446744073709551615")))
+    print(eqb(bigint.add(num("18446744082299486210"), num("-36893488151714070529")), num("-18446744069414584319")))
+    print(eqb(bigint.subtract(num("-18446744069414584319"), num("18446744082299486210")), num("-36893488151714070529")))
+    print(eqb(bigint.add(num("79228162551157825749552988161"), num("18446744069414584319")), num("79228162569604569818967572480")))
+    print(eqb(bigint.add(num("-79228162551157825749552988161"), num("-18446744069414584319")), num("-79228162569604569818967572480")))
+    print(eqb(bigint.subtract(num("18446744069414584319"), num("-79228162551157825749552988161")), num("79228162569604569818967572480")))
+}
+
+fn sec_mul() {
+    print(eqb(bigint.multiply(num("0"), num("0")), num("0")))
+    print(eqb(bigint.multiply(num("0"), num("0")), num("0")))
+    print(eqb(bigint.multiply(num("0"), num("1")), num("0")))
+    print(eqb(bigint.multiply(num("-2"), num("0")), num("0")))
+    print(eqb(bigint.multiply(num("1"), num("1")), num("1")))
+    print(eqb(bigint.multiply(num("2"), num("3")), num("6")))
+    print(eqb(bigint.multiply(num("-3"), num("2")), num("-6")))
+    print(eqb(bigint.multiply(num("-1"), num("18446744078004518913")), num("-18446744078004518913")))
+    print(eqb(bigint.multiply(num("-55340232229718589441"), num("-3")), num("166020696689155768323")))
+    print(eqb(bigint.multiply(num("4294967295"), num("18446744078004518913")), num("79228162514264337593543950335")))
+    print(eqb(bigint.multiply(num("55340232229718589441"), num("4294967295")), num("237684487524346268702627332095")))
+    print(eqb(bigint.multiply(num("-4294967295"), num("55340232229718589441")), num("-237684487524346268702627332095")))
+    print(eqb(bigint.multiply(num("-316912650112397582603894390785"), num("4294967295")), num("-1361129467604525691320787348055524376575")))
+    print(eqb(bigint.multiply(num("-4294967295"), num("-4294967295")), num("18446744065119617025")))
+    print(eqb(bigint.multiply(num("4294967295"), num("18446744073709551615")), num("79228162495817593515539431425")))
+    print(eqb(bigint.multiply(num("79228162514264337593543950335"), num("4294967295")), num("340282366841710300949110269833929293825")))
+    print(eqb(bigint.multiply(num("-4294967295"), num("79228162514264337593543950335")), num("-340282366841710300949110269833929293825")))
+    print(eqb(bigint.multiply(num("-340282366920938463463374607431768211455"), num("4294967295")), num("-1461501636990620551282746369252908412219869364225")))
+    print(eqb(bigint.multiply(num("-2147483648"), num("-2")), num("4294967296")))
+    print(eqb(bigint.multiply(num("2"), num("9223372036854775808")), num("18446744073709551616")))
+    print(eqb(bigint.multiply(num("8589934593"), num("55340232229718589441")), num("475368975214713234094410432513")))
+    print(eqb(bigint.multiply(num("-55340232229718589441"), num("8589934593")), num("-475368975214713234094410432513")))
+    print(eqb(bigint.multiply(num("-18446744073709551615"), num("79228162514264337593543950335")), num("-1461501637330902918124456670183571937988679041025")))
+    print(eqb(bigint.multiply(num("-79228162514264337593543950335"), num("-340282366920938463463374607431768211455")), num("26959946667150639794667015086679348306636977796562933536078298087425")))
+    print(eqb(bigint.multiply(num("55340232229718589441"), num("18446744073709551616")), num("1020847100921271715437099241556102086656")))
+    print(eqb(bigint.multiply(num("18446744073709551616"), num("79228162514264337593543950336")), num("1461501637330902918203684832716283019655932542976")))
+    print(eqb(bigint.multiply(num("-79228162514264337593543950336"), num("18446744073709551616")), num("-1461501637330902918203684832716283019655932542976")))
+    print(eqb(num("3"), bigint.add(bigint.multiply(num("1"), num("2")), num("1"))))
+    print(eqb(num("18446744078004518913"), bigint.add(bigint.multiply(num("9223372039002259456"), num("2")), num("1"))))
+    print(eqb(num("18446744073709551615"), bigint.add(bigint.multiply(num("4294967298"), num("4294967294")), num("3"))))
+}
+
+fn sec_divrem() {
+    print(divrem_all(num("0"), num("1"), num("0"), bigint.from_i64(0)))
+    print(divrem_all(num("1"), num("1"), num("1"), bigint.from_i64(0)))
+    print(divrem_all(num("6"), num("2"), num("3"), bigint.from_i64(0)))
+    print(divrem_all(num("18446744078004518913"), num("1"), num("18446744078004518913"), bigint.from_i64(0)))
+    print(divrem_all(num("166020696689155768323"), num("55340232229718589441"), num("3"), bigint.from_i64(0)))
+    print(divrem_all(num("79228162514264337593543950335"), num("18446744078004518913"), num("4294967295"), bigint.from_i64(0)))
+    print(divrem_all(num("237684487524346268702627332095"), num("55340232229718589441"), num("4294967295"), bigint.from_i64(0)))
+    print(divrem_all(num("1361129467604525691320787348055524376575"), num("316912650112397582603894390785"), num("4294967295"), bigint.from_i64(0)))
+    print(divrem_all(num("18446744065119617025"), num("4294967295"), num("4294967295"), bigint.from_i64(0)))
+    print(divrem_all(num("79228162495817593515539431425"), num("18446744073709551615"), num("4294967295"), bigint.from_i64(0)))
+    print(divrem_all(num("340282366841710300949110269833929293825"), num("79228162514264337593543950335"), num("4294967295"), bigint.from_i64(0)))
+    print(divrem_all(num("1461501636990620551282746369252908412219869364225"), num("340282366920938463463374607431768211455"), num("4294967295"), bigint.from_i64(0)))
+    print(divrem_all(num("4294967296"), num("2147483648"), num("2"), bigint.from_i64(0)))
+    print(divrem_all(num("18446744073709551616"), num("9223372036854775808"), num("2"), bigint.from_i64(0)))
+    print(divrem_all(num("475368975214713234094410432513"), num("8589934593"), num("55340232229718589441"), bigint.from_i64(0)))
+    print(divrem_all(num("1461501637330902918124456670183571937988679041025"), num("18446744073709551615"), num("79228162514264337593543950335"), bigint.from_i64(0)))
+    print(divrem_all(num("26959946667150639794667015086679348306636977796562933536078298087425"), num("79228162514264337593543950335"), num("340282366920938463463374607431768211455"), bigint.from_i64(0)))
+    print(divrem_all(num("1020847100921271715437099241556102086656"), num("18446744073709551616"), num("55340232229718589441"), bigint.from_i64(0)))
+    print(divrem_all(num("1461501637330902918203684832716283019655932542976"), num("18446744073709551616"), num("79228162514264337593543950336"), bigint.from_i64(0)))
+    print(divrem_all(num("1"), num("2"), num("0"), num("1")))
+    print(divrem_all(num("4294967297"), num("2"), num("2147483648"), num("1")))
+    print(divrem_all(num("4294967296"), num("4294967295"), num("1"), num("1")))
+}
+
+fn sec_floor() {
+    print(floor_all(num("0"), num("1"), num("0"), bigint.from_i64(0)))
+    print(floor_all(num("1"), num("1"), num("1"), bigint.from_i64(0)))
+    print(floor_all(num("6"), num("2"), num("3"), bigint.from_i64(0)))
+    print(floor_all(num("18446744078004518913"), num("1"), num("18446744078004518913"), bigint.from_i64(0)))
+    print(floor_all(num("166020696689155768323"), num("55340232229718589441"), num("3"), bigint.from_i64(0)))
+    print(floor_all(num("79228162514264337593543950335"), num("18446744078004518913"), num("4294967295"), bigint.from_i64(0)))
+    print(floor_all(num("237684487524346268702627332095"), num("55340232229718589441"), num("4294967295"), bigint.from_i64(0)))
+    print(floor_all(num("1361129467604525691320787348055524376575"), num("316912650112397582603894390785"), num("4294967295"), bigint.from_i64(0)))
+    print(floor_all(num("18446744065119617025"), num("4294967295"), num("4294967295"), bigint.from_i64(0)))
+    print(floor_all(num("79228162495817593515539431425"), num("18446744073709551615"), num("4294967295"), bigint.from_i64(0)))
+    print(floor_all(num("340282366841710300949110269833929293825"), num("79228162514264337593543950335"), num("4294967295"), bigint.from_i64(0)))
+    print(floor_all(num("1461501636990620551282746369252908412219869364225"), num("340282366920938463463374607431768211455"), num("4294967295"), bigint.from_i64(0)))
+    print(floor_all(num("4294967296"), num("2147483648"), num("2"), bigint.from_i64(0)))
+    print(floor_all(num("18446744073709551616"), num("9223372036854775808"), num("2"), bigint.from_i64(0)))
+    print(floor_all(num("475368975214713234094410432513"), num("8589934593"), num("55340232229718589441"), bigint.from_i64(0)))
+    print(floor_all(num("1461501637330902918124456670183571937988679041025"), num("18446744073709551615"), num("79228162514264337593543950335"), bigint.from_i64(0)))
+    print(floor_all(num("26959946667150639794667015086679348306636977796562933536078298087425"), num("79228162514264337593543950335"), num("340282366920938463463374607431768211455"), bigint.from_i64(0)))
+    print(floor_all(num("1020847100921271715437099241556102086656"), num("18446744073709551616"), num("55340232229718589441"), bigint.from_i64(0)))
+    print(floor_all(num("1461501637330902918203684832716283019655932542976"), num("18446744073709551616"), num("79228162514264337593543950336"), bigint.from_i64(0)))
+    print(floor_all(num("1"), num("2"), num("0"), num("1")))
+    print(floor_all(num("4294967297"), num("2"), num("2147483648"), num("1")))
+    print(floor_all(num("4294967296"), num("4294967295"), num("1"), num("1")))
+}
+
+fn sec_parse() {
+    print(parses_to("10", "10"))
+    print(parses_to("1", "1"))
+    print(parses_to("0", "0"))
+    print(parses_to("-1", "-1"))
+    print(parses_to("-10", "-10"))
+    print(parses_to("+10", "10"))
+    print(parses_to("--7", "none"))
+    print(parses_to("++5", "none"))
+    print(parses_to("+-9", "none"))
+    print(parses_to("-+3", "none"))
+    print(parses_to("Z", "none"))
+    print(parses_to("_", "none"))
+    print(parses_to("1000000000000000000000000000000000000", "1000000000000000000000000000000000000"))
+}
+
+fn sec_shr() {
+    print(eqb(bigint.shift_right(num("-1"), 1), num("-1")))
+    print(eqb(bigint.shift_right(num("-2"), 1), num("-1")))
+    print(eqb(bigint.shift_right(num("-3"), 1), num("-2")))
+    print(eqb(bigint.shift_right(num("-3"), 2), num("-1")))
+}
+
+fn sec_pow() {
+    print(eqb(bigint.power(num("2"), 0), num("1")))
+    print(eqb(bigint.power(num("2"), 1), num("2")))
+    print(eqb(bigint.power(num("2"), 2), num("4")))
+    print(eqb(bigint.power(num("2"), 3), num("8")))
+    print(eqb(bigint.power(num("2"), 10), num("1024")))
+    print(eqb(bigint.power(num("2"), 11), num("2048")))
+    print(eqb(bigint.power(num("-2"), 0), num("1")))
+    print(eqb(bigint.power(num("-2"), 1), num("-2")))
+    print(eqb(bigint.power(num("-2"), 2), num("4")))
+    print(eqb(bigint.power(num("-2"), 3), num("-8")))
+}
+
+fn sec_gcd() {
+    print(eqb(bigint.gcd(num("10"), num("2")), num("2")))
+    print(eqb(bigint.gcd(num("10"), num("3")), num("1")))
+    print(eqb(bigint.gcd(num("0"), num("3")), num("3")))
+    print(eqb(bigint.gcd(num("3"), num("3")), num("3")))
+    print(eqb(bigint.gcd(num("56"), num("42")), num("14")))
+    print(eqb(bigint.gcd(num("3"), num("-3")), num("3")))
+    print(eqb(bigint.gcd(num("-6"), num("3")), num("3")))
+    print(eqb(bigint.gcd(num("-4"), num("-2")), num("2")))
+}
+
+fn sec_modpow() {
+    print(modpow_all(num("1"), num("0"), num("11"), num("1")))
+    print(modpow_all(num("-10"), num("7"), num("-1"), num("0")))
+    print(modpow_all(num("-9"), num("4"), num("-6"), num("-3")))
+    print(modpow_all(num("-8"), num("0"), num("10"), num("1")))
+    print(modpow_all(num("-8"), num("8"), num("5"), num("1")))
+    print(modpow_all(num("-7"), num("5"), num("-1"), num("0")))
+    print(modpow_all(num("-6"), num("2"), num("-6"), num("0")))
+    print(modpow_all(num("-6"), num("9"), num("10"), num("4")))
+    print(modpow_all(num("-5"), num("6"), num("5"), num("0")))
+    print(modpow_all(num("-4"), num("3"), num("-1"), num("0")))
+    print(modpow_all(num("-3"), num("0"), num("-6"), num("-5")))
+    print(modpow_all(num("-3"), num("7"), num("10"), num("3")))
+    print(modpow_all(num("-2"), num("4"), num("5"), num("1")))
+    print(modpow_all(num("-1"), num("1"), num("-1"), num("0")))
+    print(modpow_all(num("-1"), num("9"), num("-6"), num("-1")))
+    print(modpow_all(num("0"), num("5"), num("10"), num("0")))
+    print(modpow_all(num("1"), num("2"), num("5"), num("1")))
+    print(modpow_all(num("1"), num("10"), num("-1"), num("0")))
+    print(modpow_all(num("2"), num("7"), num("-6"), num("-4")))
+    print(modpow_all(num("3"), num("3"), num("10"), num("7")))
+    print(modpow_all(num("4"), num("0"), num("5"), num("1")))
+    print(modpow_all(num("4"), num("8"), num("-1"), num("0")))
+    print(modpow_all(num("5"), num("5"), num("-6"), num("-1")))
+    print(modpow_all(num("6"), num("1"), num("10"), num("6")))
+    print(modpow_all(num("6"), num("9"), num("5"), num("1")))
+    print(modpow_all(num("7"), num("6"), num("-1"), num("0")))
+    print(modpow_all(num("8"), num("3"), num("-6"), num("-4")))
+    print(modpow_all(num("8"), num("10"), num("10"), num("4")))
+    print(modpow_all(num("9"), num("7"), num("5"), num("4")))
+    print(modpow_all(num("10"), num("4"), num("-1"), num("0")))
+}
+
+fn sec_uint_modpow() {
+    print(uint_modpow_check(num("1"), num("0"), num("11"), num("1")))
+    print(uint_modpow_check(num("0"), num("3"), num("6"), num("0")))
+    print(uint_modpow_check(num("0"), num("7"), num("7"), num("0")))
+    print(uint_modpow_check(num("1"), num("0"), num("8"), num("1")))
+    print(uint_modpow_check(num("1"), num("4"), num("9"), num("1")))
+    print(uint_modpow_check(num("1"), num("8"), num("10"), num("1")))
+    print(uint_modpow_check(num("2"), num("2"), num("1"), num("0")))
+    print(uint_modpow_check(num("2"), num("6"), num("2"), num("0")))
+    print(uint_modpow_check(num("2"), num("10"), num("3"), num("1")))
+    print(uint_modpow_check(num("3"), num("3"), num("4"), num("3")))
+    print(uint_modpow_check(num("3"), num("7"), num("5"), num("2")))
+    print(uint_modpow_check(num("4"), num("0"), num("6"), num("1")))
+    print(uint_modpow_check(num("4"), num("4"), num("7"), num("4")))
+    print(uint_modpow_check(num("4"), num("8"), num("8"), num("0")))
+    print(uint_modpow_check(num("5"), num("1"), num("9"), num("5")))
+    print(uint_modpow_check(num("5"), num("5"), num("10"), num("5")))
+    print(uint_modpow_check(num("5"), num("10"), num("1"), num("0")))
+    print(uint_modpow_check(num("6"), num("3"), num("2"), num("0")))
+    print(uint_modpow_check(num("6"), num("7"), num("3"), num("0")))
+    print(uint_modpow_check(num("7"), num("0"), num("4"), num("1")))
+    print(uint_modpow_check(num("7"), num("4"), num("5"), num("1")))
+    print(uint_modpow_check(num("7"), num("8"), num("6"), num("1")))
+    print(uint_modpow_check(num("8"), num("1"), num("7"), num("1")))
+    print(uint_modpow_check(num("8"), num("5"), num("8"), num("0")))
+    print(uint_modpow_check(num("8"), num("9"), num("9"), num("8")))
+    print(uint_modpow_check(num("9"), num("2"), num("10"), num("1")))
+    print(uint_modpow_check(num("9"), num("7"), num("1"), num("0")))
+    print(uint_modpow_check(num("10"), num("0"), num("2"), num("1")))
+    print(uint_modpow_check(num("10"), num("4"), num("3"), num("1")))
+    print(uint_modpow_check(num("10"), num("8"), num("4"), num("0")))
+}
+
+fn sec_roots() {
+    print(eqb(bigint.isqrt(num("99")), num("9")))
+    print(eqb(bigint.isqrt(num("100")), num("10")))
+    print(eqb(bigint.isqrt(num("120")), num("10")))
+    print(eqb(bigint.isqrt(num("0")), num("0")))
+    print(eqb(bigint.isqrt(num("1")), num("1")))
+    print(eqb(bigint.isqrt(num("10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")), num("100000000000000000000000000000000000000000000000000")))
+}
+
+fn sec_radix() {
+    print(bigint.to_text_radix(num("0"), 2) == "0")
+    print(radix_roundtrip("11111111", 2, "255"))
+    print(bigint.to_text_radix(num("255"), 5) == "2010")
+    print(radix_roundtrip("513", 7, "255"))
+    print(bigint.to_text_radix(num("255"), 10) == "255")
+    print(radix_roundtrip("193", 12, "255"))
+    print(bigint.to_text_radix(num("255"), 15) == "120")
+    print(radix_roundtrip("111111111111", 2, "4095"))
+    print(bigint.to_text_radix(num("8589934593"), 2) == "1000000000000000000000000000000001")
+    print(radix_roundtrip("8589934593", 10, "8589934593"))
+    print(bigint.to_text_radix(num("55340232229718589441"), 4) == "300000000000000020000000000000001")
+    print(radix_roundtrip("55340232229718589441", 10, "55340232229718589441"))
+    print(radix_is("_1", 2, "none"))
+    print(radix_is("1111_1111", 2, "255"))
+    print(all_radix_ok(num("4475909128614416493485689423417672529955905318382457129602946176313508885239553977221120"), 6))
+    print(all_radix_ok(num("4475909128614416493485689423417672529955905318382457129602946176313508885239553977221120"), 11))
+    print(all_radix_ok(num("4475909128614416493485689423417672529955905318382457129602946176313508885239553977221120"), 16))
+    print(all_radix_ok(num("4475909128614416493485689423417672529955905318382457129602946176313508885239553977221120"), 21))
+    print(all_radix_ok(num("4475909128614416493485689423417672529955905318382457129602946176313508885239553977221120"), 26))
+    print(all_radix_ok(num("4475909128614416493485689423417672529955905318382457129602946176313508885239553977221120"), 31))
+    print(all_radix_ok(num("4475909128614416493485689423417672529955905318382457129602946176313508885239553977221120"), 36))
+    print(eqb(num(bigint.to_text(bigint.power(num("6"), 10000))), bigint.power(num("6"), 10000)))
+    print(eqb(num(bigint.to_text(bigint.power(num("11"), 10000))), bigint.power(num("11"), 10000)))
+    print(eqb(num(bigint.to_text(bigint.power(num("16"), 10000))), bigint.power(num("16"), 10000)))
+    print(bigint.to_text_radix(bigint.shift_left(num("1"), 3), 16) == "8")
+}
+
+fn sec_pow2_radix() {
+    print(bigint.to_text_radix(parsed_radix("001", 2), 2))
+    print(bigint.to_text_radix(parsed_radix("00000_011010000011", 2), 2))
+    print(bigint.to_text_radix(parsed_radix("0001101101_11111111000101_0011", 2), 2))
+    print(bigint.to_text_radix(parsed_radix("0010111001010000_1100100010100_00010_100_1", 2), 2))
+    print(bigint.to_text_radix(parsed_radix("-10000000011_01_11_0101101011_111001_000_100001010111010", 2), 2))
+    print(bigint.to_text_radix(parsed_radix("-0000_00110000_011011000_01000_111_0_1_001_00_10_10_011_100000000101001011_01_0", 2), 2))
+    print(bigint.to_text_radix(parsed_radix("+2", 4), 4))
+    print(bigint.to_text_radix(parsed_radix("0121_3000001303", 4), 4))
+    print(bigint.to_text_radix(parsed_radix("000032_03002330220_1_123130_3221", 4), 4))
+    print(bigint.to_text_radix(parsed_radix("-00001202_2310323302_10012300_22223_1302003021", 4), 4))
+    print(bigint.to_text_radix(parsed_radix("000112201_122223220301023100120322133203_0332_3222_0123", 4), 4))
+    print(bigint.to_text_radix(parsed_radix("+00002111_323_0_023_3103320333120230_233_21330_2120222_2002302130_132_32_30_13", 4), 4))
+    print(bigint.to_text_radix(parsed_radix("-16", 8), 8))
+    print(bigint.to_text_radix(parsed_radix("+4374053366_11_30", 8), 8))
+    print(bigint.to_text_radix(parsed_radix("-000041144364671_6442165724402_06", 8), 8))
+    print(bigint.to_text_radix(parsed_radix("1_330_064061620_07370_7631024523164117_1445", 8), 8))
+    print(bigint.to_text_radix(parsed_radix("403534_30124_2327241213601353122_713316_73677_7524_2_3_057", 8), 8))
+    print(bigint.to_text_radix(parsed_radix("0000_3621312_605007570476_207064_153327027533_3516367_2662072024_3133_51", 8), 8))
+    print(bigint.to_text_radix(parsed_radix("+0e_5", 16), 16))
+    print(bigint.to_text_radix(parsed_radix("0000db68c82B5F_53_f", 16), 16))
+    print(bigint.to_text_radix(parsed_radix("ab588_d_2d6aE674Df18_b3b871Fa", 16), 16))
+    print(bigint.to_text_radix(parsed_radix("0511_699c_84_1_7001_858cfA986cc9_65981_4_ac4edD", 16), 16))
+    print(bigint.to_text_radix(parsed_radix("+0496657_C99_6Ec_AaC26d0_C149_93_ef0bd_D9B2_f3_8a_9AB8_303514f4", 16), 16))
+    print(bigint.to_text_radix(parsed_radix("-000a1488_1Da37bd9_b868Ffadc2_d088_32_888_b_ACDBa_B69_d7651b9_5_e92_5cdd978_0F0", 16), 16))
+    print(bigint.to_text_radix(parsed_radix("+0000vr1", 32), 32))
+    print(bigint.to_text_radix(parsed_radix("+00007F_5sp718_s_Pudt_6_5", 32), 32))
+    print(bigint.to_text_radix(parsed_radix("-0007_a_Mft5_66dN_ut1PuTR_lqK3F7QH7l", 32), 32))
+    print(bigint.to_text_radix(parsed_radix("-0j3_6l_leorp_sjv1u_t1cgo01PpHrhv0h3_Khb0tao3", 32), 32))
+    print(bigint.to_text_radix(parsed_radix("sabGGoq_7_pgi_B9_01st_o_2P8eaM_882_f_l_9_c15A_OhT_b_k68b696b_cg9_Ap", 32), 32))
+    print(bigint.to_text_radix(parsed_radix("000i4Eugj_j7vm10u3v3_d_ql18Gtuqq40_B6e_r58_OPLtkum4jfj0h9c78b_vmRbg_V1L_5mu", 32), 32))
+}
+
+fn sec_bordi() {
+    print(show_i64("0"))
+    print(show_i64("1"))
+    print(show_i64("-1"))
+    print(show_i64("9223372036854775807"))
+    print(show_i64("9223372036854775808"))
+    print(show_i64("-9223372036854775808"))
+    print(show_i64("-9223372036854775809"))
+    print(show_i64("18446744073709551616"))
+    print(show_i64("-18446744073709551616"))
+    print(show_i64("+5"))
+    print(show_i64("-0"))
+    print(show_i64("4611686018427387904"))
+    print(show_i64("1000000000000000000000000000000"))
+    print(show_i64("-10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"))
+    print(show_i64("10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"))
+    print(bigint.to_text(bigint.shift_left(bigint.from_i64(536870912), 1)))
+    print(bigint.to_text(bigint.shift_left(bigint.from_i64(0), 9223372036854775807)))
+    print(bigint.to_text(bigint.shift_left(bigint.from_i64(0), 4294967295)))
+    print(bigint.to_text(bigint.shift_left(bigint.from_i64(1), 0)))
+    print(bigint.to_text(bigint.shift_left(bigint.from_i64(-1), 5)))
+    print(bigint.to_text(bigint.shift_left(bigint.from_i64(3), 100)))
+    print(bigint.to_text(bigint.shift_left(parsed("-123456789012345678901234567890"), 77)))
+    print(bigint.to_text(bigint.shift_left(parsed("999999999999999999999999999999999"), 59)))
+    print(bigint.to_text(bigint.shift_right(bigint.from_i64(1), 4294967295)))
+    print(bigint.to_text(bigint.shift_right(bigint.from_i64(-1), 4294967295)))
+    print(bigint.to_text(bigint.shift_right(parsed("-1267650600228229401496703205376"), 9223372036854775807)))
+    print(bigint.to_text(bigint.shift_right(parsed("1267650600228229401496703205376"), 4294967295)))
+    print(bigint.to_text(bigint.shift_right(parsed("-1267650600228229401496703205376"), 3)))
+    print(bigint.to_text(bigint.power(bigint.from_i64(0), 9223372036854775807)))
+    print(bigint.to_text(bigint.power(bigint.from_i64(0), 0)))
+    print(bigint.to_text(bigint.power(bigint.from_i64(1), 9223372036854775807)))
+    print(bigint.to_text(bigint.power(bigint.from_i64(-1), 9223372036854775807)))
+    print(bigint.to_text(bigint.power(bigint.from_i64(-1), 4294967294)))
+    print(bigint.to_text(bigint.power(bigint.from_i64(-1), 4294967295)))
+}
+
+fn main() {
+    sec_add()
+    sec_mul()
+    sec_divrem()
+    sec_floor()
+    sec_parse()
+    sec_shr()
+    sec_pow()
+    sec_gcd()
+    sec_modpow()
+    sec_uint_modpow()
+    sec_roots()
+    sec_radix()
+    sec_pow2_radix()
+    sec_bordi()
+}

@@ -60,7 +60,7 @@ impl Gen<'_, '_> {
         let out = self.b.ins().icmp(IntCC::UnsignedGreaterThan, b, len);
         let bad = self.b.ins().bor(after, out);
         if let Some(n) = known {
-            self.trap_if(bad, T_INDEX, pos);
+            self.trap_if(bad, T_SLICE, pos);
             let wide = Some(n >= 8);
             let n = self.int(n);
             return self.short_slice(s, view, Cut { a, b, n, wide }).to_vec();

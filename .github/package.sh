@@ -6,6 +6,7 @@ pkg=$(mktemp -d)
 cp target/release/koli "$pkg/koli"
 cp docs/AI-GUIDE.md "$pkg/AI-GUIDE.md"
 cp LICENSE "$pkg/LICENSE.txt"
+cp THIRD-PARTY.md "$pkg/THIRD-PARTY.md"
 # Only the committed files: no build folders.
 git archive HEAD examples rust/koli-ffi | tar -xf - -C "$pkg"
 chmod 755 "$pkg" "$pkg/koli"

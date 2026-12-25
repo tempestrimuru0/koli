@@ -207,6 +207,23 @@ fn build(o: &Options, out: &str, program: &check::TProgram, listing: &str, src: 
     }
 }
 
+/// Una diagnosi come riga JSON. Con più file ogni riga dice di quale parla; di un
+/// modulo lo dice già.
+fn json_line(
+    o: &Options,
+    file: &str,
+    d: &diag::Diag,
+    lines: &LineMap,
+    out: &mut impl Write,
+) -> std::io::Result<()> {
+    let json = d.json(lines);
+    if o.others.is_empty() || lines.file(d.span.start).is_some() {
+        writeln!(out, "{json}")
+    } else {
+        writeln!(out, "{{\"file\":{},{}", diag::json_str(file), &json[1..])
+    }
+}
+
 fn execute(o: &Options, file: &str, src: &str) -> u8 {
     if o.digest {
         return digests(src, o.fast);
@@ -221,17 +238,8 @@ fn execute(o: &Options, file: &str, src: &str) -> u8 {
             for d in &errors {
                 let _ = if !o.json {
                     writeln!(std::io::stderr(), "{}", d.text(file, &lines))
-                } else if o.others.is_empty() {
-                    writeln!(out, "{}", d.json(&lines))
                 } else {
-                    // Con più file ogni riga dice di quale parla; di un modulo
-                    // lo dice già.
-                    let json = d.json(&lines);
-                    if lines.file(d.span.start).is_some() {
-                        writeln!(out, "{json}")
-                    } else {
-                        writeln!(out, "{{\"file\":{},{}", diag::json_str(file), &json[1..])
-                    }
+                    json_line(o, file, d, &lines, &mut out)
                 };
             }
             return 1;
@@ -349,11 +357,19 @@ fn main() -> ExitCode {
 
 /// Legge un file e lo tratta in un thread suo.
 fn one(o: &Options, file: &str) -> u8 {
-    let src = match std::fs::read_to_string(file) {
+    let read = match std::fs::read_to_string(file) {
         // Le posizioni sono in u32.
-        Ok(s) if s.len() < u32::MAX as usize => s,
-        Ok(_) => {
-            eprintln!("koli: {file}: file too large");
+        Ok(s) if s.len() < u32::MAX as usize => Ok(s),
+        Ok(_) => Err("file too large".to_string()),
+        Err(e) => Err(e.to_string()),
+    };
+    let src = match read {
+        Ok(s) => s,
+        Err(e) if o.json => {
+            // Chi legge le righe JSON non deve cercare questo errore altrove.
+            let msg = format!("cannot read `{file}`: {e}");
+            let d = diag::Diag::new("E0902", diag::Span::default(), msg);
+            let _ = json_line(o, file, &d, &LineMap::new(""), &mut std::io::stdout());
             return 2;
         }
         Err(e) => {

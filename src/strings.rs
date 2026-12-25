@@ -6,7 +6,7 @@
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
-use crate::runtime::{self, koli_trap, T_INDEX, T_LENGTH};
+use crate::runtime::{self, koli_trap, T_LENGTH, T_SLICE};
 
 /// Il solo conteggio dei valori che non si liberano mai.
 pub const IMMORTAL: i64 = i64::MIN;
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn koli_append_slice(
 fn cut(all: &[u8], a: i64, b: i64, pos: i64) -> &[u8] {
     match (usize::try_from(a), usize::try_from(b)) {
         (Ok(a), Ok(b)) if a <= b && b <= all.len() => &all[a..b],
-        _ => koli_trap(T_INDEX, pos),
+        _ => koli_trap(T_SLICE, pos),
     }
 }
 

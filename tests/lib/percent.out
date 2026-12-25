@@ -1,0 +1,302 @@
+encode NON_ALPHANUMERIC: <foo%20bar%3F>
+encode CONTROLS: <%00%01%02%03>
+encode vuoto: <foo bar?>
+encode emoji: <%F0%9F%92%96>
+encode spazio con also: <a%20b>
+encode byte alto: <x%E9y>
+encode non riservati: <~!*'()-_.>
+encode testo vuoto: <>
+encode 0x1f: <%1F>
+form_parse %F0%9F troncato: [<hex:efbfbd>=<> ]
+encode byte 00: <%00>
+encode byte 01: <%01>
+encode byte 02: <%02>
+encode byte 03: <%03>
+encode byte 04: <%04>
+encode byte 05: <%05>
+encode byte 06: <%06>
+encode byte 07: <%07>
+encode byte 08: <%08>
+encode byte 09: <%09>
+encode byte 0a: <%0A>
+encode byte 0b: <%0B>
+encode byte 0c: <%0C>
+encode byte 0d: <%0D>
+encode byte 0e: <%0E>
+encode byte 0f: <%0F>
+encode byte 10: <%10>
+encode byte 11: <%11>
+encode byte 12: <%12>
+encode byte 13: <%13>
+encode byte 14: <%14>
+encode byte 15: <%15>
+encode byte 16: <%16>
+encode byte 17: <%17>
+encode byte 18: <%18>
+encode byte 19: <%19>
+encode byte 1a: <%1A>
+encode byte 1b: <%1B>
+encode byte 1c: <%1C>
+encode byte 1d: <%1D>
+encode byte 1e: <%1E>
+encode byte 1f: <%1F>
+encode byte 20: <%20>
+encode byte 21: <%21>
+encode byte 22: <%22>
+encode byte 23: <%23>
+encode byte 24: <%24>
+encode byte 25: <%25>
+encode byte 26: <%26>
+encode byte 27: <%27>
+encode byte 28: <%28>
+encode byte 29: <%29>
+encode byte 2a: <%2A>
+encode byte 2b: <%2B>
+encode byte 2c: <%2C>
+encode byte 2d: <%2D>
+encode byte 2e: <%2E>
+encode byte 2f: <%2F>
+encode byte 30: <%30>
+encode byte 31: <%31>
+encode byte 32: <%32>
+encode byte 33: <%33>
+encode byte 34: <%34>
+encode byte 35: <%35>
+encode byte 36: <%36>
+encode byte 37: <%37>
+encode byte 38: <%38>
+encode byte 39: <%39>
+encode byte 3a: <%3A>
+encode byte 3b: <%3B>
+encode byte 3c: <%3C>
+encode byte 3d: <%3D>
+encode byte 3e: <%3E>
+encode byte 3f: <%3F>
+encode byte 40: <%40>
+encode byte 41: <%41>
+encode byte 42: <%42>
+encode byte 43: <%43>
+encode byte 44: <%44>
+encode byte 45: <%45>
+encode byte 46: <%46>
+encode byte 47: <%47>
+encode byte 48: <%48>
+encode byte 49: <%49>
+encode byte 4a: <%4A>
+encode byte 4b: <%4B>
+encode byte 4c: <%4C>
+encode byte 4d: <%4D>
+encode byte 4e: <%4E>
+encode byte 4f: <%4F>
+encode byte 50: <%50>
+encode byte 51: <%51>
+encode byte 52: <%52>
+encode byte 53: <%53>
+encode byte 54: <%54>
+encode byte 55: <%55>
+encode byte 56: <%56>
+encode byte 57: <%57>
+encode byte 58: <%58>
+encode byte 59: <%59>
+encode byte 5a: <%5A>
+encode byte 5b: <%5B>
+encode byte 5c: <%5C>
+encode byte 5d: <%5D>
+encode byte 5e: <%5E>
+encode byte 5f: <%5F>
+encode byte 60: <%60>
+encode byte 61: <%61>
+encode byte 62: <%62>
+encode byte 63: <%63>
+encode byte 64: <%64>
+encode byte 65: <%65>
+encode byte 66: <%66>
+encode byte 67: <%67>
+encode byte 68: <%68>
+encode byte 69: <%69>
+encode byte 6a: <%6A>
+encode byte 6b: <%6B>
+encode byte 6c: <%6C>
+encode byte 6d: <%6D>
+encode byte 6e: <%6E>
+encode byte 6f: <%6F>
+encode byte 70: <%70>
+encode byte 71: <%71>
+encode byte 72: <%72>
+encode byte 73: <%73>
+encode byte 74: <%74>
+encode byte 75: <%75>
+encode byte 76: <%76>
+encode byte 77: <%77>
+encode byte 78: <%78>
+encode byte 79: <%79>
+encode byte 7a: <%7A>
+encode byte 7b: <%7B>
+encode byte 7c: <%7C>
+encode byte 7d: <%7D>
+encode byte 7e: <%7E>
+encode byte 7f: <%7F>
+encode byte 80: <%80>
+encode byte 81: <%81>
+encode byte 82: <%82>
+encode byte 83: <%83>
+encode byte 84: <%84>
+encode byte 85: <%85>
+encode byte 86: <%86>
+encode byte 87: <%87>
+encode byte 88: <%88>
+encode byte 89: <%89>
+encode byte 8a: <%8A>
+encode byte 8b: <%8B>
+encode byte 8c: <%8C>
+encode byte 8d: <%8D>
+encode byte 8e: <%8E>
+encode byte 8f: <%8F>
+encode byte 90: <%90>
+encode byte 91: <%91>
+encode byte 92: <%92>
+encode byte 93: <%93>
+encode byte 94: <%94>
+encode byte 95: <%95>
+encode byte 96: <%96>
+encode byte 97: <%97>
+encode byte 98: <%98>
+encode byte 99: <%99>
+encode byte 9a: <%9A>
+encode byte 9b: <%9B>
+encode byte 9c: <%9C>
+encode byte 9d: <%9D>
+encode byte 9e: <%9E>
+encode byte 9f: <%9F>
+encode byte a0: <%A0>
+encode byte a1: <%A1>
+encode byte a2: <%A2>
+encode byte a3: <%A3>
+encode byte a4: <%A4>
+encode byte a5: <%A5>
+encode byte a6: <%A6>
+encode byte a7: <%A7>
+encode byte a8: <%A8>
+encode byte a9: <%A9>
+encode byte aa: <%AA>
+encode byte ab: <%AB>
+encode byte ac: <%AC>
+encode byte ad: <%AD>
+encode byte ae: <%AE>
+encode byte af: <%AF>
+encode byte b0: <%B0>
+encode byte b1: <%B1>
+encode byte b2: <%B2>
+encode byte b3: <%B3>
+encode byte b4: <%B4>
+encode byte b5: <%B5>
+encode byte b6: <%B6>
+encode byte b7: <%B7>
+encode byte b8: <%B8>
+encode byte b9: <%B9>
+encode byte ba: <%BA>
+encode byte bb: <%BB>
+encode byte bc: <%BC>
+encode byte bd: <%BD>
+encode byte be: <%BE>
+encode byte bf: <%BF>
+encode byte c0: <%C0>
+encode byte c1: <%C1>
+encode byte c2: <%C2>
+encode byte c3: <%C3>
+encode byte c4: <%C4>
+encode byte c5: <%C5>
+encode byte c6: <%C6>
+encode byte c7: <%C7>
+encode byte c8: <%C8>
+encode byte c9: <%C9>
+encode byte ca: <%CA>
+encode byte cb: <%CB>
+encode byte cc: <%CC>
+encode byte cd: <%CD>
+encode byte ce: <%CE>
+encode byte cf: <%CF>
+encode byte d0: <%D0>
+encode byte d1: <%D1>
+encode byte d2: <%D2>
+encode byte d3: <%D3>
+encode byte d4: <%D4>
+encode byte d5: <%D5>
+encode byte d6: <%D6>
+encode byte d7: <%D7>
+encode byte d8: <%D8>
+encode byte d9: <%D9>
+encode byte da: <%DA>
+encode byte db: <%DB>
+encode byte dc: <%DC>
+encode byte dd: <%DD>
+encode byte de: <%DE>
+encode byte df: <%DF>
+encode byte e0: <%E0>
+encode byte e1: <%E1>
+encode byte e2: <%E2>
+encode byte e3: <%E3>
+encode byte e4: <%E4>
+encode byte e5: <%E5>
+encode byte e6: <%E6>
+encode byte e7: <%E7>
+encode byte e8: <%E8>
+encode byte e9: <%E9>
+encode byte ea: <%EA>
+encode byte eb: <%EB>
+encode byte ec: <%EC>
+encode byte ed: <%ED>
+encode byte ee: <%EE>
+encode byte ef: <%EF>
+encode byte f0: <%F0>
+encode byte f1: <%F1>
+encode byte f2: <%F2>
+encode byte f3: <%F3>
+encode byte f4: <%F4>
+encode byte f5: <%F5>
+encode byte f6: <%F6>
+encode byte f7: <%F7>
+encode byte f8: <%F8>
+encode byte f9: <%F9>
+encode byte fa: <%FA>
+encode byte fb: <%FB>
+encode byte fc: <%FC>
+encode byte fd: <%FD>
+encode byte fe: <%FE>
+encode byte ff: <%FF>
+encode_component a b/c: <a%20b%2Fc%3Fd%3D%C3%A9>
+encode_component ASCII: <%20!%22%23%24%25%26'()*%2B%2C-.%2F%3A%3B%3C%3D%3E%3F%40%5B%5C%5D%5E_%60%7B%7C%7D~>
+encode_component riservati: <~*'()-_.!>
+encode_component utf8: <%E2%82%AC%F0%9F%92%96>
+encode_component vuoto: <>
+decode foo%20bar%3f: <foo bar?>
+decode %00%9F%92%96: <hex:009f9296>
+decode %F0%9F%92%96: <hex:f09f9296>
+decode %4: <%4>
+decode %zz: <%zz>
+decode %%41: <%A>
+decode %4g: <%4g>
+decode a%2: <a%2>
+decode solo %: <%>
+decode minuscole: <hex:e282ac>
+decode vuoto: <>
+form_parse %23first: [<#first>=<%try%> ]
+form_parse vuoti: [<a>=<1> <b>=<2> <c>=<> <>=<d> <e>=<> ]
+form_parse piu': [<a b>=<c d> ]
+form_parse percent errato: [<x>=<%ZZ> ]
+form_parse vuoto: []
+form_parse due uguali: [<a>=<b=c> ]
+form_parse FF e C3: [<hex:efbfbd>=<hex:efbfbd> ]
+form_parse emoji e nul: [<hex:f09f9296>=<hex:00efbfbdefbfbdefbfbd> ]
+form_parse solo separatori: [< >=<> < >=< > ]
+form_parse surrogato: [<hex:efbfbdefbfbd>=<hex:efbfbdefbfbdefbfbd> ]
+form_parse oltre U+10FFFF: [<hex:efbfbdefbfbdefbfbdefbfbd>=<hex:efbfbdefbfbd> ]
+form_parse troncato: [<hex:c280>=<hex:efbfbd> ]
+form_parse chiave duplicata: [<a>=<1> <a>=<2> ]
+form_parse solo uguale: [<>=<> ]
+form_write doc Rust: <foo=bar+%26+baz&saison=%C3%89t%C3%A9%2Bhiver>
+form_write vuoto: <>
+form_write vuoti: <=&a=>
+form_write simboli: <%7E+*-._=a%2Fb%3Fc>
+form_write controlli: <x=%00%7F>
+form_write emoji: <%C3%A9=%F0%9F%92%96>

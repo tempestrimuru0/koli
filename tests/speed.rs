@@ -29,7 +29,10 @@ fn ir(name: &str, kind: &str) -> Option<String> {
     // Ogni test ha i suoi file: girano insieme.
     let prefix = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "speed-{}-{}",
-        name.trim_end_matches(".koli").replace('/', "-"),
+        source
+            .with_extension("")
+            .to_string_lossy()
+            .replace(|c: char| !c.is_ascii_alphanumeric(), "-"),
         kind.replace('.', "-")
     ));
     let o = Command::new(env!("CARGO_BIN_EXE_koli"))
@@ -281,4 +284,42 @@ fn levenshtein_with_swapped_rows() {
         "il ciclo con 3 letture",
         |l| l.loads == 3 && l.stores == 1 && l.guards <= 3,
     );
+}
+
+/// Solo un `main` lunghissimo e senza cicli rinuncia alle ottimizzazioni: una funzione
+/// che può girare molte volte no, per quanto sia lunga.
+#[test]
+fn only_a_huge_main_is_not_optimized() {
+    let prints = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!("    print(n * {i}, \" \", n + {i})\n"))
+            .collect()
+    };
+    let recursive = format!(
+        "fn deep(n: i64) -> i64 {{\n{}    if n == 0 {{\n        return 7\n    }}\n    \
+         return deep(n - 1)\n}}\n",
+        prints(700)
+    );
+    let main = |tail: &str| format!("fn main() {{\n    let n = 1\n{}{tail}}}\n", prints(700));
+    let cycle = "    for i in 0..3 {\n        print(i)\n    }\n";
+    let cases = [
+        ("lungo", recursive + &main("    print(deep(n))\n"), 1),
+        ("ciclo", main(cycle), 0),
+        ("corto", "fn main() {\n    print(1)\n}\n".to_string(), 0),
+    ];
+    for (name, program, want) in cases {
+        let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("speed-{name}.koli"));
+        std::fs::write(&file, program).expect("scrittura");
+        let Some(ir) = ir(file.to_str().expect("UTF-8"), "ll") else {
+            return;
+        };
+        let slow: Vec<&str> = ir.lines().filter(|l| l.contains(" optnone ")).collect();
+        assert_eq!(slow.len(), want, "{name}: {slow:?}");
+        assert!(slow.iter().all(|l| l.contains(" @f1(")), "{slow:?}");
+        let longest = ir.split("\ndefine ").map(|f| f.lines().count()).max();
+        assert!(
+            name == "corto" || longest > Some(15_000),
+            "{name}: {longest:?}"
+        );
+    }
 }

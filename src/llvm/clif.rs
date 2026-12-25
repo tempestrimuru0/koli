@@ -219,6 +219,8 @@ pub(super) fn program(p: &TProgram, opt: bool, exe: bool) -> Result<String, Stri
             if copies > 0 {
                 t.next_copy = Some((name, copy(if k < copies { k + 1 } else { 0 })));
             }
+            // `main` gira una volta sola, se nessuno la chiama.
+            t.once = opt && i == p.main && !p.funcs.iter().any(|f| codegen::calls(&f.body, i));
             let attributes = if k > 0 { "alwaysinline " } else { "" };
             lists = t.function(&copy(k), attributes, &mut out)?;
         }
@@ -247,6 +249,10 @@ struct Symbols<'a> {
 /// Istruzioni che le copie di una funzione ricorsiva possono aggiungere.
 const COPIES_SIZE: usize = 1000;
 const COPIES_MAX: u32 = 4;
+
+/// Righe di IR oltre le quali ottimizzare codice che gira una volta sola costa più
+/// di quanto renda: il tempo di LLVM cresce più della lunghezza della funzione.
+const HUGE: usize = 15_000;
 
 /// Quante volte integrare in sé stessa una funzione con `calls` chiamate a sé.
 fn copies(f: &ir::Function, calls: usize) -> usize {
@@ -329,6 +335,8 @@ struct Translation<'a> {
     lists: Lists,
     /// In una copia: la funzione e il nome da chiamare al suo posto.
     next_copy: Option<(&'a str, String)>,
+    /// La funzione gira al massimo una volta.
+    once: bool,
     f: &'a ir::Function,
     hints: Hints,
     /// La firma della funzione in traduzione.
@@ -380,6 +388,7 @@ impl<'a> Translation<'a> {
         let mut t = Translation {
             lists: Lists::default(),
             next_copy: None,
+            once: false,
             f,
             hints,
             sig,
@@ -719,6 +728,18 @@ impl<'a> Translation<'a> {
         format!("label %{block}")
     }
 
+    /// Vero se un salto torna a un blocco che domina la partenza.
+    fn has_loop(&self) -> bool {
+        self.blocks.iter().any(|&b| {
+            self.f.layout.block_insts(b).any(|inst| {
+                self.targets(inst).into_iter().any(|to| {
+                    let to = to.block(&self.f.dfg.value_lists);
+                    self.dominators.block_dominates(to, b)
+                })
+            })
+        })
+    }
+
     fn function(mut self, name: &str, attributes: &str, out: &mut String) -> Result<Lists, String> {
         let sig = self.sig;
         let entry = self.blocks[0];
@@ -746,6 +767,12 @@ impl<'a> Translation<'a> {
             }
             texts.push((b, std::mem::take(&mut self.body)));
         }
+        let lines = || texts.iter().map(|(_, t)| t.lines().count()).sum::<usize>();
+        let attributes = if self.once && lines() > HUGE && !self.has_loop() {
+            "noinline optnone "
+        } else {
+            attributes
+        };
         let _ = writeln!(
             out,
             "define internal {}{} @{name}({}) nounwind {PROBE}{attributes}{{",

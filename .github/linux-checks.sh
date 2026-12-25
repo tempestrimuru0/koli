@@ -46,6 +46,7 @@ installed=$work/home/.local/share/koli
 test -L "$work/home/.local/bin/koli"
 test -f "$installed/AI-GUIDE.md"
 test -f "$installed/LICENSE.txt"
+test -f "$installed/THIRD-PARTY.md"
 (cd "$work/empty" && "$work/home/.local/bin/koli" run "$installed/examples/rust-regex/main.koli") | diff "$work/run.out" -
 HOME="$work/home2" KOLI_DIR="$work/other place" KOLI_NO_PATH=1 sh install.sh
 test -x "$work/other place/koli"

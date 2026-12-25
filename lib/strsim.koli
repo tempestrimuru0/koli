@@ -1,0 +1,351 @@
+// Ported from the Rust crate strsim 0.11.1 (https://github.com/rapidfuzz/strsim-rs),
+// used under the MIT license: the original notice is in THIRD-PARTY.md.
+
+// koli "strsim": the counterpart of Rust's strsim crate (0.11.1): string similarity and edit distances.
+// Strings are compared by characters (Unicode code points), as in Rust. A byte that is not part of valid
+// UTF-8 counts as one character of its own: 1114112 + byte.
+
+use map
+
+// Internal: decodes UTF-8 into code points; a byte that is not part of valid UTF-8 becomes 1114112 + byte.
+fn chars(s: str) -> [i64] {
+    var out: [i64] = []
+    let n = len(s)
+    var i = 0
+    while i < n {
+        let b = s[i]
+        if b < 128 {
+            push(mut out, b)
+            i += 1
+        } else {
+            var need = 0
+            var base = 0
+            var lo = 128
+            var hi = 191
+            if b >= 194 and b <= 223 {
+                need = 1
+                base = 192
+            } else if b >= 224 and b <= 239 {
+                need = 2
+                base = 224
+                if b == 224 { lo = 160 }
+                if b == 237 { hi = 159 }
+            } else if b >= 240 and b <= 244 {
+                need = 3
+                base = 240
+                if b == 240 { lo = 144 }
+                if b == 244 { hi = 143 }
+            }
+            var ok = need > 0 and i + need < n
+            if ok {
+                let b1 = s[i + 1]
+                if b1 < lo or b1 > hi { ok = false }
+            }
+            var k = 2
+            while ok and k <= need {
+                let bk = s[i + k]
+                if bk < 128 or bk > 191 { ok = false }
+                k += 1
+            }
+            if ok {
+                var cp = b - base
+                for m in 1..need + 1 {
+                    cp = cp * 64 + (s[i + m] - 128)
+                }
+                push(mut out, cp)
+                i += need + 1
+            } else {
+                push(mut out, 1114112 + b)
+                i += 1
+            }
+        }
+    }
+    return out
+}
+
+// Internal: true if the character is White_Space, as Rust's char::is_whitespace.
+fn is_space(c: i64) -> bool {
+    return (c >= 9 and c <= 13) or c == 32 or c == 133 or c == 160 or c == 5760 or (c >= 8192 and c <= 8202) or c == 8232 or c == 8233 or c == 8239 or c == 8287 or c == 12288
+}
+
+// Internal: number of bytes that a character takes in UTF-8 (an invalid byte takes 1).
+fn utf8_len(c: i64) -> i64 {
+    if c < 128 { return 1 }
+    if c < 2048 { return 2 }
+    if c < 65536 { return 3 }
+    if c < 1114112 { return 4 }
+    return 1
+}
+
+// Internal: total UTF-8 byte length of a sequence of characters.
+fn byte_len(c: [i64]) -> i64 {
+    var total = 0
+    for v in c {
+        total += utf8_len(v)
+    }
+    return total
+}
+
+// Internal: true if both sequences hold the same characters.
+fn same_seq(x: [i64], y: [i64]) -> bool {
+    if len(x) != len(y) { return false }
+    for i in 0..len(x) {
+        if x[i] != y[i] { return false }
+    }
+    return true
+}
+
+// Internal: the characters that are not white space.
+fn no_space(c: [i64]) -> [i64] {
+    var out: [i64] = []
+    for v in c {
+        if not is_space(v) { push(mut out, v) }
+    }
+    return out
+}
+
+// Internal: Hamming distance on characters; fails if the lengths differ.
+fn hamming_of(x: [i64], y: [i64]) -> i64! {
+    if len(x) != len(y) { fail "Differing length arguments provided" }
+    var count = 0
+    for i in 0..len(x) {
+        if x[i] != y[i] { count += 1 }
+    }
+    return count
+}
+
+// Calculates the number of positions in the two strings where the characters differ.
+// Fails with "Differing length arguments provided" if the strings have different lengths.
+fn hamming(a: str, b: str) -> i64! {
+    return try hamming_of(chars(a), chars(b))
+}
+
+// Internal: Levenshtein distance on characters, one row of memory.
+fn levenshtein_of(x: [i64], y: [i64]) -> i64 {
+    let n = len(y)
+    var row = array(n + 1, 0)
+    for j in 0..n + 1 {
+        row[j] = j
+    }
+    for i in 0..len(x) {
+        var diag = row[0]
+        row[0] = i + 1
+        for j in 0..n {
+            let up = row[j + 1]
+            var cost = 1
+            if x[i] == y[j] { cost = 0 }
+            var best = diag + cost
+            if up + 1 < best { best = up + 1 }
+            if row[j] + 1 < best { best = row[j] + 1 }
+            diag = up
+            row[j + 1] = best
+        }
+    }
+    return row[n]
+}
+
+// Calculates the minimum number of insertions, deletions, and substitutions required to change one string into the other.
+fn levenshtein(a: str, b: str) -> i64 {
+    return levenshtein_of(chars(a), chars(b))
+}
+
+// Calculates a normalized Levenshtein score between 0.0 and 1.0 (1.0 means the strings are the same).
+fn normalized_levenshtein(a: str, b: str) -> f64 {
+    let x = chars(a)
+    let y = chars(b)
+    if len(x) == 0 and len(y) == 0 { return 1.0 }
+    return 1.0 - to_f64(levenshtein_of(x, y)) / to_f64(max(len(x), len(y)))
+}
+
+// Internal: optimal string alignment distance on characters, three rows of memory.
+fn osa_of(x: [i64], y: [i64]) -> i64 {
+    let m = len(x)
+    let n = len(y)
+    let w = n + 1
+    // Row r of the matrix lives at slot r % 3 of `d`, starting at offset slot * w.
+    var d = array(3 * w, 0)
+    for c in 0..w {
+        d[c] = c
+    }
+    for r in 1..m + 1 {
+        let cur = (r % 3) * w
+        let prev = ((r + 2) % 3) * w
+        let prev2 = ((r + 1) % 3) * w
+        d[cur] = r
+        for c in 1..w {
+            var cost = 1
+            if x[r - 1] == y[c - 1] { cost = 0 }
+            var best = min(d[prev + c] + 1, min(d[cur + c - 1] + 1, d[prev + c - 1] + cost))
+            if r >= 2 and c >= 2 and x[r - 1] != y[c - 1] and x[r - 1] == y[c - 2] and y[c - 1] == x[r - 2] {
+                best = min(best, d[prev2 + c - 2] + 1)
+            }
+            d[cur + c] = best
+        }
+    }
+    return d[(m % 3) * w + n]
+}
+
+// Like Levenshtein but allows adjacent transpositions; each substring can only be edited once.
+fn osa_distance(a: str, b: str) -> i64 {
+    return osa_of(chars(a), chars(b))
+}
+
+// Internal: unrestricted Damerau-Levenshtein distance on characters (Zhao and Sahni, linear space).
+fn damerau_of(s1: [i64], s2: [i64]) -> i64 {
+    let len1 = len(s1)
+    let len2 = len(s2)
+    let max_val = max(len1, len2) + 1
+    // last_row: character -> row where it last occurred in s1 (absent means -1).
+    var last_row = map.int()
+    let size = len2 + 2
+    var fr = array(size, max_val)
+    // Two rows in one buffer: `cb` is the row being built, `pb` the previous one.
+    var buf = array(2 * size, max_val)
+    var cb = 0
+    var pb = size
+    buf[cb] = max_val
+    for k in 1..size {
+        buf[cb + k] = k - 1
+    }
+    for i in 1..len1 + 1 {
+        let ch1 = s1[i - 1]
+        let swapped = cb
+        cb = pb
+        pb = swapped
+        var last_col = -1
+        var last_i2l1 = buf[cb + 1]
+        buf[cb + 1] = i
+        var t = max_val
+        for j in 1..len2 + 1 {
+            let ch2 = s2[j - 1]
+            var cost = 1
+            if ch1 == ch2 { cost = 0 }
+            var temp = min(buf[pb + j] + cost, min(buf[cb + j] + 1, buf[pb + j + 1] + 1))
+            if ch1 == ch2 {
+                last_col = j
+                fr[j + 1] = buf[pb + j - 1]
+                t = last_i2l1
+            } else {
+                let kr = map.get_int(last_row, ch2) else -1
+                if j - last_col == 1 {
+                    let transpose = fr[j + 1] + (i - kr)
+                    temp = min(temp, transpose)
+                } else if i - kr == 1 {
+                    let transpose = t + (j - last_col)
+                    temp = min(temp, transpose)
+                }
+            }
+            last_i2l1 = buf[cb + j + 1]
+            buf[cb + j + 1] = temp
+        }
+        map.set_int(mut last_row, ch1, i)
+    }
+    return buf[cb + len2 + 1]
+}
+
+// Like optimal string alignment, but substrings can be edited an unlimited number of times,
+// and the triangle inequality holds.
+fn damerau_levenshtein(a: str, b: str) -> i64 {
+    return damerau_of(chars(a), chars(b))
+}
+
+// Calculates a normalized Damerau-Levenshtein score between 0.0 and 1.0 (1.0 means the strings are the same).
+fn normalized_damerau_levenshtein(a: str, b: str) -> f64 {
+    let x = chars(a)
+    let y = chars(b)
+    if len(x) == 0 and len(y) == 0 { return 1.0 }
+    return 1.0 - to_f64(damerau_of(x, y)) / to_f64(max(len(x), len(y)))
+}
+
+// Internal: Jaro similarity on characters.
+fn jaro_of(a: [i64], b: [i64]) -> f64 {
+    let a_len = len(a)
+    let b_len = len(b)
+    if a_len == 0 and b_len == 0 { return 1.0 }
+    if a_len == 0 or b_len == 0 { return 0.0 }
+    var search = max(a_len, b_len) / 2
+    if search > 0 { search -= 1 }
+    var a_flags = array(a_len, false)
+    var b_flags = array(b_len, false)
+    var matches = 0
+    for i in 0..a_len {
+        var lo = 0
+        if i > search { lo = i - search }
+        let hi = min(b_len, i + search + 1)
+        for j in 0..hi {
+            if j >= lo and a[i] == b[j] and not b_flags[j] {
+                a_flags[i] = true
+                b_flags[j] = true
+                matches += 1
+                break
+            }
+        }
+    }
+    var transpositions = 0
+    if matches != 0 {
+        // Walks the flagged characters of b in order, against the flagged characters of a.
+        var bi = 0
+        for ia in 0..a_len {
+            if a_flags[ia] {
+                var found = false
+                while not found {
+                    let cur = bi
+                    bi += 1
+                    if b_flags[cur] {
+                        if a[ia] != b[cur] { transpositions += 1 }
+                        found = true
+                    }
+                }
+            }
+        }
+    }
+    transpositions = transpositions / 2
+    if matches == 0 { return 0.0 }
+    let m = to_f64(matches)
+    return ((m / to_f64(a_len)) + (m / to_f64(b_len)) + (to_f64(matches - transpositions) / m)) / 3.0
+}
+
+// Calculates the Jaro similarity between two strings, between 0.0 and 1.0 (higher means more similar).
+fn jaro(a: str, b: str) -> f64 {
+    return jaro_of(chars(a), chars(b))
+}
+
+// Like Jaro but gives a boost to strings that have a common prefix (up to 4 characters).
+fn jaro_winkler(a: str, b: str) -> f64 {
+    let x = chars(a)
+    let y = chars(b)
+    let sim = jaro_of(x, y)
+    if sim > 0.7 {
+        var prefix = 0
+        while prefix < 4 and prefix < len(x) and prefix < len(y) and x[prefix] == y[prefix] {
+            prefix += 1
+        }
+        return sim + 0.1 * to_f64(prefix) * (1.0 - sim)
+    }
+    return sim
+}
+
+// Calculates a Sorensen-Dice similarity using bigrams; white space is ignored, lengths are counted in UTF-8 bytes.
+fn sorensen_dice(a: str, b: str) -> f64 {
+    let x = no_space(chars(a))
+    let y = no_space(chars(b))
+    if same_seq(x, y) { return 1.0 }
+    let xb = byte_len(x)
+    let yb = byte_len(y)
+    if xb < 2 or yb < 2 { return 0.0 }
+    // A bigram is the pair of characters, packed as first * 2^21 + second (code points are below 2^21).
+    var counts = map.int()
+    for k in 0..len(x) - 1 {
+        map.add_int(mut counts, x[k] * 2097152 + x[k + 1], 1)
+    }
+    var inter = 0
+    for k in 0..len(y) - 1 {
+        let key = y[k] * 2097152 + y[k + 1]
+        let cnt = map.get_int(counts, key) else 0
+        if cnt > 0 {
+            map.set_int(mut counts, key, cnt - 1)
+            inter += 1
+        }
+    }
+    return to_f64(2 * inter) / to_f64(xb + yb - 2)
+}

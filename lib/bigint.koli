@@ -1,0 +1,663 @@
+// Ported from the Rust crate num-bigint 0.4.8 (https://github.com/rust-num/num-bigint),
+// used under the MIT license: the original notice is in THIRD-PARTY.md.
+
+// koli "bigint": the counterpart of Rust's num-bigint crate (BigInt), base 2^30 digits, panics as in the original.
+
+// A signed integer. Digits are base 2^30, least significant first, with no zero digit at the top.
+// Zero has no digits and is never negative. Build values only with this library's functions.
+struct Big {
+    negative: bool,
+    digits: [i64],
+}
+
+// Internal: a Big from a sign and trimmed digits; zero is never negative.
+fn build(negative: bool, digits: own [i64]) -> Big {
+    let nonzero = len(digits) > 0
+    return Big(negative: negative and nonzero, digits: digits)
+}
+
+// Internal: copies digits without the zero digits at the top.
+fn trim_mag(d: [i64]) -> [i64] {
+    var n = len(d)
+    while n > 0 and d[n - 1] == 0 { n -= 1 }
+    var out: [i64] = array(n, 0)
+    for i in 0..n { out[i] = d[i] }
+    return out
+}
+
+// Internal: 2^s for 0 <= s < 30.
+fn pow2(s: i64) -> i64 {
+    var p = 1
+    for _ in 0..s { p = p * 2 }
+    return p
+}
+
+// Internal: the largest power of radix below 2^30; the chunk size used by the text conversions.
+fn chunk_pow(radix: i64) -> i64 {
+    var p = 1
+    while p * radix <= 1073741823 { p = p * radix }
+    return p
+}
+
+// Internal: how many digits chunk_pow(radix) holds.
+fn chunk_len(radix: i64) -> i64 {
+    var k = 0
+    var p = 1
+    while p * radix <= 1073741823 {
+        p = p * radix
+        k += 1
+    }
+    return k
+}
+
+// Internal: the value of one text digit (0-9, a-z, A-Z), or 99 for any other byte.
+fn digit_value(b: i64) -> i64 {
+    if b >= 48 and b <= 57 { return b - 48 }
+    if b >= 97 and b <= 122 { return b - 87 }
+    if b >= 65 and b <= 90 { return b - 55 }
+    return 99
+}
+
+// Internal: the lowercase text byte of a digit value 0..35.
+fn digit_char(v: i64) -> i64 {
+    if v < 10 { return 48 + v }
+    return 87 + v
+}
+
+// Internal: the magnitude of a single digit value (0 gives no digits).
+fn small_mag(x: i64) -> [i64] {
+    if x == 0 { return [] }
+    return [x]
+}
+
+// Internal: compares two magnitudes, giving -1, 0 or 1.
+fn mag_cmp(a: [i64], b: [i64]) -> i64 {
+    if len(a) < len(b) { return -1 }
+    if len(a) > len(b) { return 1 }
+    var i = len(a)
+    while i > 0 {
+        i -= 1
+        if a[i] < b[i] { return -1 }
+        if a[i] > b[i] { return 1 }
+    }
+    return 0
+}
+
+// Internal: a + b for magnitudes.
+fn mag_add(a: [i64], b: [i64]) -> [i64] {
+    let n = max(len(a), len(b))
+    var out: [i64] = array(n + 1, 0)
+    var carry = 0
+    for i in 0..n {
+        var s = carry
+        if i < len(a) { s += a[i] }
+        if i < len(b) { s += b[i] }
+        out[i] = s % 1073741824
+        carry = s / 1073741824
+    }
+    out[n] = carry
+    return trim_mag(out)
+}
+
+// Internal: a - b for magnitudes, with a >= b.
+fn mag_sub(a: [i64], b: [i64]) -> [i64] {
+    var out: [i64] = array(len(a), 0)
+    var borrow = 0
+    for i in 0..len(a) {
+        var d = a[i] - borrow
+        if i < len(b) { d -= b[i] }
+        if d < 0 {
+            d += 1073741824
+            borrow = 1
+        } else {
+            borrow = 0
+        }
+        out[i] = d
+    }
+    return trim_mag(out)
+}
+
+// Internal: a * b for magnitudes, schoolbook.
+fn mag_mul(a: [i64], b: [i64]) -> [i64] {
+    if len(a) == 0 or len(b) == 0 { return [] }
+    var out: [i64] = array(len(a) + len(b), 0)
+    for i in 0..len(a) {
+        var carry = 0
+        let ai = a[i]
+        for j in 0..len(b) {
+            let t = out[i + j] + ai * b[j] + carry
+            out[i + j] = t % 1073741824
+            carry = t / 1073741824
+        }
+        out[i + len(b)] = carry
+    }
+    return trim_mag(out)
+}
+
+// Internal: a * m + plus for magnitudes, with 0 <= m < 2^30 and 0 <= plus < 2^30.
+fn mag_mul_add(a: [i64], m: i64, plus: i64) -> [i64] {
+    var out: [i64] = array(len(a) + 1, 0)
+    var carry = plus
+    for i in 0..len(a) {
+        let t = a[i] * m + carry
+        out[i] = t % 1073741824
+        carry = t / 1073741824
+    }
+    out[len(a)] = carry
+    return trim_mag(out)
+}
+
+// Internal: divides a by a small d (0 < d < 2^30); the quotient goes into q (as long as a), the remainder is returned.
+fn mag_div_small(a: [i64], d: i64, q: mut [i64]) -> i64 {
+    var rem = 0
+    var i = len(a)
+    while i > 0 {
+        i -= 1
+        let cur = rem * 1073741824 + a[i]
+        q[i] = cur / d
+        rem = cur % d
+    }
+    return rem
+}
+
+// Internal: a times 2^s for 0 <= s < 30, one digit longer than a (not trimmed).
+fn mag_shl_bits(a: [i64], s: i64) -> [i64] {
+    let p = pow2(s)
+    var out: [i64] = array(len(a) + 1, 0)
+    var carry = 0
+    for i in 0..len(a) {
+        let t = a[i] * p + carry
+        out[i] = t % 1073741824
+        carry = t / 1073741824
+    }
+    out[len(a)] = carry
+    return out
+}
+
+// Internal: the digits of a from position start on, divided by 2^s for 0 <= s < 30, trimmed.
+fn mag_shr_bits(a: [i64], start: i64, s: i64) -> [i64] {
+    let n = len(a) - start
+    if n <= 0 { return [] }
+    let p = pow2(s)
+    let q = 1073741824 / p
+    var out: [i64] = array(n, 0)
+    for i in 0..n {
+        var v = a[start + i] / p
+        if i + 1 < n { v += (a[start + i + 1] % p) * q }
+        out[i] = v
+    }
+    return trim_mag(out)
+}
+
+// Internal: the magnitude shifted right by n bits (floor).
+fn mag_shr_n(a: [i64], n: i64) -> [i64] {
+    let limbs = n / 30
+    if limbs >= len(a) { return [] }
+    return mag_shr_bits(a, limbs, n % 30)
+}
+
+// Internal: the number of quotient digits for u / v.
+fn quot_len(u: [i64], v: [i64]) -> i64 {
+    return max(1, len(u) - len(v) + 1)
+}
+
+// Internal: u / v for magnitudes, v not zero, both trimmed. Writes the quotient into q (quot_len digits) and returns the trimmed remainder. Knuth, algorithm D.
+fn mag_div(u: [i64], v: [i64], q: mut [i64]) -> [i64] {
+    if mag_cmp(u, v) < 0 { return trim_mag(u) }
+    let n = len(v)
+    if n == 1 {
+        let r = mag_div_small(u, v[0], mut q)
+        return small_mag(r)
+    }
+    let m = len(u) - n
+    var s = 0
+    var top = v[n - 1]
+    while top < 536870912 {
+        top = top * 2
+        s += 1
+    }
+    let vn = mag_shl_bits(v, s)
+    var un = mag_shl_bits(u, s)
+    let vt = vn[n - 1]
+    let vt2 = vn[n - 2]
+    var j = m
+    while j >= 0 {
+        let num = un[j + n] * 1073741824 + un[j + n - 1]
+        var qhat = num / vt
+        var rhat = num % vt
+        while qhat >= 1073741824 or qhat * vt2 > rhat * 1073741824 + un[j + n - 2] {
+            qhat -= 1
+            rhat += vt
+            if rhat >= 1073741824 { break }
+        }
+        var borrow = 0
+        var carry = 0
+        for i in 0..n {
+            let p = qhat * vn[i] + carry
+            carry = p / 1073741824
+            var d = un[i + j] - p % 1073741824 - borrow
+            if d < 0 {
+                d += 1073741824
+                borrow = 1
+            } else {
+                borrow = 0
+            }
+            un[i + j] = d
+        }
+        var top2 = un[j + n] - carry - borrow
+        if top2 < 0 {
+            // the estimate was one too big: add the divisor back
+            qhat -= 1
+            var c = 0
+            for i in 0..n {
+                let sum = un[i + j] + vn[i] + c
+                un[i + j] = sum % 1073741824
+                c = sum / 1073741824
+            }
+            top2 += c
+        }
+        un[j + n] = top2
+        q[j] = qhat
+        j -= 1
+    }
+    return mag_shr_bits(un, 0, s)
+}
+
+// Internal: the remainder of x / m for magnitudes.
+fn mag_rem(x: [i64], m: [i64]) -> [i64] {
+    var q: [i64] = array(quot_len(x, m), 0)
+    return mag_div(x, m, mut q)
+}
+
+// Internal: bit i (from 0) of a non-negative number.
+fn bit_at(a: Big, i: i64) -> i64 {
+    return (a.digits[i / 30] / pow2(i % 30)) % 2
+}
+
+// Internal: the number of bits of a magnitude; 0 for zero.
+fn mag_bits(d: [i64]) -> i64 {
+    let n = len(d)
+    if n == 0 { return 0 }
+    var top = d[n - 1]
+    var width = 0
+    while top > 0 {
+        top = top / 2
+        width += 1
+    }
+    return (n - 1) * 30 + width
+}
+
+// Returns the Big with the value x.
+fn from_i64(x: i64) -> Big {
+    if x == 0 { return Big(negative: false, digits: []) }
+    var v = x
+    var d: [i64] = []
+    while v != 0 {
+        let r = v % 1073741824
+        if r < 0 {
+            push(mut d, -r)
+        } else {
+            push(mut d, r)
+        }
+        v = v / 1073741824
+    }
+    return Big(negative: x < 0, digits: d)
+}
+
+// Returns the value as an i64, or none if it does not fit (from -2^63 to 2^63 - 1).
+fn as_i64(a: Big) -> i64? {
+    var acc = 0
+    var i = len(a.digits)
+    while i > 0 {
+        i -= 1
+        let d = a.digits[i]
+        if acc > (9223372036854775807 - d) / 1073741824 {
+            // only -2^63 fits beyond the positive limit: its digits are [0, 0, 8]
+            if a.negative and len(a.digits) == 3 and a.digits[0] == 0 and a.digits[1] == 0 and a.digits[2] == 8 {
+                return -9223372036854775807 - 1
+            }
+            return none
+        }
+        acc = acc * 1073741824 + d
+    }
+    if a.negative { return -acc }
+    return acc
+}
+
+// Internal: bits per digit for a power-of-two radix (2, 4, 8, 16, 32), or 0 for other radixes.
+fn bits_per_digit(radix: i64) -> i64 {
+    if radix == 2 { return 1 }
+    if radix == 4 { return 2 }
+    if radix == 8 { return 3 }
+    if radix == 16 { return 4 }
+    if radix == 32 { return 5 }
+    return 0
+}
+
+// Internal: packs the digits of s (from start on, underscores skipped, already checked) into bits, in one pass and linear time.
+// Each digit goes at its bit position; a digit that crosses a 30-bit boundary is split between two digits of the array.
+fn pack_text(s: str, start: i64, bpd: i64) -> [i64] {
+    var count = 0
+    for i in start..len(s) {
+        if s[i] != 95 { count += 1 }
+    }
+    var out: [i64] = array(count * bpd / 30 + 2, 0)
+    var pos = 0
+    var i = len(s)
+    while i > start {
+        i -= 1
+        if s[i] == 95 { continue }
+        let v = digit_value(s[i]) * pow2(pos % 30)
+        let idx = pos / 30
+        out[idx] = out[idx] + v % 1073741824
+        out[idx + 1] = out[idx + 1] + v / 1073741824
+        pos += bpd
+    }
+    return trim_mag(out)
+}
+
+// Internal: the lowercase text of the magnitude d (base 2^30 digits) in a power-of-two radix 2^bpd, linear time, no leading zeros.
+fn text_pow2(d: [i64], bpd: i64) -> str {
+    let mask = pow2(bpd)
+    var digs: [i64] = []
+    var acc = 0
+    var have = 0
+    for i in 0..len(d) {
+        acc = acc + d[i] * pow2(have)
+        have += 30
+        while have >= bpd {
+            push(mut digs, acc % mask)
+            acc = acc / mask
+            have -= bpd
+        }
+    }
+    if have > 0 { push(mut digs, acc) }
+    var n = len(digs)
+    while n > 1 and digs[n - 1] == 0 { n -= 1 }
+    var text = ""
+    var i = n
+    while i > 0 {
+        i -= 1
+        text = text + chr(digit_char(digs[i]))
+    }
+    return text
+}
+
+// Internal: reads text in a radix with the rules of Rust's BigInt::from_str_radix. Panics if radix is not in 2..=36.
+fn scan(s: str, radix: i64) -> Big! {
+    if radix < 2 or radix > 36 { panic("The radix must be within 2...36") }
+    var start = 0
+    var negative = false
+    if len(s) > 0 and s[0] == 45 {
+        negative = true
+        if not (len(s) > 1 and s[1] == 43) { start = 1 }
+    }
+    if start < len(s) and s[start] == 43 {
+        if not (start + 1 < len(s) and s[start + 1] == 43) { start += 1 }
+    }
+    if start == len(s) { fail "cannot parse integer from empty string" }
+    if s[start] == 95 { fail "invalid digit found in string" }
+    for i in start..len(s) {
+        if s[i] != 95 and digit_value(s[i]) >= radix { fail "invalid digit found in string" }
+    }
+    let bpd = bits_per_digit(radix)
+    if bpd > 0 {
+        return build(negative, pack_text(s, start, bpd))
+    }
+    let k = chunk_len(radix)
+    let p = chunk_pow(radix)
+    var mag: [i64] = []
+    var acc = 0
+    var cnt = 0
+    for i in start..len(s) {
+        if s[i] == 95 { continue }
+        acc = acc * radix + digit_value(s[i])
+        cnt += 1
+        if cnt == k {
+            mag = mag_mul_add(mag, p, acc)
+            acc = 0
+            cnt = 0
+        }
+    }
+    if cnt > 0 {
+        mag = mag_mul_add(mag, pow2_radix(radix, cnt), acc)
+    }
+    return build(negative, mag)
+}
+
+// Internal: radix to the power e, for a small e.
+fn pow2_radix(radix: i64, e: i64) -> i64 {
+    var p = 1
+    for _ in 0..e { p = p * radix }
+    return p
+}
+
+// Parses decimal text with the rules of Rust's "...".parse::<BigInt>(): an optional sign, digits, and underscores between them.
+fn parse(s: str) -> Big! {
+    let b = try scan(s, 10)
+    return b
+}
+
+// Parses text in a radix as BigInt::parse_bytes does: none if it is not a valid number. Panics if radix is not in 2..=36.
+fn parse_radix(s: str, radix: i64) -> Big? {
+    let b = scan(s, radix) else return none
+    return b
+}
+
+// Returns the decimal text, with a - sign if negative.
+fn to_text(a: Big) -> str {
+    return to_text_radix(a, 10)
+}
+
+// Returns the text in a radix, lowercase letters, with a - sign if negative. Panics if radix is not in 2..=36.
+fn to_text_radix(a: Big, radix: i64) -> str {
+    if radix < 2 or radix > 36 { panic("The radix must be within 2...36") }
+    if len(a.digits) == 0 { return "0" }
+    let bpd = bits_per_digit(radix)
+    if bpd > 0 {
+        let body = text_pow2(a.digits, bpd)
+        if a.negative { return "-" + body }
+        return body
+    }
+    let k = chunk_len(radix)
+    let p = chunk_pow(radix)
+    var cur: [i64] = copy(a.digits)
+    var out: [i64] = []
+    while len(cur) > 0 {
+        var q: [i64] = array(len(cur), 0)
+        var x = mag_div_small(cur, p, mut q)
+        for _ in 0..k {
+            push(mut out, digit_char(x % radix))
+            x = x / radix
+        }
+        cur = trim_mag(q)
+    }
+    var n = len(out)
+    while n > 1 and out[n - 1] == 48 { n -= 1 }
+    var text = ""
+    var i = n
+    while i > 0 {
+        i -= 1
+        text = text + chr(out[i])
+    }
+    if a.negative { return "-" + text }
+    return text
+}
+
+// Returns a + b.
+fn add(a: Big, b: Big) -> Big {
+    if a.negative == b.negative {
+        return build(a.negative, mag_add(a.digits, b.digits))
+    }
+    if mag_cmp(a.digits, b.digits) >= 0 {
+        return build(a.negative, mag_sub(a.digits, b.digits))
+    }
+    return build(b.negative, mag_sub(b.digits, a.digits))
+}
+
+// Returns -b.
+fn negate(a: Big) -> Big {
+    return build(not a.negative, copy(a.digits))
+}
+
+// Returns a - b.
+fn subtract(a: Big, b: Big) -> Big {
+    return add(a, negate(b))
+}
+
+// Returns a * b.
+fn multiply(a: Big, b: Big) -> Big {
+    return build(a.negative != b.negative, mag_mul(a.digits, b.digits))
+}
+
+// Returns a / b, rounded toward zero. Panics with "division by zero".
+fn divide(a: Big, b: Big) -> Big {
+    if len(b.digits) == 0 { panic("division by zero") }
+    var q: [i64] = array(quot_len(a.digits, b.digits), 0)
+    let r = mag_div(a.digits, b.digits, mut q)
+    return build(a.negative != b.negative, trim_mag(q))
+}
+
+// Returns a % b, with the sign of a. Panics with "division by zero".
+fn remainder(a: Big, b: Big) -> Big {
+    if len(b.digits) == 0 { panic("division by zero") }
+    var q: [i64] = array(quot_len(a.digits, b.digits), 0)
+    let r = mag_div(a.digits, b.digits, mut q)
+    return build(a.negative, r)
+}
+
+// Returns a / b, rounded toward minus infinity. Panics with "division by zero".
+fn div_floor(a: Big, b: Big) -> Big {
+    let q = divide(a, b)
+    let r = remainder(a, b)
+    if a.negative == b.negative or len(r.digits) == 0 { return q }
+    return subtract(q, from_i64(1))
+}
+
+// Returns a mod b, with the sign of b (the remainder of div_floor). Panics with "division by zero".
+fn mod_floor(a: Big, b: Big) -> Big {
+    let r = remainder(a, b)
+    if len(r.digits) == 0 or r.negative == b.negative { return r }
+    return add(r, b)
+}
+
+// Returns |a|.
+fn absolute(a: Big) -> Big {
+    return build(false, copy(a.digits))
+}
+
+// Returns a compared with b: -1, 0 or 1.
+fn compare(a: Big, b: Big) -> i64 {
+    if a.negative != b.negative {
+        if a.negative { return -1 }
+        return 1
+    }
+    let c = mag_cmp(a.digits, b.digits)
+    if a.negative { return -c }
+    return c
+}
+
+// Returns a to the power n. Panics if n is negative.
+fn power(a: Big, n: i64) -> Big {
+    if n < 0 { panic("negative exponent") }
+    var result = from_i64(1)
+    var base = Big(negative: a.negative, digits: copy(a.digits))
+    var e = n
+    while e > 0 {
+        if e % 2 == 1 { result = multiply(result, base) }
+        e = e / 2
+        if e > 0 { base = multiply(base, base) }
+    }
+    return result
+}
+
+// Returns (a to the power e) mod m, as BigInt::modpow: the result has the sign rules of the original.
+// Panics if e is negative or m is zero.
+fn mod_pow(a: Big, e: Big, m: Big) -> Big {
+    if e.negative { panic("negative exponentiation is not supported!") }
+    if len(m.digits) == 0 { panic("attempt to calculate with zero modulus!") }
+    var r = mag_rem([1], m.digits)
+    if len(e.digits) > 0 {
+        var base = mag_rem(a.digits, m.digits)
+        r = mag_rem([1], m.digits)
+        let nb = mag_bits(e.digits)
+        var i = 0
+        while i < nb {
+            if bit_at(e, i) == 1 { r = mag_rem(mag_mul(r, base), m.digits) }
+            if i + 1 < nb { base = mag_rem(mag_mul(base, base), m.digits) }
+            i += 1
+        }
+    }
+    if len(r) == 0 { return build(false, []) }
+    let odd = len(e.digits) > 0 and e.digits[0] % 2 == 1
+    let flip = a.negative and odd
+    if not flip and not m.negative { return build(false, r) }
+    if flip and not m.negative { return build(false, mag_sub(m.digits, r)) }
+    if not flip and m.negative { return build(true, mag_sub(m.digits, r)) }
+    return build(true, r)
+}
+
+// Returns the greatest common divisor, never negative. gcd(0, 0) is 0.
+fn gcd(a: Big, b: Big) -> Big {
+    var x = absolute(a)
+    var y = absolute(b)
+    while len(y.digits) > 0 {
+        let r = remainder(x, y)
+        x = y
+        y = r
+    }
+    return x
+}
+
+// Returns the integer square root, rounded down. Panics with "square root is imaginary" if a is negative.
+fn isqrt(a: Big) -> Big {
+    if a.negative { panic("square root is imaginary") }
+    if len(a.digits) == 0 { return build(false, []) }
+    var x = shift_left(from_i64(1), (mag_bits(a.digits) + 1) / 2)
+    var y = divide(add(x, divide(a, x)), from_i64(2))
+    while compare(y, x) < 0 {
+        x = y
+        y = divide(add(x, divide(a, x)), from_i64(2))
+    }
+    return x
+}
+
+// Returns a times 2^n. Panics if n is negative. Zero stays zero for any n.
+fn shift_left(a: Big, n: i64) -> Big {
+    if n < 0 { panic("negative shift amount") }
+    if len(a.digits) == 0 { return build(false, []) }
+    let limbs = n / 30
+    let p = pow2(n % 30)
+    let count = len(a.digits)
+    // first pass: the carry out of the top digit, so the array is allocated once at its exact size
+    var top_carry = 0
+    for i in 0..count {
+        top_carry = (a.digits[i] * p + top_carry) / 1073741824
+    }
+    var out_len = limbs + count
+    if top_carry > 0 { out_len += 1 }
+    var out: [i64] = array(out_len, 0)
+    var carry = 0
+    for i in 0..count {
+        let t = a.digits[i] * p + carry
+        out[limbs + i] = t % 1073741824
+        carry = t / 1073741824
+    }
+    if carry > 0 { out[limbs + count] = carry }
+    return build(a.negative, out)
+}
+
+// Returns a divided by 2^n, rounded toward minus infinity, as BigInt's >> does. Panics if n is negative.
+fn shift_right(a: Big, n: i64) -> Big {
+    if n < 0 { panic("negative shift amount") }
+    if not a.negative {
+        return build(false, mag_shr_n(a.digits, n))
+    }
+    let t = mag_sub(a.digits, [1])
+    return build(true, mag_add(mag_shr_n(t, n), [1]))
+}
+
+// Returns the number of bits of |a|; 0 for zero.
+fn bits(a: Big) -> i64 {
+    return mag_bits(a.digits)
+}

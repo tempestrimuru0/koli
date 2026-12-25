@@ -1,0 +1,124 @@
+glob_from_str true
+glob_from_str_err err Pattern syntax error near position 4: recursive wildcards must form a single path component
+glob_err_wild_1 err Pattern syntax error near position 4: recursive wildcards must form a single path component
+glob_err_wild_2 err Pattern syntax error near position 3: recursive wildcards must form a single path component
+glob_err_wild_3 err Pattern syntax error near position 4: wildcards are either regular `*` or recursive `**`
+glob_err_wild_4 err Pattern syntax error near position 2: recursive wildcards must form a single path component
+glob_err_wild_5 err Pattern syntax error near position 0: recursive wildcards must form a single path component
+glob_err_br_1 err Pattern syntax error near position 3: invalid range pattern
+glob_err_br_2 err Pattern syntax error near position 3: invalid range pattern
+glob_err_br_3 err Pattern syntax error near position 3: invalid range pattern
+glob_err_br_4 err Pattern syntax error near position 3: invalid range pattern
+glob_err_br_5 err Pattern syntax error near position 3: invalid range pattern
+glob_err_br_6 err Pattern syntax error near position 3: invalid range pattern
+glob_err_br_7 err Pattern syntax error near position 3: invalid range pattern
+glob_err_br_8 err Pattern syntax error near position 3: invalid range pattern
+glob_w1 true
+glob_w2 true
+glob_w3 false
+glob_w4 true
+glob_w5 true
+glob_w6 true
+glob_w7 false
+glob_w8 true
+glob_w9 true
+glob_r1 true
+glob_r2 true
+glob_r3 false
+glob_r4 true
+glob_r5 true
+glob_r6 true
+glob_r7 true
+glob_r8 true
+glob_r9 true
+glob_r10 true
+glob_r11 true
+glob_r12 false
+glob_r13 false
+glob_r14 true
+glob_r15 false
+glob_star_hello_1 true
+glob_star_hello_2 false
+glob_star_hello_3 true
+glob_dir_1 true
+glob_dir_2 false
+glob_cls_1 true
+glob_cls_2 false
+glob_cls_3 true
+glob_cls_4 false
+glob_cls_5 true
+glob_cls_6 true
+glob_cls_7 true
+glob_cls_8 true
+glob_cls_9 true
+glob_cls_10 false
+glob_cls_11 false
+glob_cls_12 true
+glob_cls_13 false
+glob_cls_14 true
+glob_cls_15 false
+glob_cls_16 true
+glob_cls_17 false
+glob_cls_18 false
+glob_ci_1 true
+glob_ci_2 true
+glob_ci_3 true
+glob_ci_4 true
+glob_ci_5 false
+glob_ci_range_1 true
+glob_ci_range_2 true
+glob_ci_range_3 false
+glob_ci_range_4 false
+glob_ci_range_5 false
+glob_ci_range_6 true
+glob_ci_range_7 true
+glob_ci_range_8 false
+glob_ls_1 true
+glob_ls_2 false
+glob_ls_3 false
+glob_ls_4 false
+glob_ls_5 true
+glob_ls_6 true
+glob_ls_7 true
+glob_ls_8 true
+glob_ld_1 true
+glob_ld_2 false
+glob_ld_3 true
+glob_ld_4 true
+glob_ld_5 true
+glob_ld_6 false
+glob_ld_7 true
+glob_ld_8 true
+glob_ld_9 false
+glob_ld_10 false
+glob_ld_11 true
+glob_ld_12 false
+glob_matches_path true
+glob_escape_1 _[[]_[]]_[?]_[*]_!_
+glob_escape_roundtrip true
+glob_pattern_with_bang true
+glob_unicode_star true
+glob_trailing_star true
+glob_empty_pattern true
+glob_empty_pattern_text false
+new_range_ci_or true
+new_except_sep false
+new_except_sep_in_path false
+new_except_dot false
+new_except_nodot_ok true
+new_dot_after_char true
+new_dot_after_sep false
+new_dot_after_sep_ok true
+glob_rr_1 true
+glob_rr_2 true
+glob_rr_3 true
+glob_rr_4 true
+glob_rr_5 true
+glob_rr_6 true
+glob_rr_7 false
+glob_rr_8 true
+glob_rr_9 true
+edge_glob_invalid_text_star true
+edge_glob_invalid_text_lit false
+big_glob_star_match_100k true
+big_glob_star_nomatch_100k false

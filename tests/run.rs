@@ -400,6 +400,44 @@ fn err() {
     );
 }
 
+/// Quattro casi di T03 non sono un indice: il messaggio dice quale.
+#[test]
+fn trap_messages() {
+    for (k, (body, msg)) in [
+        ("print(slice(s, 1, n))", "slice out of range"),
+        ("print(slice(s, 1, n) + s)", "slice out of range"),
+        (
+            "var a = [n]\n    let x = pop(mut a)\n    print(x)\n    let y = pop(mut a)\n    print(y)",
+            "`pop` on an empty array",
+        ),
+        ("print(chr(n * 29))", "`chr` needs a number from 0 to 255"),
+        (
+            "print(len(split(s, slice(s, 0, n - 9))))",
+            "`split` needs a separator that is not empty",
+        ),
+        ("print(s[n])", "index out of bounds"),
+        (
+            "var a = array(n, 0)\n    par for i in 0..n, row in mut a by 1 {\n        row[0] = len(slice(s, i, n))\n    }",
+            "slice out of range",
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let src = format!(
+            "use env\n\nfn main() {{\n    let n = len(env.args()) + 9\n    let s = \"abc\"\n    {body}\n}}\n"
+        );
+        let f = temp(&format!("trap_message_{k}.koli"), &src);
+        for mode in modes(&f) {
+            let o = run(&f, &["run"], &mode);
+            let err = text(&o.stderr);
+            assert_eq!(o.status.code(), Some(101), "{err}");
+            assert!(err.starts_with("trap[T03] "), "{err}");
+            assert!(err.trim_end().ends_with(&format!(": {msg}")), "{err}");
+        }
+    }
+}
+
 #[test]
 fn trap() {
     each("trap", |f| {
@@ -537,6 +575,22 @@ fn json() {
     for src in ["fn main() { \"x\" }", "fn main() { \\ }"] {
         let out = text(&koli(&["check", "--json"], &temp("json3.koli", src)).stdout);
         check_fields(out.lines().next().expect("errore"));
+    }
+    // Un file che non si legge è una riga come le altre; l'uscita resta 2.
+    let bytes = temp("json4.koli", "");
+    std::fs::write(&bytes, [0xff, 0xfe]).expect("scrittura");
+    for f in [Path::new("non-esiste.koli"), &bytes] {
+        let o = koli(&["check", "--json"], f);
+        let line = check_fields(text(&o.stdout).trim());
+        assert_eq!(get(&line, "code"), Some(&Json::Str("E0902".into())));
+        assert_eq!((o.status.code(), o.stderr.len()), (Some(2), 0));
+        let name = Json::Str(f.to_str().expect("UTF-8").into());
+        let o = koli(&["check", "--json", "examples/sudoku.koli"], f);
+        let out = text(&o.stdout);
+        let found = out
+            .lines()
+            .filter(|l| get(&object(l).expect("JSON"), "file") == Some(&name));
+        assert_eq!((o.status.code(), found.count()), (Some(2), 1));
     }
 }
 

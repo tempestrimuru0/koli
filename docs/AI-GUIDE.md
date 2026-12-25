@@ -297,6 +297,11 @@ pen
 | `env` | `args()` (a `[str]`; `koli run FILE -- a b`) `env_var(name)` (a `str?`) `exit(code)` |
 | `time` | `now_ms()` `ticks_ns()` `sleep_ms(ms)` `iso(ms)` `date(ms)` |
 | `io` | `read_line()` (a `str?`, `none` at the end) `eprint(s)` |
+| `bigint` | integers of any size: `parse(s)` (a `bigint.Big!`) `from_i64(n)` `to_text(a)` `add` `subtract` `multiply` `divide` `remainder` `power(a, n)` `mod_pow(a, e, m)` `gcd` `isqrt` `compare(a, b)` (-1, 0 or 1) `as_i64(a)` (an `i64?`) |
+| `strsim` | how alike two texts are: `levenshtein(a, b)` `damerau_levenshtein` `osa_distance` in `i64`; `normalized_levenshtein` `jaro` `jaro_winkler` `sorensen_dice` in `f64`, 1.0 when equal |
+| `glob` | `parse("src/**/*.c")` (a `glob.Pattern!`) `matches(p, s)` `escape(s)`: patterns on texts, it does not read folders |
+| `semver` | `parse("1.2.3")` (a `semver.Version!`) `parse_req(">=1.2, <2")` (a `semver.Req!`) `matches(req, version)` `compare(a, b)` `to_text(v)` |
+| `percent` | URLs and forms: `encode_component(s)` `decode(s)` `parse_form(s)` (a `[percent.Field]` with `name`, `value`) `write_form(pairs)` |
 
 Each one has a page in [docs/lib](https://github.com/tempestrimuru0/koli/tree/main/docs/lib).
 
@@ -380,6 +385,20 @@ To count things use `map`, as above; for small whole numbers use an array as a t
 | declaring `i` again in an inner loop | a different name |
 | `import json`, `use "json"` | `use json` |
 | `m.get(k)` on a map | `map.get(m, k)` |
+| your own `fn trim`, `fn fields`, `fn to_i64` | another name: the built-in functions cannot be redefined |
+| `let LIMIT = 10` outside a function | `fn limit() -> i64 { return 10 }`: only functions, types and `use` stay outside |
+| `parse_i64("+5")` | remove the `+` first: only `-` and digits are accepted |
+
+## When a program stops
+
+| Exit code | Meaning |
+|---|---|
+| 0 | it finished |
+| 1 | `koli` found errors in the source and ran nothing |
+| 2 | wrong options, or a file that cannot be read (with `--json` also a line with code `E0902`) |
+| 101 | the program stopped itself: `trap[T03] main.koli:4:13: index out of bounds` |
+
+The traps are `T01` overflow, `T02` division by zero, `T03` index, `slice`, `pop`, `chr` or `split` out of range, `T04` length or memory, `T05` conversion, `T07` shift, `T08` `panic`, `T09` `extern`. A recursion that never ends has no position: the program ends with `has overflowed its stack`. Expressions and blocks can be nested up to 256 deep.
 
 ## Making it fast
 
