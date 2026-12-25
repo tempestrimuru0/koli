@@ -72,7 +72,8 @@ const PROBE: &str = if cfg!(windows) {
 struct Sig {
     params: Vec<(Ty, &'static str)>,
     returns: Vec<Ty>,
-    fast: bool,
+    /// La convenzione di chiamata, con lo spazio dopo; vuota è quella di sistema.
+    cc: &'static str,
 }
 
 /// Il nome del tipo restituito da una funzione con quei valori.
@@ -104,7 +105,7 @@ fn signatures(p: &TProgram) -> Result<HashMap<String, Sig>, String> {
             Sig {
                 params,
                 returns,
-                fast: false,
+                cc: "",
             },
         );
     }
@@ -126,7 +127,7 @@ fn signatures(p: &TProgram) -> Result<HashMap<String, Sig>, String> {
             Sig {
                 params,
                 returns,
-                fast: true,
+                cc: "fastcc ",
             },
         );
     }
@@ -152,6 +153,17 @@ pub(super) fn program(p: &TProgram, opt: bool, exe: bool) -> Result<String, Stri
         imports: &imports,
     };
     let mut sigs = signatures(p)?;
+    if opt {
+        for (i, f) in p.funcs.iter().enumerate() {
+            // In una ricorsione ad albero ogni chiamata salva i registri del chiamante,
+            // quasi sempre per niente: con questa convenzione li salva chi chiama, e
+            // solo quelli che gli servono. È tutta interna al modulo. Con una chiamata
+            // sola resta di norma un ciclo, che chi chiama dovrebbe pagare.
+            if codegen::self_calls(f, i) > 1 {
+                sigs.get_mut(&format!("f{i}")).expect("firma").cc = "preserve_nonecc ";
+            }
+        }
+    }
     for (name, _, _) in &lowered.functions {
         // Una gemella ha la firma della sua funzione.
         if let Some(i) = name.strip_prefix('t') {
@@ -159,7 +171,7 @@ pub(super) fn program(p: &TProgram, opt: bool, exe: bool) -> Result<String, Stri
             let twin = Sig {
                 params: of.params.clone(),
                 returns: of.returns.clone(),
-                fast: true,
+                cc: of.cc,
             };
             sigs.insert(name.clone(), twin);
         }
@@ -169,7 +181,7 @@ pub(super) fn program(p: &TProgram, opt: bool, exe: bool) -> Result<String, Stri
                 Sig {
                     params: vec![(Ty::I64, ""), (Ty::I64, ""), (Ty::Ptr, " noalias")],
                     returns: Vec::new(),
-                    fast: false,
+                    cc: "",
                 },
             );
         }
@@ -212,9 +224,10 @@ pub(super) fn program(p: &TProgram, opt: bool, exe: bool) -> Result<String, Stri
     }
     let _ = write!(
         out,
-        "define void @entry() nounwind {{\n  call fastcc void @f{}()\n  ret void\n}}\n\
+        "define void @entry() nounwind {{\n  call {}void @f{}()\n  ret void\n}}\n\
          !0 = !{{!\"branch_weights\", i32 1, i32 1048575}}\n!1 = !{{}}\n\
          !2 = !{{!\"branch_weights\", i32 1048575, i32 1}}\n",
+        sigs[&format!("f{}", p.main)].cc,
         p.main
     );
     lists.write(&mut out);
@@ -655,11 +668,13 @@ impl<'a> Translation<'a> {
         let v = self.resolve(v);
         let have = self.types[&v];
         let constant = self.consts.get(&v).cloned();
-        let text = constant.clone().unwrap_or_else(|| match self.checked.get(&v) {
-            // Solo dove il controllo è passato: sull'altro ramo il valore non esiste.
-            Some(&ok) if self.dominators.block_dominates(ok, self.here) => format!("%{v}.n"),
-            _ => format!("%{v}"),
-        });
+        let text = constant
+            .clone()
+            .unwrap_or_else(|| match self.checked.get(&v) {
+                // Solo dove il controllo è passato: sull'altro ramo il valore non esiste.
+                Some(&ok) if self.dominators.block_dominates(ok, self.here) => format!("%{v}.n"),
+                _ => format!("%{v}"),
+            });
         if have == want {
             return text;
         }
@@ -730,14 +745,10 @@ impl<'a> Translation<'a> {
             }
             texts.push((b, std::mem::take(&mut self.body)));
         }
-        let linkage = if sig.fast {
-            "internal fastcc"
-        } else {
-            "internal"
-        };
         let _ = writeln!(
             out,
-            "define {linkage} {} @{name}({}) nounwind {PROBE}{attributes}{{",
+            "define internal {}{} @{name}({}) nounwind {PROBE}{attributes}{{",
+            sig.cc,
             returned(&sig.returns),
             header.join(", ")
         );
@@ -1064,7 +1075,7 @@ impl<'a> Translation<'a> {
                     let v = self.get(a, t);
                     list.push(format!("{} {v}", t.ir()));
                 }
-                let cc = if sig.fast { "fastcc " } else { "" };
+                let cc = sig.cc;
                 let target = match &self.next_copy {
                     Some((of, next)) if *of == callee => next.clone(),
                     _ => callee.to_string(),
