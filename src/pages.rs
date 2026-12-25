@@ -344,10 +344,14 @@ mod tests {
                     .zip(&sizes)
                     .enumerate()
                     .map(|(i, (&p, &n))| {
-                        assert!(std::slice::from_raw_parts(p, n).iter().all(|&b| b == i as u8));
+                        assert!(std::slice::from_raw_parts(p, n)
+                            .iter()
+                            .all(|&b| b == i as u8));
                         if i % 3 == 0 {
                             let q = grow(p, layout(n), layout(2 * n));
-                            assert!(std::slice::from_raw_parts(q, n).iter().all(|&b| b == i as u8));
+                            assert!(std::slice::from_raw_parts(q, n)
+                                .iter()
+                                .all(|&b| b == i as u8));
                             q.write_bytes(i as u8, 2 * n);
                             (q as usize, 2 * n, i as u8)
                         } else {
