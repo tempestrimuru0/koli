@@ -1,0 +1,13 @@
+// T03 5:15
+fn walk(a: [i64], from: i64, d: i64) {
+    var i = from
+    while i < 5 {
+        print(a[i])
+        i = i + d
+    }
+}
+fn main() {
+    let a = [1, 2, 3, 4, 5]
+    walk(a, 0, 2)
+    walk(a, 2, 0 - 1)
+}

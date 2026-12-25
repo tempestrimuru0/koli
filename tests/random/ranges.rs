@@ -267,7 +267,11 @@ impl Gen {
 
     /// Somme in un `for`, vicine a dove traboccano, anche in due cicli.
     fn sums(&mut self) {
-        let (n, turns, step) = (self.name("k"), self.rng.below(6) as i64, self.rng.below(4) as i64);
+        let (n, turns, step) = (
+            self.name("k"),
+            self.rng.below(6) as i64,
+            self.rng.below(4) as i64,
+        );
         let nested = self.rng.chance(40);
         let all = turns * step * if nested { 3 } else { 1 };
         let sign = self.rng.of(&[1i64, -1]);
@@ -279,7 +283,10 @@ impl Gen {
             _ => format!("({n} % 1 + {step})"),
         };
         let op = if sign > 0 { "+" } else { "-" };
-        self.line(format!("var {n}s = {}\nfor {n} in 0..{turns} {{", literal(from)));
+        self.line(format!(
+            "var {n}s = {}\nfor {n} in 0..{turns} {{",
+            literal(from)
+        ));
         if nested {
             self.line(format!("for {n}j in 0..3 {{"));
         }
@@ -326,7 +333,10 @@ impl Gen {
         };
         // `p - zero` vale poco: spesso zero.
         let zero = literal(v);
-        let (lo, d) = (self.rng.below(3) as i64, self.rng.of(&[-1i64, 0, 0, 0, 0, 0, 0, 1]));
+        let (lo, d) = (
+            self.rng.below(3) as i64,
+            self.rng.of(&[-1i64, 0, 0, 0, 0, 0, 0, 1]),
+        );
         let hi = self.rng.of(&["8 - 2", "len(a) - 1", "7", "4", "len(b)"]);
         let index = match self.rng.below(14) {
             0 | 7.. => format!("{n} + {p} - {zero} + {}", literal(d)),
@@ -350,6 +360,64 @@ impl Gen {
         self.line("}\n}");
     }
 
+    /// `while` che contano, avanti e indietro, con un indice scelto da un `if` e un
+    /// contatore che cresce solo a volte: ordinamenti, minimi, compattazioni.
+    fn counting(&mut self) {
+        let (n, a, b) = (self.name("k"), self.array(), self.array());
+        let (m, c) = (format!("{n}m"), format!("{n}c"));
+        let start = |g: &mut Gen| match g.rng.below(8) {
+            0 => "8".to_string(),
+            1 => literal(-1),
+            2 => literal(i64::MAX - g.rng.below(2) as i64),
+            _ => g.rng.below(3).to_string(),
+        };
+        let (from, with) = (start(self), start(self));
+        self.line(format!("var {m} = {from}\nvar {c} = {with}"));
+        let up = self.rng.chance(60);
+        let top = self.rng.of(&["len(a)", "len(b)", "8", "7", "5", "9"]);
+        let step = self.rng.of(&["1", "1", "1", "2", "3"]);
+        let more = match self.rng.below(4) {
+            0 => format!(" and {a}[{n}] != 77"),
+            1 => format!(" and {a}[{m}] < 9223372036854775807"),
+            _ => String::new(),
+        };
+        let whole = self.rng.chance(30);
+        if whole {
+            self.line(format!("for {n} in 0..{top} {{"));
+        } else if up {
+            let first = self.rng.of(&["0", "0", "1", "0 - 1"]);
+            let op = self.rng.of(&["<", "<", "<", "<="]);
+            self.line(format!("var {n} = {first}\nwhile {n} {op} {top}{more} {{"));
+        } else {
+            let last = self.rng.of(&["7", "7", "6", "len(a) - 1", "len(b)"]);
+            let end = self.rng.of(&["> 0", ">= 0", ">= 0", "> 1", ">= 0 - 1"]);
+            self.line(format!("var {n} = {last}\nwhile {n} {end}{more} {{"));
+        }
+        let v = self.var();
+        for _ in 0..1 + self.rng.below(3) {
+            let k = self.rng.of(&["1", "1", "1", "2"]);
+            match self.rng.below(9) {
+                0 | 1 => self.line(format!("if {a}[{n}] < {a}[{m}] {{\n{m} = {n}\n}}")),
+                2 | 3 => self.line(format!(
+                    "if {b}[{n}] % 2 == 0 {{\n{a}[{c}] = {b}[{n}] % 100\n{c} = {c} + {k}\n}}"
+                )),
+                4 => self.line(format!("{c} = {c} + {k}\n{v} = {v} % 100 + {b}[{c}] % 100")),
+                5 => self.line(format!("{a}[{n}] += {n}")),
+                6 => {
+                    let t = self.name("t");
+                    self.line(format!("let {t} = {n} * 2 - {n} + 0\n{b}[{t}] = {n}"));
+                }
+                7 => self.line(format!("if {a}[{n}] == 3 {{\nbreak\n}}")),
+                _ => self.line(format!("{v} = {a}[{n}] % 9 + {b}[{m}] % 9")),
+            }
+        }
+        if !whole {
+            let op = if up { "+" } else { "-" };
+            self.line(format!("{n} = {n} {op} {step}"));
+        }
+        self.line(format!("}}\nprint({m}, {c})"));
+    }
+
     fn stmt(&mut self, depth: u32) {
         let v = self.var();
         let deep = depth < 3;
@@ -357,7 +425,8 @@ impl Gen {
             let v = self.atom();
             self.probe(&v);
         }
-        match self.rng.below(35) {
+        match self.rng.below(38) {
+            35..=37 => self.counting(),
             33 | 34 => self.grouped(),
             24 | 25 => self.on_edge(),
             26 | 27 => self.sums(),
@@ -475,7 +544,7 @@ impl Gen {
             19 => match self.own.clone() {
                 Some(own) => {
                     let (x, y) = (self.tame(), self.some());
-                    self.line(format!("if d > 0 {{"));
+                    self.line("if d > 0 {");
                     self.line(format!("{v} = {own}(d - 1, {x}, {y}, mut a, b)"));
                     self.line("}");
                 }
@@ -562,7 +631,11 @@ pub fn program(seed: u64) -> String {
     // Chi tocca solo gli elementi, chi cambia la lunghezza, chi lo fa per altri.
     g.line("fn keep(v: mut [i64], i: i64, x: i64) {\nif i < len(v) {\nv[i] = x % 50\n}\n}");
     let when = g.rng.below(6);
-    let grow = g.rng.of(&["push(mut v, x)", "let last = pop(mut v)\nprint(last)", "v = [x]"]);
+    let grow = g.rng.of(&[
+        "push(mut v, x)",
+        "let last = pop(mut v)\nprint(last)",
+        "v = [x]",
+    ]);
     g.line(format!(
         "fn shrink(v: mut [i64], i: i64, x: i64) {{\nif i == {when} {{\n{grow}\n}}\n}}"
     ));

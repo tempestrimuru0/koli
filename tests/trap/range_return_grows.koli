@@ -1,0 +1,12 @@
+// T01 11:24
+fn twice(n: i64, x: i64) -> i64 {
+    if n == 0 {
+        return x + 1
+    }
+    return twice(n - 1, x) * 2
+}
+fn main() {
+    print(twice(3, 1))
+    print(twice(62, 0) + (twice(62, 0) - 1))
+    print(twice(62, 0) + twice(62, 0))
+}

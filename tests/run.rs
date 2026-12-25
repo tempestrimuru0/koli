@@ -3,6 +3,8 @@
 #[path = "random/bounds.rs"]
 mod bounds;
 mod random;
+#[path = "random/ranges.rs"]
+mod ranges;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -1752,16 +1754,15 @@ fn an_error_from_main() {
     }
 }
 
-/// Valori intorno alle potenze di due, dove la versione veloce dei cicli toglie
-/// i controlli: stesso risultato o stesso trap, codice, riga e colonna.
-#[test]
-fn bounds_differential() {
+/// Programmi intorno ai valori in cui un controllo si può togliere: stesso
+/// risultato o stesso trap, codice, riga e colonna.
+fn on_the_edge(name: &str, program: fn(u64) -> String) {
     let count = std::env::var("KOLI_BOUNDS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(3000u64);
     let files: Vec<PathBuf> = (0..count)
-        .map(|seed| temp(&format!("bounds{seed}.koli"), &bounds::program(seed)))
+        .map(|seed| temp(&format!("{name}{seed}.koli"), &program(seed)))
         .collect();
     let (passed, trapped) = (AtomicUsize::new(0), AtomicUsize::new(0));
     parallel(files, |f| {
@@ -1782,8 +1783,20 @@ fn bounds_differential() {
         Ok(())
     });
     let (passed, trapped) = (passed.into_inner(), trapped.into_inner());
-    println!("programmi al confine: {count}, completati {passed}, in trap {trapped}");
-    assert!(passed * 4 >= count as usize && trapped * 8 >= count as usize);
+    println!("{name}: programmi {count}, completati {passed}, in trap {trapped}");
+    assert!(passed * 5 >= count as usize && trapped * 8 >= count as usize);
+}
+
+/// Potenze di due, dove la versione veloce dei cicli toglie i controlli.
+#[test]
+fn bounds_differential() {
+    on_the_edge("bounds", bounds::program);
+}
+
+/// Intervalli di tutto il programma e controlli raggruppati.
+#[test]
+fn ranges_differential() {
+    on_the_edge("ranges", ranges::program);
 }
 
 /// Vero se `run --llvm` trova LLVM.

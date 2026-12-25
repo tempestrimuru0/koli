@@ -1,0 +1,12 @@
+// T03 5:15
+fn at(a: [i64], x: i64) {
+    for i in 0 - 2..3 {
+        print(i)
+        print(a[x + i])
+    }
+}
+fn main() {
+    let a = array(8, 7)
+    at(a, 2)
+    at(a, 1)
+}

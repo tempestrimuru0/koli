@@ -1,0 +1,13 @@
+// T03 9:19
+fn main() {
+    var b = array(6, 0)
+    var c = 0
+    for i in 0..4 {
+        b[c] = i
+        c = c + 1
+        if i > 0 {
+            print(b[c])
+            c = c + 1
+        }
+    }
+}

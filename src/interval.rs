@@ -416,7 +416,7 @@ pub(super) fn analyze(p: &TProgram) -> Known {
         .zip(a.cells.iter().flatten())
         .chain(rets.iter().zip(&a.rets))
         .all(|(new, old)| new.inside(*old));
-    if holds {
+    if holds && a.work <= MAX_WORK {
         a.known
     } else {
         Known::default()
@@ -554,7 +554,8 @@ impl<'a> Walk<'a, '_> {
 
     fn block(&mut self, block: &'a [TStmt]) {
         for s in block {
-            if self.env.dead {
+            // Finito il lavoro concesso si lascia tutto: `analyze` butta il risultato.
+            if self.env.dead || self.all.work > MAX_WORK {
                 return;
             }
             self.touched.clear();

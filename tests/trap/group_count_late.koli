@@ -1,0 +1,11 @@
+// T03 9:9
+fn main() {
+    let a = [1, 2, 3, 4]
+    var b = array(4, 0)
+    var c = 0
+    for i in 0..4 {
+        c = c + 1
+        print(c)
+        b[c] = a[i]
+    }
+}

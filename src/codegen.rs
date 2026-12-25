@@ -1431,7 +1431,28 @@ impl<'a, 'f> Gen<'a, 'f> {
                 let next = self.b.create_block();
                 let exit = self.b.create_block();
                 let c = self.header(cond);
-                self.branch(c, inside, exit);
+                if let Some((counting, plan)) = self.while_plan(cond, body) {
+                    // La copia veloce, come per un `for`.
+                    self.shared.copies += 1;
+                    let test = self.b.create_block();
+                    self.branch(c, test, exit);
+                    self.b.switch_to_block(test);
+                    self.while_check(&counting, &plan, inside);
+                    self.prove(&plan);
+                    let quick = self.b.create_block();
+                    let again = self.b.create_block();
+                    self.jump(quick);
+                    self.b.switch_to_block(quick);
+                    if self.loop_body(body, again, exit) {
+                        self.jump(again);
+                    }
+                    self.b.switch_to_block(again);
+                    let c = self.header(cond);
+                    self.branch(c, quick, exit);
+                    self.unprove();
+                } else {
+                    self.branch(c, inside, exit);
+                }
                 self.b.switch_to_block(inside);
                 if self.loop_body(body, next, exit) {
                     self.jump(next);

@@ -326,8 +326,7 @@ pub(super) fn plan<'a>(
     var: usize,
     body: &'a [TStmt],
     proven: &HashSet<*const TExpr>,
-    twins: &BTreeMap<usize, Twin>,
-    known: &Known,
+    shared: &Shared,
     skip: &dyn Fn(&TExpr) -> bool,
 ) -> Option<Fast> {
     let mut nodes = 0;
@@ -367,14 +366,14 @@ pub(super) fn plan<'a>(
         match &e.kind {
             TKind::Chain(first, _) if int(first) && !proven.contains(&at) && !skip(e) => {
                 for (i, k, free, uses) in scan.best(e) {
-                    if !uses.is_empty() && gains(known, (at, i), free) {
+                    if !uses.is_empty() && gains(&shared.known.ops, (at, i), free) {
                         fast.free.insert((at, i), free);
                         fast.limit(&uses, k);
                     }
                 }
             }
             TKind::Call(g, args) => {
-                if let Some(twin) = twins.get(g) {
+                if let Some(twin) = shared.twins.get(g) {
                     if let Some((k, uses)) = scan.call(args, twin.k) {
                         fast.calls.insert(at);
                         fast.limit(&uses, k);
@@ -521,16 +520,7 @@ impl<'a> Gen<'a, '_> {
         // Ciò che è già senza controllo non giustifica una copia.
         let skip = |e: &TExpr| self.counter_step(e).is_some() || self.safe_linear(e).is_some();
         let funcs = &self.p.funcs;
-        plan(
-            funcs,
-            self.f,
-            var,
-            body,
-            &self.exact,
-            &self.shared.twins,
-            &self.shared.known.ops,
-            &skip,
-        )
+        plan(funcs, self.f, var, body, &self.exact, self.shared, &skip)
     }
 
     /// Vero se le condizioni su estremi costanti possono valere.
