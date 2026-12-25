@@ -2189,6 +2189,31 @@ fn searching_a_long_text_in_a_longer_one_is_linear() {
     assert_eq!(text(&o.stdout), "-1\n12582912\n", "{}", text(&o.stderr));
 }
 
+/// Chi legge comincia tardi, quindi una scrittura è a metà quando lo stack finisce: ogni
+/// riga esce una volta sola.
+#[test]
+fn a_slow_reader_gets_each_line_once() {
+    let source = "fn down(n: i64) -> i64 {\n    if n < 0 { return 0 }\n    \
+                  return down(n + 1) + n % 7\n}\nfn main() {\n    \
+                  for i in 0..20000 { print(\"row \", i) }\n    \
+                  var s = 1\n    for i in 0..3000000 { s = (s * 31 + i) % 1000003 }\n    \
+                  if s >= 0 { print(down(1)) }\n}\n";
+    let file = project("lento", &[("a.koli", source)]);
+    let child = Command::new(env!("CARGO_BIN_EXE_koli"))
+        .arg("run")
+        .arg(&file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("avvio");
+    std::thread::sleep(Duration::from_secs(2));
+    let o = child.wait_with_output().expect("uscita");
+    let want: String = (0..20000).map(|i| format!("row {i}\n")).collect();
+    assert!(text(&o.stdout) == want, "{} byte", o.stdout.len());
+    assert!(!o.status.success());
+}
+
 /// Verso una pipe le righe escono a blocchi: nessuna si perde, nell'ordine di sempre, né
 /// quando il programma finisce male.
 #[test]

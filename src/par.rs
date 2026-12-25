@@ -92,10 +92,25 @@ fn threads() -> usize {
     }
 }
 
+/// Un'attesa sveglia che dura così tanto più di `AWAKE` ha perso il processore.
+const LOST: Duration = Duration::from_millis(1);
+/// Attese perse di fila prima di smettere di aspettare svegli.
+const MISSES: u32 = 3;
+
 /// Aspetta sveglio che `ready` sia vero, al più per `AWAKE`; poi chi chiama dorme.
-/// Cede il processore a ogni giro, se qualcun altro lo vuole.
+/// Cede il processore a ogni giro, se qualcun altro lo vuole: con il processore occupato
+/// da altri può riaverlo molto dopo, e allora si riprova sempre più di rado.
 fn stay_awake(ready: impl Fn() -> bool) {
+    thread_local! {
+        /// Le attese perse di fila, e quante ancora saltarne.
+        static PENALTY: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
+    }
     if !SPIN.load(SeqCst) || ready() {
+        return;
+    }
+    let (misses, skip) = PENALTY.get();
+    if skip > 0 {
+        PENALTY.set((misses, skip - 1));
         return;
     }
     let start = Instant::now();
@@ -105,6 +120,18 @@ fn stay_awake(ready: impl Fn() -> bool) {
         }
         std::thread::yield_now();
     }
+    // Conta il tempo, non `ready`: chi ha ceduto il processore può trovarlo vero tardi.
+    PENALTY.set(if start.elapsed() < LOST {
+        (0, 0)
+    } else {
+        let misses = misses + 1;
+        let skip = if misses < MISSES {
+            0
+        } else {
+            16 << (misses - MISSES).min(6)
+        };
+        (misses, skip)
+    });
 }
 
 fn lock() -> MutexGuard<'static, State> {

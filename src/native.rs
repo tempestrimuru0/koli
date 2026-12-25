@@ -281,6 +281,7 @@ fn line_of_input() -> std::io::Result<Vec<u8>> {
         };
         let end = ready.iter().position(|&b| b == b'\n');
         let used = end.map_or(ready.len(), |i| i + 1);
+        line.try_reserve(used)?;
         line.extend_from_slice(&ready[..used]);
         BUFFERED.store(ready.len() - used, Relaxed);
         input.consume(used);
@@ -301,6 +302,7 @@ fn read_line(_: &[KoliValue]) -> Value {
             }
             Value::Str(line)
         }
+        Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => Value::TooLarge,
         _ => Value::None,
     }
 }
@@ -314,17 +316,43 @@ fn eprint(a: &[KoliValue]) -> Value {
     Value::Nothing
 }
 
+/// Un `Vec` vuoto con posto per `len` byte, se la memoria c'è: l'errore di Rust
+/// chiuderebbe il processo senza dire dove.
+fn room(len: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(len).ok()?;
+    Some(out)
+}
+
+/// `f` di ogni byte di `s`.
+fn each(s: &[u8], f: impl Fn(&u8) -> u8) -> Value {
+    let Some(mut out) = room(s.len()) else {
+        return Value::TooLarge;
+    };
+    out.extend(s.iter().map(f));
+    Value::Str(out)
+}
+
 /// `from`, non vuoto, sostituito da `to` ovunque, da sinistra e senza sovrapposizioni.
 fn replace(a: &[KoliValue]) -> Value {
     let (s, from, to) = (bytes(&a[0]), bytes(&a[1]), bytes(&a[2]));
-    let mut out = Vec::with_capacity(s.len());
+    let Some(mut out) = room(s.len()) else {
+        return Value::TooLarge;
+    };
     let mut done = 0;
+    let mut fits = true;
     each_match(s, from, |i| {
-        out.extend_from_slice(&s[done..i]);
-        out.extend_from_slice(to);
-        done = i + from.len();
-        true
+        fits = out.try_reserve(i - done + to.len()).is_ok();
+        if fits {
+            out.extend_from_slice(&s[done..i]);
+            out.extend_from_slice(to);
+            done = i + from.len();
+        }
+        fits
     });
+    if !fits || out.try_reserve(s.len() - done).is_err() {
+        return Value::TooLarge;
+    }
     out.extend_from_slice(&s[done..]);
     Value::Str(out)
 }
@@ -340,11 +368,11 @@ fn count(a: &[KoliValue]) -> Value {
 }
 
 fn upper(a: &[KoliValue]) -> Value {
-    Value::Str(bytes(&a[0]).to_ascii_uppercase())
+    each(bytes(&a[0]), u8::to_ascii_uppercase)
 }
 
 fn lower(a: &[KoliValue]) -> Value {
-    Value::Str(bytes(&a[0]).to_ascii_lowercase())
+    each(bytes(&a[0]), u8::to_ascii_lowercase)
 }
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -365,7 +393,9 @@ const fn values(alphabet: &[u8; 64]) -> [i8; 256] {
 fn base64_encode(a: &[KoliValue]) -> Value {
     let (s, url) = (bytes(&a[0]), a[1].a != 0);
     let table = if url { BASE64_URL } else { BASE64 };
-    let mut out = Vec::with_capacity(s.len().div_ceil(3) * 4);
+    let Some(mut out) = room(s.len().div_ceil(3) * 4) else {
+        return Value::TooLarge;
+    };
     let symbol = |v: u32| table[(v & 63) as usize];
     let (whole, rest) = s.as_chunks::<3>();
     for &[x, y, z] in whole {
@@ -415,7 +445,9 @@ fn base64_decode(a: &[KoliValue]) -> Value {
             }
         }
     }
-    let mut out = Vec::with_capacity(n / 4 * 3 + 2);
+    let Some(mut out) = room(n / 4 * 3 + 2) else {
+        return Value::TooLarge;
+    };
     let bad = |i: usize| {
         if s[i] == b'=' {
             fail("invalid padding at byte", i)
@@ -461,17 +493,17 @@ fn base64_decode(a: &[KoliValue]) -> Value {
     Value::Str(out)
 }
 
-fn hex(s: &[u8]) -> Vec<u8> {
+fn hex_encode(a: &[KoliValue]) -> Value {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = vec![0; 2 * s.len()];
+    let s = bytes(&a[0]);
+    let Some(mut out) = room(2 * s.len()) else {
+        return Value::TooLarge;
+    };
+    out.resize(2 * s.len(), 0);
     for (pair, &c) in out.as_chunks_mut::<2>().0.iter_mut().zip(s) {
         *pair = [DIGITS[usize::from(c >> 4)], DIGITS[usize::from(c & 15)]];
     }
-    out
-}
-
-fn hex_encode(a: &[KoliValue]) -> Value {
-    Value::Str(hex(bytes(&a[0])))
+    Value::Str(out)
 }
 
 fn hex_decode(a: &[KoliValue]) -> Value {
@@ -485,7 +517,9 @@ fn hex_decode(a: &[KoliValue]) -> Value {
         b'A'..=b'F' => Some(c - b'A' + 10),
         _ => None,
     };
-    let mut out = Vec::with_capacity(s.len() / 2);
+    let Some(mut out) = room(s.len() / 2) else {
+        return Value::TooLarge;
+    };
     for (k, &[high, low]) in s.as_chunks::<2>().0.iter().enumerate() {
         match (nibble(high), nibble(low)) {
             (Some(high), Some(low)) => out.push(high << 4 | low),

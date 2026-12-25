@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::native;
-use crate::runtime::{self, T_EXTERN};
+use crate::runtime::{self, T_EXTERN, T_LENGTH};
 use crate::strings::{bytes, from_parts, Str};
 
 /// Un valore che attraversa l'ABI: un'etichetta e due parole.
@@ -47,6 +47,8 @@ pub enum Value {
     None,
     Fail(Vec<u8>),
     Panic(Vec<u8>),
+    /// Non c'è memoria per la risposta.
+    TooLarge,
 }
 
 #[derive(Default)]
@@ -410,7 +412,7 @@ unsafe fn store(value: Value, out: *mut i64, pos: i64) {
             out.write(data as i64);
             out.add(1).write(len);
         }
-        Value::Nothing | Value::None | Value::Fail(_) | Value::Panic(_) => {}
+        Value::Nothing | Value::None | Value::Fail(_) | Value::Panic(_) | Value::TooLarge => {}
     }
 }
 
@@ -441,6 +443,7 @@ unsafe fn write(f: &Resolved, value: Value, out: *mut i64, pos: i64) {
         Value::None => NONE,
         Value::Fail(_) => FAIL,
         Value::Panic(_) => PANIC,
+        Value::TooLarge => runtime::koli_trap(T_LENGTH, pos),
     };
     match (value, f.wrap) {
         (Value::Panic(text), _) => {

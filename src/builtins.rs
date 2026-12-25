@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::io::Write;
 
-use crate::runtime::{self, koli_trap, T_INDEX, T_PANIC};
+use crate::runtime::{self, koli_trap, T_INDEX, T_LENGTH, T_PANIC};
 use crate::strings::{bytes, from_parts, joined, parse_f64, parse_i64, piece, Str};
 
 /// Come sono fatti gli elementi di un array, o un valore di `print`.
@@ -443,6 +443,10 @@ pub unsafe extern "C" fn koli_join(
     }
     let mut text = Vec::new();
     for i in 0..len as usize {
+        // Un numero sta in 32 byte.
+        if text.try_reserve(sep.len() + 32).is_err() {
+            koli_trap(T_LENGTH, pos);
+        }
         if i > 0 {
             text.extend_from_slice(sep);
         }

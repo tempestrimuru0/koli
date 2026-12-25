@@ -20,9 +20,9 @@ fn keys(m: Text) -> [str]                  fn keys_int(m: Int) -> [i64]
 - The result of `remove` must be used: `let found = map.remove(mut m, "x")`.
 - A map cannot be passed with `mut` and read in the same statement: put the result of `remove` in a `let` first.
 - To keep other data for each key, store it in an array and keep the position as the value.
-- Open addressing, capacity a power of two, grown automatically. The hash is mixed with a random seed drawn
-  once per process, so colliding keys cannot be prepared in advance. It is **not SipHash**: the protection
-  against keys chosen by an attacker is weaker than that of Rust's `HashMap`.
+- Open addressing, capacity a power of two, grown automatically. Every map mixes a random seed of its own
+  into the hash, so keys that collide in one run do not in the next. It is **not a cryptographic hash** like
+  the SipHash of Rust's `HashMap`: do not count on it against keys chosen by an attacker.
 
 ## Counting words
 

@@ -569,8 +569,13 @@ pub unsafe extern "C" fn koli_read_input(pos: i64, out: *mut Str) {
     let mut input = Vec::new();
     // Chi scrive l'input può aspettare ciò che il programma ha già stampato.
     runtime::flush();
-    if !READ.swap(true, Ordering::Relaxed) && std::io::stdin().read_to_end(&mut input).is_err() {
-        input.clear();
+    if !READ.swap(true, Ordering::Relaxed) {
+        if let Err(e) = std::io::stdin().read_to_end(&mut input) {
+            if e.kind() == std::io::ErrorKind::OutOfMemory {
+                koli_trap(T_LENGTH, pos);
+            }
+            input.clear();
+        }
     }
     out.write(from_parts(&[&input], pos));
 }

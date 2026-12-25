@@ -1,7 +1,7 @@
 // koli map library: the counterpart of Rust's std::collections::HashMap, for `str` or `i64` keys and `i64` values.
 // Open addressing with linear probing; entries are kept in insertion order.
-// The hash of every key is mixed with a seed drawn once per process, so keys cannot be
-// chosen in advance to collide; the order of the keys never depends on it.
+// Every map mixes a random seed of its own into the hash of its keys, so keys that collide
+// in one run do not in the next; the order of the keys never depends on it.
 
 extern "koli" {
     fn native_seed() -> i64
@@ -42,11 +42,14 @@ fn mix(x: i64) -> i64 {
     return bit_xor(z, shr(z, 31))
 }
 
-// FNV-1a over the bytes, from a seeded start, then mixed: the slot comes from the low bits.
+// One multiplication by a seeded odd number for each byte. Without the shift the low bits
+// of `h` would never see the high ones, and few bits of the seed would decide collisions.
 fn hash_text(key: str, seed: i64) -> i64 {
+    let factor = bit_or(seed, 1)
     var h = bit_xor(-3750763034362895579, seed)
     for c in key {
-        h = wrapping_mul(bit_xor(h, c), 1099511628211)
+        h = wrapping_mul(bit_xor(h, c), factor)
+        h = bit_xor(h, shr(h, 32))
     }
     return mix(h)
 }

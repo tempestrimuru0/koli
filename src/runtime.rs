@@ -420,11 +420,14 @@ pub unsafe extern "C" fn koli_count_true(p: *const u8, n: i64) -> i64 {
 const OUT_SIZE: usize = 1 << 16;
 const PATIENCE: Duration = Duration::from_millis(10);
 
-/// Righe intere non ancora scritte: `data[..len]`. Scrive solo chi ha `OUTPUT`; la
-/// lunghezza è atomica per chi le salva quando il processo muore.
+/// Righe intere: `data[..sent]` sono già uscite, `data[sent..len]` no. Scrive solo chi
+/// ha `OUTPUT`; il resto è atomico per chi le salva quando il processo muore.
 struct Pending {
     data: UnsafeCell<[u8; OUT_SIZE]>,
     len: AtomicUsize,
+    sent: AtomicUsize,
+    /// Il thread che sta scrivendo sullo standard output, o 0.
+    writer: AtomicUsize,
 }
 
 // SAFETY: `data` si scrive solo con il lucchetto `OUTPUT`, e oltre `len`.
@@ -433,7 +436,33 @@ unsafe impl Sync for Pending {}
 static PENDING: Pending = Pending {
     data: UnsafeCell::new([0; OUT_SIZE]),
     len: AtomicUsize::new(0),
+    sent: AtomicUsize::new(0),
+    writer: AtomicUsize::new(0),
 };
+
+/// Un numero diverso per ogni thread vivo, mai 0.
+fn this_thread() -> usize {
+    thread_local!(static MARK: u8 = const { 0 });
+    MARK.with(|mark| std::ptr::from_ref(mark) as usize)
+}
+
+/// Prende il posto di chi scrive. Lo contende solo chi salva le righe di un processo
+/// che muore, e quello non lo lascia più. Può essere già di questo thread, se lo stack è
+/// finito mentre scriveva.
+fn claim() {
+    let me = this_thread();
+    loop {
+        match (PENDING.writer).compare_exchange(0, me, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => return,
+            Err(other) if other == me => return,
+            Err(_) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
+fn unclaim() {
+    PENDING.writer.store(0, Ordering::Release);
+}
 
 #[derive(Clone, Copy)]
 enum Mode {
@@ -456,14 +485,24 @@ fn output() -> MutexGuard<'static, Mode> {
 /// Scrive ciò che resta. Solo con il lucchetto `OUTPUT`.
 fn drain() {
     let mut out = std::io::stdout().lock();
+    claim();
     let len = PENDING.len.load(Relaxed);
-    if len > 0 {
-        // SAFETY: i primi `len` byte sono scritti, e nessun altro scrive ora.
-        let data = unsafe { std::slice::from_raw_parts(PENDING.data.get().cast::<u8>(), len) };
-        let _ = out.write_all(data);
+    // SAFETY: i primi `len` byte sono scritti, e nessun altro scrive ora.
+    let data = unsafe { std::slice::from_raw_parts(PENDING.data.get().cast::<u8>(), len) };
+    let mut sent = 0;
+    while sent < len {
+        match out.write(&data[sent..]) {
+            Ok(n) if n > 0 => sent += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            // Chi legge non c'è più.
+            _ => break,
+        }
+        PENDING.sent.store(sent, Ordering::Release);
     }
     let _ = out.flush();
-    PENDING.len.store(0, Relaxed);
+    PENDING.len.store(0, Ordering::Release);
+    PENDING.sent.store(0, Ordering::Release);
+    unclaim();
 }
 
 /// Tutto ciò che il programma ha stampato esce ora.
@@ -475,9 +514,11 @@ pub fn flush() {
 /// Una riga scritta subito, senza passare da `PENDING`.
 fn now(line: &[u8]) {
     let mut out = std::io::stdout().lock();
+    claim();
     let _ = out.write_all(line);
     let _ = out.write_all(b"\n");
     let _ = out.flush();
+    unclaim();
 }
 
 /// Il modo di questo processo, e per `Held` chi svuota e chi salva.
@@ -538,11 +579,18 @@ pub fn print_line(line: &[u8]) {
 /// Quando il processo muore senza passare da `flush` (lo stack esaurito), le righe
 /// rimaste si scrivono con la sola chiamata di sistema.
 pub mod crash {
-    use super::{Ordering, PENDING};
+    use super::{claim, Ordering, PENDING};
 
+    /// Le righe che non sono ancora uscite. Se un altro thread sta scrivendo si aspetta
+    /// che finisca: chiudere il processo gli taglierebbe la scrittura. Se scriveva
+    /// questo, manca ciò che viene dopo l'ultima scrittura riuscita.
     fn rest() -> (*const u8, usize) {
-        let len = PENDING.len.swap(0, Ordering::Acquire);
-        (PENDING.data.get().cast::<u8>(), len)
+        claim();
+        let sent = PENDING.sent.load(Ordering::Acquire);
+        let len = PENDING.len.load(Ordering::Acquire);
+        // SAFETY: `sent` e `len` sono nei limiti di `data`.
+        let at = unsafe { PENDING.data.get().cast::<u8>().add(sent) };
+        (at, len.saturating_sub(sent))
     }
 
     #[cfg(unix)]
