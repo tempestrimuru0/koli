@@ -1,0 +1,76 @@
+// `push` scrive l'elemento sul posto se c'è spazio e chiama il runtime per far
+// crescere: elementi di ogni forma, in ogni posto, dopo `pop` e in un `par for`.
+struct Item {
+    name: str,
+    used: bool,
+    weight: f64,
+    parts: [i64],
+}
+
+struct Box {
+    flags: [bool],
+    items: [Item],
+}
+
+fn fill(a: mut [i64], n: i64) {
+    for i in 0..n {
+        push(mut a, i * i)
+    }
+}
+
+fn sum(a: [i64]) -> i64 {
+    var s = 0
+    for x in a {
+        s += x
+    }
+    return s
+}
+
+fn main() {
+    var b = Box(flags: [], items: [])
+    for i in 0..40 {
+        push(mut b.flags, i % 3 == 0)
+        push(mut b.items, Item(name: "item number " + to_str(i), used: i % 2 == 1, weight: to_f64(i) / 4.0, parts: [i, i + 1]))
+    }
+    var used = 0
+    var weight = 0.0
+    for i, it in b.items {
+        if it.used and b.flags[i] { used += 1 }
+        weight += it.weight + to_f64(sum(it.parts))
+    }
+    print(len(b.flags), " ", used, " ", weight, " ", b.items[39].name)
+    var grid: [[i64]] = [[], [1], [1, 2, 3, 4]]
+    for i in 0..100 {
+        push(mut grid[i % 3], i)
+    }
+    print(len(grid[0]), " ", len(grid[1]), " ", len(grid[2]), " ", sum(grid[2]))
+    var a = array(0, 7)
+    fill(mut a, 6)
+    let last = pop(mut a)
+    let gone = last + pop(mut a)
+    push(mut a, gone)
+    fill(mut a, 30)
+    print(len(a), " ", sum(a), " ", a[4])
+    var floats: [f64] = []
+    var words: [str] = []
+    for i in 0..25 {
+        push(mut floats, to_f64(i) - 12.5)
+        push(mut words, "w" + to_str(i % 4))
+    }
+    print(floats[0], " ", floats[24], " ", words[24], " ", len(words))
+    var out = array(16, 0)
+    par for i in 0..16, row in mut out by 1 {
+        var local: [bool] = []
+        var other: [i64] = []
+        for j in 0..50 + i {
+            push(mut local, j % 5 == 0)
+            push(mut other, j)
+        }
+        var n = 0
+        for j, x in local {
+            if x { n += other[j] }
+        }
+        row[0] = n
+    }
+    print(sum(out))
+}
