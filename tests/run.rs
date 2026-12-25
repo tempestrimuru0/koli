@@ -1817,6 +1817,58 @@ fn on_both_engines(files: Vec<PathBuf>) {
     });
 }
 
+/// Ricorsioni ad albero, che con LLVM hanno una convenzione di chiamata loro: più
+/// argomenti dei registri, decimali, ritorni di due valori, chiamate da un ciclo con
+/// altri valori vivi, e un overflow in fondo.
+#[test]
+fn tree_recursion() {
+    let source = r#"fn many(n: i64, a: i64, b: f64, c: bool, d: i64, e: i64, f: i64, g: f64, h: i64, i: i64, j: i64, k: i64, l: i64, m: i64) -> i64 {
+    if n <= 0 {
+        if c {
+            return a + d * 2 + e * 3 + f * 5 + h * 7 + i * 11 + j * 13 + k * 17 + l * 19 + m * 23 + to_i64(b * 4.0 - g)
+        }
+        return a - m
+    }
+    let x = many(n - 1, a + 1, b + 0.5, not c, e, d, h, g * 1.5, f, j, i, l, k, m + 1)
+    let y = many(n - 2, a - 1, g, c, d + n, e, f, b, h, i, k, j, l, m)
+    return x - y + a * n
+}
+
+fn text(n: i64, k: i64) -> str {
+    if n == 0 {
+        return "."
+    }
+    return text(n - 1, k) + to_str(k) + text(n - 1, k + 1)
+}
+
+fn real(n: i64, x: f64) -> f64 {
+    if n == 0 {
+        return x
+    }
+    return real(n - 1, x * 0.5) + real(n - 1, x * 0.25 + 1.0)
+}
+
+fn main() {
+    var s = 0
+    var r = 1.25
+    for i in 0..12 {
+        s = s * 3 % 1000003 + many(i, i, 0.75, i % 2 == 0, 1, 2, 3, 0.5, 4, 5, 6, 7, 8, 9)
+        r = r * 0.5 + real(i % 7, to_f64(i))
+    }
+    print(s)
+    print(r)
+    print(text(4, 1))
+    print(many(3, 9223372036854775800, 1.0, true, 1, 2, 3, 0.5, 4, 5, 6, 7, 8, 9))
+}
+"#;
+    let f = temp("albero.koli", source);
+    let out = "791778\n26.62420654296875\n.1.1.2.1.2.2.3.1.2.2.3.2.3.3.4.\n";
+    std::fs::write(f.with_extension("out"), out).expect("scrittura");
+    let err = "albero.koli:4:30: integer overflow";
+    std::fs::write(f.with_extension("err"), err).expect("scrittura");
+    on_both_engines(vec![f]);
+}
+
 #[test]
 fn modules() {
     on_both_engines(files("modules"));
