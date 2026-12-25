@@ -1,0 +1,16 @@
+// T03 12:14
+fn shrink(a: mut [i64]) -> bool {
+    pop(mut a)
+    return true
+}
+
+fn main() {
+    var a = array(10, 7)
+    var i = 0
+    var s = 0
+    while i < 8 and shrink(mut a) {
+        s += a[i]
+        i += 1
+    }
+    print(i, " ", s)
+}

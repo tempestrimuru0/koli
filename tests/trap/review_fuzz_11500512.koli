@@ -1,0 +1,41 @@
+// T03 19:9
+fn bump(z: mut i64) -> bool {
+    z = z + 1
+    return true
+}
+
+fn go(a: mut [i64], b: mut [i64], n: i64, lo: i64, k: i64, h: i64) -> i64 {
+    var x = h
+    var y = k
+    var c = 1
+    var m = h
+    var s = 0
+    var fuel = 200
+    var i = 1
+    while i <= 8 and bump(mut x) {
+        fuel -= 1
+        if fuel < 0 { break }
+        y = c / h
+        a[x] = a[i * k + k]
+        c += 2
+        i += 2
+    }
+    print(s, " ", x, " ", y, " ", c, " ", m)
+    for e in a { s = bit_xor(s, e) }
+    for e in b { s = wrapping_add(wrapping_mul(s, 31), e) }
+    return s
+}
+
+fn main() {
+    var a0 = array(5, 0)
+    var b0 = array(12, 1)
+    print(go(mut a0, mut b0, 4, 0, 0, 1))
+    var a1 = array(5, 1)
+    var b1 = array(12, 0)
+    for q in 0..5 { a1[q] = (q * 7 + 3) % 5 }
+    print(go(mut a1, mut b1, 5, 2, (0 - 1), 0))
+    var a2 = array(5, 1)
+    var b2 = array(12, 5)
+    for q in 0..5 { a2[q] = (q * 7 + 3) % 5 }
+    print(go(mut a2, mut b2, 1, 1, (0 - 1), 1))
+}

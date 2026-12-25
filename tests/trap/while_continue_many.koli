@@ -1,0 +1,17 @@
+// T03 7:9
+fn fill(b: mut [i64], n: i64) -> i64 {
+    var i = 0
+    var c = 0
+    while i < n {
+        c += 1
+        b[c] = i
+        if c % 100 != 0 { continue }
+        i += 1
+    }
+    return c
+}
+
+fn main() {
+    var b = array(10, 0)
+    print(fill(mut b, 3))
+}

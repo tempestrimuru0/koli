@@ -1,0 +1,13 @@
+// T03 7:9
+fn main() {
+    var a = array(6, 0)
+    var i = 0
+    var c = 0
+    while i < 4 {
+        a[c] = 1
+        c += 1
+        if c % 5 != 0 { continue }
+        i += 1
+    }
+    print(i, " ", c)
+}

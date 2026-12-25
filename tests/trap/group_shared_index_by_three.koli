@@ -1,0 +1,20 @@
+// T03 8:17
+fn f(a: mut [i64], b: mut [i64], n: i64, k: i64) -> i64 {
+    var s = 0
+    var c = 0
+    var m = 0
+    for i in 0..n {
+        let x = i * 3
+        s = s + a[x] + b[x]
+        if i > 4000 { break }
+    }
+    return s * 100 + c + m
+}
+fn main() {
+    var a = [4, 0, 3, 9, 1, 7]
+    var b = array(8, 2)
+    let r0 = f(mut a, mut b, 1, 0)
+    print(r0, " ", a[0], a[5], b[0], b[7])
+    let r1 = f(mut a, mut b, 6148914691236517207, 0)
+    print(r1, " ", a[0], a[5], b[0], b[7])
+}

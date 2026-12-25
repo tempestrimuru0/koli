@@ -1,0 +1,39 @@
+// T03 21:17
+fn deep(z: mut [i64], n: i64) -> bool {
+    if n > 0 { return deep(mut z, n - 1) }
+    if len(z) > 3 { pop(mut z) }
+    return true
+}
+
+fn go(a: mut [i64], b: mut [i64], n: i64, lo: i64, k: i64, h: i64) -> i64 {
+    var x = 0
+    var y = 0
+    var c = k
+    var m = 1
+    var s = 0
+    var fuel = 200
+    var i = 0
+    while i <= n and deep(mut a, 2) {
+        fuel -= 1
+        if fuel < 0 { break }
+        let t0 = i + h
+        c = c + 1
+        s = s + a[t0]
+        s = bit_xor(s, a[c + 1]) % 1000
+        i += 1
+    }
+    print(s, " ", x, " ", y, " ", c, " ", m)
+    for e in a { s = bit_xor(s, e) }
+    for e in b { s = wrapping_add(wrapping_mul(s, 31), e) }
+    return s
+}
+
+fn main() {
+    var a0 = array(10, 2)
+    var b0 = array(13, 5)
+    print(go(mut a0, mut b0, 2, 0, 1, 5))
+    var a1 = array(10, 3)
+    var b1 = array(13, 5)
+    for q in 0..10 { a1[q] = (q * 7 + 3) % 5 }
+    print(go(mut a1, mut b1, 9, 1, 1, 5))
+}
