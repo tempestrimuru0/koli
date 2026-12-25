@@ -221,7 +221,15 @@ unsafe fn free_contents(data: *mut u8, len: i64, table: *const Desc, id: usize) 
             }
             for &(at, child) in &d.arrays {
                 let (inner, n) = array_at(element, at);
-                if !inner.is_null() {
+                if inner.is_null() {
+                    continue;
+                }
+                // Un array senza niente dentro, come le righe di una griglia, si
+                // libera subito: la pila resta per chi va visitato.
+                let c = &*table.add(child as usize);
+                if c.plain() {
+                    runtime::free_block(inner, c.size);
+                } else {
                     todo.push((inner, n, child as usize));
                 }
             }
