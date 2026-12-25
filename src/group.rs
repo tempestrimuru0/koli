@@ -256,21 +256,32 @@ fn grows(var: usize, value: &TExpr) -> Option<i64> {
     }
 }
 
-/// `certain`: l'array il cui elemento `[v]` sta già nei limiti senza prove. `after`:
-/// la condizione di un `while`, che si ricalcola in fondo a ogni giro.
+/// La condizione di un `while`, che si ricalcola in fondo a ogni giro: ciò che cambia
+/// si muove come se stesse nel corpo.
+struct After<'a> {
+    cond: &'a TExpr,
+    /// Ogni giro che prosegue sposta il contatore di almeno uno: i giri non sono più
+    /// dei valori fra il primo e l'ultimo.
+    advances: bool,
+}
+
+/// `certain`: l'array il cui elemento `[v]` sta già nei limiti senza prove.
 fn plan<'a>(
     funcs: &[TFunc],
     f: &TFunc,
     v: usize,
     certain: Option<usize>,
     body: &'a [TStmt],
-    after: Option<&'a TExpr>,
+    after: Option<After<'a>>,
 ) -> Option<Plan<'a>> {
     if has_loop(body) {
         return None;
     }
     let mut moving = HashSet::new();
     altered(funcs, body, &mut moving);
+    if let Some(after) = &after {
+        altered_by(funcs, after.cond, &mut moving);
+    }
     let mut accesses: Vec<(usize, &TExpr)> = Vec::new();
     let mut chains: Vec<&TExpr> = Vec::new();
     // Gli indici che non sono affini: una variabile, e quando si legge.
@@ -330,9 +341,11 @@ fn plan<'a>(
         }
     };
     events(funcs, f, body, &mut each);
-    if let Some(cond) = after {
-        expr_events(funcs, cond, &mut each);
+    if let Some(after) = &after {
+        expr_events(funcs, after.cond, &mut each);
     }
+    // In un `for` ogni giro avanza, anche con `continue`.
+    let turns = after.is_none_or(|a| a.advances);
     let mut picked = Vec::new();
     let mut counted = Vec::new();
     let mut aliased = Vec::new();
@@ -346,7 +359,7 @@ fn plan<'a>(
                 accesses.push((array, value));
                 aliased.push(index);
             }
-            Some(&Role::Count { step, from }) => counted.push(Counted {
+            Some(&Role::Count { step, from }) if turns => counted.push(Counted {
                 array,
                 index,
                 step,
@@ -400,6 +413,16 @@ fn plan<'a>(
     })
 }
 
+/// Vero se il blocco, che non ha cicli dentro, può passare al giro dopo prima della
+/// fine.
+fn continues(block: &[TStmt]) -> bool {
+    block.iter().any(|s| {
+        let mut found = matches!(s, TStmt::Continue);
+        s.each_block(&mut |b| found |= continues(b));
+        found
+    })
+}
+
 /// Un `while` che conta: `while v < end { ...; v = v + passo }`, o all'indietro. Altre
 /// condizioni possono seguire con `and`.
 pub(super) struct Counting<'a> {
@@ -412,14 +435,14 @@ pub(super) struct Counting<'a> {
 }
 
 fn counting<'a>(funcs: &[TFunc], cond: &'a TExpr, body: &'a [TStmt]) -> Option<Counting<'a>> {
-    let (first, more) = match &cond.kind {
+    let first = match &cond.kind {
         TKind::Chain(first, rest)
             if first.ty == Some(Type::Scalar(Scalar::Bool))
                 && rest.iter().all(|r| r.0 == BinOp::And) =>
         {
-            (&**first, true)
+            &**first
         }
-        _ => (cond, false),
+        _ => cond,
     };
     let TKind::Chain(left, right) = &first.kind else {
         return None;
@@ -456,9 +479,7 @@ fn counting<'a>(funcs: &[TFunc], cond: &'a TExpr, body: &'a [TStmt]) -> Option<C
     // `v` cambia solo in fondo; limite e passo non cambiano mai.
     let mut moving = HashSet::new();
     altered(funcs, &body[..body.len() - 1], &mut moving);
-    if more {
-        altered_by(funcs, cond, &mut moving);
-    }
+    altered_by(funcs, cond, &mut moving);
     if moving.contains(v) {
         return None;
     }
@@ -474,8 +495,9 @@ fn counting<'a>(funcs: &[TFunc], cond: &'a TExpr, body: &'a [TStmt]) -> Option<C
     })
 }
 
-/// Gli indici e i conti che il controllo raggruppato di questo ciclo proverebbe.
-type Proofs<'a> = (Vec<&'a TExpr>, Vec<&'a TExpr>);
+/// Gli indici, con il loro array, e i conti che il controllo raggruppato di questo
+/// ciclo proverebbe.
+type Proofs<'a> = (Vec<(usize, &'a TExpr)>, Vec<&'a TExpr>);
 
 pub(super) fn proofs<'a>(
     funcs: &[TFunc],
@@ -484,7 +506,7 @@ pub(super) fn proofs<'a>(
     body: &'a [TStmt],
 ) -> Option<Proofs<'a>> {
     let plan = plan(funcs, f, v, None, body, None)?;
-    Some((plan.distinct.iter().map(|d| d.1).collect(), plan.chains))
+    Some((plan.distinct, plan.chains))
 }
 
 impl<'a> Gen<'a, '_> {
@@ -538,10 +560,13 @@ impl<'a> Gen<'a, '_> {
         }
         let funcs = &self.p.funcs;
         let counting = counting(funcs, cond, body)?;
-        let plan = plan(funcs, self.f, counting.var, None, body, Some(cond))?;
-        // Con un passo che può essere zero i giri non si contano.
-        let steady = matches!(counting.step.kind, TKind::Int(1..));
-        (steady || plan.counted.is_empty()).then_some((counting, plan))
+        // Con un passo che può essere zero i giri non si contano, e nemmeno se
+        // `continue` può saltare il passo, che sta in fondo al corpo. Chi esce con
+        // `break`, `return` o `try` di giri ne fa di meno.
+        let advances = matches!(counting.step.kind, TKind::Int(1..)) && !continues(body);
+        let after = After { cond, advances };
+        let plan = plan(funcs, self.f, counting.var, None, body, Some(after))?;
+        Some((counting, plan))
     }
 
     /// Come `group_check`, dentro la condizione già vera di un `while`.
@@ -570,7 +595,7 @@ impl<'a> Gen<'a, '_> {
         // L'ordine è quello di `interval::Proof`: ogni prova conta sulle precedenti.
         for (at, is_last) in [(last, true), (lo, false)] {
             for &(array, index) in &plan.distinct {
-                let known = self.proof(index);
+                let known = self.proof(array, index);
                 if !is_last && known.rising {
                     continue;
                 }
@@ -586,7 +611,7 @@ impl<'a> Gen<'a, '_> {
             }
         }
         for &e in &plan.chains {
-            if !self.proof(e).exact {
+            if !self.shared.known.sums.contains(&(e as *const TExpr)) {
                 self.at(e, v, last, slow, &mut fixed);
                 self.at(e, v, lo, slow, &mut fixed);
             }
@@ -626,8 +651,8 @@ impl<'a> Gen<'a, '_> {
         }
     }
 
-    fn proof(&self, e: &TExpr) -> interval::Proof {
-        let at = e as *const TExpr;
+    fn proof(&self, array: usize, index: &TExpr) -> interval::Proof {
+        let at = (array, index as *const TExpr);
         self.shared
             .known
             .proofs
