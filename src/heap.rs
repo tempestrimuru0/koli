@@ -80,11 +80,15 @@ unsafe fn array_at(element: *const u8, at: u32) -> (*mut u8, i64) {
 /// un riferimento e ogni array viene duplicato, a sua volta da sistemare.
 ///
 /// # Safety
-/// `table` ha il descrittore di ogni tipo, e i blocchi hanno gli elementi detti.
-unsafe fn own(table: *const Desc, mut todo: Vec<Block>, pos: i64) {
-    while let Some((data, len, id)) = todo.pop() {
+/// `table` ha il descrittore di ogni tipo, e il blocco ha gli elementi detti.
+unsafe fn own(table: *const Desc, first: Block, pos: i64) {
+    // La pila è per i soli array interni: senza, non chiede memoria.
+    let mut todo: Vec<Block> = Vec::new();
+    let mut next = Some(first);
+    while let Some((data, len, id)) = next {
         let d = &*table.add(id);
         if d.plain() {
+            next = todo.pop();
             continue;
         }
         for i in 0..len as usize {
@@ -106,6 +110,7 @@ unsafe fn own(table: *const Desc, mut todo: Vec<Block>, pos: i64) {
                 todo.push((copy, n, child as usize));
             }
         }
+        next = todo.pop();
     }
 }
 
@@ -144,7 +149,7 @@ pub unsafe extern "C" fn koli_alloc(
             }
         }
     } else {
-        own(table, vec![(data, len, id as usize)], pos);
+        own(table, (data, len, id as usize), pos);
     }
     data
 }
@@ -161,10 +166,12 @@ pub unsafe extern "C" fn koli_copy(
     id: i64,
     pos: i64,
 ) -> *mut u8 {
-    let size = (*table.add(id as usize)).size;
-    let data = runtime::new_block(len, size, false, pos);
-    std::ptr::copy_nonoverlapping(src, data, (len * size) as usize);
-    own(table, vec![(data, len, id as usize)], pos);
+    let d = &*table.add(id as usize);
+    let data = runtime::new_block(len, d.size, false, pos);
+    std::ptr::copy_nonoverlapping(src, data, (len * d.size) as usize);
+    if !d.plain() {
+        own(table, (data, len, id as usize), pos);
+    }
     data
 }
 
@@ -183,8 +190,9 @@ pub unsafe extern "C" fn koli_free(data: *mut u8, len: i64, table: *const Desc, 
         runtime::free_block(data, d.size);
         return;
     }
-    let mut todo: Vec<Block> = vec![(data, len, id as usize)];
-    while let Some((data, len, id)) = todo.pop() {
+    let mut todo: Vec<Block> = Vec::new();
+    let mut next = Some((data, len, id as usize));
+    while let Some((data, len, id)) = next {
         let d = &*table.add(id);
         // Prima di leggere gli elementi: in una doppia liberazione sono già sporchi.
         runtime::verify(data);
@@ -203,6 +211,7 @@ pub unsafe extern "C" fn koli_free(data: *mut u8, len: i64, table: *const Desc, 
             }
         }
         runtime::free_block(data, d.size);
+        next = todo.pop();
     }
 }
 
