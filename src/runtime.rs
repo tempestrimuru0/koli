@@ -497,16 +497,17 @@ mod crash {
 
     #[cfg(unix)]
     pub fn watch() {
+        use std::ffi::c_void;
         extern "C" {
             fn signal(number: i32, handler: extern "C" fn(i32)) -> usize;
-            fn write(file: i32, data: *const u8, len: usize) -> isize;
+            fn write(file: i32, data: *const c_void, len: usize) -> isize;
         }
         const SIGABRT: i32 = 6;
         extern "C" fn save(_: i32) {
             let (mut at, mut len) = rest();
             while len > 0 {
                 // SAFETY: `at` ha `len` byte scritti.
-                let n = unsafe { write(1, at, len) };
+                let n = unsafe { write(1, at.cast(), len) };
                 if n <= 0 {
                     break;
                 }

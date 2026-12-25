@@ -13,17 +13,29 @@ pub const F64: i64 = 1;
 pub const STR: i64 = 2;
 pub const BOOL: i64 = 3;
 
+/// Otto byte uguali a `b`.
+fn spread(b: u8) -> u64 {
+    u64::from_le_bytes([b; 8])
+}
+
+/// Gli otto byte di `s` da `at`.
+fn word_at(s: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(*s[at..].first_chunk::<8>().unwrap_or(&[0; 8]))
+}
+
+/// Il bit alto di ogni byte di `x` che è zero, e nessun altro: senza riporti.
+fn zeros(x: u64) -> u64 {
+    const LOW: u64 = u64::from_le_bytes([0x7f; 8]);
+    !(((x & LOW) + LOW) | x | LOW)
+}
+
 /// Chiama `f` con la posizione di ogni byte uguale a `b`, da sinistra, finché `f` rende
 /// vero. Otto byte per volta.
 fn each_byte(s: &[u8], b: u8, mut f: impl FnMut(usize) -> bool) {
-    const ONES: u64 = u64::from_le_bytes([1; 8]);
-    const LOW: u64 = ONES * 0x7f;
-    let want = ONES * u64::from(b);
+    let want = spread(b);
     let (words, rest) = s.as_chunks::<8>();
     for (i, word) in words.iter().enumerate() {
-        let x = u64::from_le_bytes(*word) ^ want;
-        // Il bit alto di un byte è a uno solo dove `x` ha un byte zero, senza riporti.
-        let mut found = !(((x & LOW) + LOW) | x | LOW);
+        let mut found = zeros(u64::from_le_bytes(*word) ^ want);
         while found != 0 {
             if !f(8 * i + found.trailing_zeros() as usize / 8) {
                 return;
@@ -45,24 +57,47 @@ const LONG_PATTERN: usize = 64;
 /// Chiama `f` con la posizione di ogni `sep`, non vuoto, da sinistra e senza
 /// sovrapposizioni, finché `f` rende vero. In tempo lineare.
 pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool) {
-    let Some(&first) = sep.first() else {
-        return;
-    };
-    if sep.len() == 1 {
-        return each_byte(s, first, f);
+    let m = sep.len();
+    match *sep {
+        [] => return,
+        [b] => return each_byte(s, b, f),
+        _ if m > LONG_PATTERN => return each_long(s, sep, f),
+        _ if m > s.len() => return,
+        _ => {}
     }
-    if sep.len() > LONG_PATTERN {
-        return each_long(s, sep, f);
-    }
-    // I candidati sono le posizioni del primo byte, fuori dalla corrispondenza di prima.
+    // I candidati hanno al loro posto il primo byte, quello di mezzo e l'ultimo: con al
+    // più tre byte sono tutto `sep`.
+    let (middle, last) = (m / 2, m - 1);
+    let want = [sep[0], sep[middle], sep[last]].map(spread);
+    let starts = s.len() - last;
     let mut next = 0;
-    each_byte(s, first, |i| {
-        if i < next || !s[i..].starts_with(sep) {
-            return true;
+    let mut at = 0;
+    while at + 8 <= starts {
+        let mut found = zeros(
+            (word_at(s, at) ^ want[0])
+                | (word_at(s, at + middle) ^ want[1])
+                | (word_at(s, at + last) ^ want[2]),
+        );
+        while found != 0 {
+            let i = at + found.trailing_zeros() as usize / 8;
+            if i >= next && (m <= 3 || s[i..i + m] == *sep) {
+                if !f(i) {
+                    return;
+                }
+                next = i + m;
+            }
+            found &= found - 1;
         }
-        next = i + sep.len();
-        f(i)
-    });
+        at += 8;
+    }
+    for i in at..starts {
+        if i >= next && s[i..i + m] == *sep {
+            if !f(i) {
+                return;
+            }
+            next = i + m;
+        }
+    }
 }
 
 /// Come `each_match`, con Knuth, Morris e Pratt: per i testi cercati lunghi.
@@ -466,6 +501,41 @@ mod tests {
         });
         out.push(&s[from..]);
         out
+    }
+
+    #[test]
+    fn finds_like_rust() {
+        // Alfabeti piccoli, perché ci siano molte corrispondenze e quasi corrispondenze.
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        for round in 0..20_000 {
+            let letters = 1 + next(3);
+            let mut text = |len: u64| -> String {
+                (0..len)
+                    .map(|_| char::from(b'a' + next(letters) as u8))
+                    .collect()
+            };
+            let s = text(round % 90);
+            let sep = text(1 + round % 7);
+            let want: Vec<usize> = s.match_indices(&sep).map(|m| m.0).collect();
+            let mut got = Vec::new();
+            each_match(s.as_bytes(), sep.as_bytes(), |i| {
+                got.push(i);
+                true
+            });
+            assert_eq!(got, want, "{s:?} {sep:?}");
+            let mut first = None;
+            each_match(s.as_bytes(), sep.as_bytes(), |i| {
+                first = Some(i);
+                false
+            });
+            assert_eq!(first, s.find(&sep), "{s:?} {sep:?}");
+        }
     }
 
     #[test]
