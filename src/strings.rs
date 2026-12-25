@@ -160,8 +160,10 @@ pub unsafe fn try_release(s: Str) -> bool {
     if runtime::checking() && !s.intact() {
         return false;
     }
-    let count = (*block).count.load(Ordering::Relaxed);
-    if count == IMMORTAL || (*block).count.fetch_sub(1, Ordering::AcqRel) != 1 {
+    // Con un solo proprietario nessun altro può toccare il conteggio: niente
+    // sottrazione atomica. `Acquire` vede le scritture di chi ha lasciato prima.
+    let count = (*block).count.load(Ordering::Acquire);
+    if count == IMMORTAL || (count != 1 && (*block).count.fetch_sub(1, Ordering::AcqRel) != 1) {
         return true;
     }
     let capacity = (*block).capacity;

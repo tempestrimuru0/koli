@@ -287,8 +287,17 @@ fn load(library: &str, name: &str) -> Result<Function, String> {
 /// Le funzioni trovate, per numero: la prima chiamata le risolve.
 fn resolved(k: usize, decl: &[u8]) -> Result<&'static Resolved, String> {
     static TABLE: Mutex<Vec<Option<&'static Resolved>>> = Mutex::new(Vec::new());
+    // Le prime, che sono quasi sempre tutte, si rileggono senza lucchetto.
+    static FIRST: [OnceLock<&'static Resolved>; 64] = [const { OnceLock::new() }; 64];
+    let first = FIRST.get(k);
+    if let Some(&found) = first.and_then(OnceLock::get) {
+        return Ok(found);
+    }
     let mut table = TABLE.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(&Some(found)) = table.get(k) {
+        if let Some(first) = first {
+            let _ = first.set(found);
+        }
         return Ok(found);
     }
     let found: &'static Resolved = Box::leak(Box::new(resolve(decl)?));

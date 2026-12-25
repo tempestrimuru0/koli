@@ -2146,6 +2146,59 @@ impl<'a, 'f> Gen<'a, 'f> {
         r
     }
 
+    /// `parse_i64` e `parse_f64` con una sola lettura del testo: il valore che prende
+    /// il posto di uno mancante è uno che quasi nessun testo dà, e solo se torna
+    /// quello si chiede se il numero c'è. `i64::MIN` si scrive; il `NaN` scelto no.
+    fn parse(&mut self, s: Text, float: bool, ty: Type) -> Vec<Value> {
+        const NO_F64: u64 = 0x7ff4_0000_6b6f_6c69;
+        let (check, parse, sentinel) = if float {
+            (self.rt.is_f64, self.rt.parse_f64, NO_F64 as i64)
+        } else {
+            (self.rt.is_i64, self.rt.parse_i64, i64::MIN)
+        };
+        let other = if float {
+            self.b.ins().f64const(f64::from_bits(NO_F64))
+        } else {
+            self.int(sentinel)
+        };
+        let value = self.call(parse, &[s[0], s[1], other])[0];
+        let bits = if float {
+            self.b
+                .ins()
+                .bitcast(types::I64, MemFlagsData::new(), value)
+        } else {
+            value
+        };
+        let doubt = self.b.ins().icmp_imm_s(IntCC::Equal, bits, sentinel);
+        let ask = self.b.create_block();
+        let done = self.b.create_block();
+        let held = if float { types::F64 } else { types::I64 };
+        let present = self.b.append_block_param(done, types::I64);
+        let result = self.b.append_block_param(done, held);
+        let one = self.int(1);
+        self.b.ins().brif(
+            doubt,
+            ask,
+            NO_ARGS,
+            done,
+            &[BlockArg::Value(one), BlockArg::Value(value)],
+        );
+        self.b.switch_to_block(ask);
+        let there = self.call(check, &s)[0];
+        // Se il testo non è un numero, il valore resta 0: il posto è vuoto.
+        let zero = if float {
+            self.b.ins().f64const(0.0)
+        } else {
+            self.int(0)
+        };
+        let kept = self.b.ins().select(there, value, zero);
+        self.b
+            .ins()
+            .jump(done, &[BlockArg::Value(there), BlockArg::Value(kept)]);
+        self.b.switch_to_block(done);
+        self.present(present, result, ty)
+    }
+
     fn builtin(&mut self, b: Builtin, args: &[TExpr], e: &TExpr) -> Vec<Value> {
         let pos = i64::from(e.pos);
         match b {
@@ -2265,6 +2318,10 @@ impl<'a, 'f> Gen<'a, 'f> {
                     }
                     _ => unreachable!("`to_str` vuole uno scalare"),
                 }
+            }
+            Builtin::ParseI64 | Builtin::ParseF64 if self.shared.opt => {
+                let s = self.text(&args[0]);
+                self.parse(s, b == Builtin::ParseF64, e.ty.expect("tipo"))
             }
             Builtin::ParseI64 | Builtin::ParseF64 => {
                 let s = self.text(&args[0]);
