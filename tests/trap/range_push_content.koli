@@ -1,0 +1,10 @@
+// T01 9:16
+fn fill(a: mut [i64], v: i64) {
+    push(mut a, v)
+}
+fn main() {
+    var a = [1, 2]
+    fill(mut a, 9223372036854775807)
+    print(a[0] + a[1])
+    print(a[1] + a[2])
+}

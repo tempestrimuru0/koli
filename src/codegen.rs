@@ -40,6 +40,8 @@ mod forms;
 mod group;
 #[path = "grow.rs"]
 mod grow;
+#[path = "interval.rs"]
+mod interval;
 #[path = "line.rs"]
 mod line;
 #[path = "place.rs"]
@@ -234,6 +236,8 @@ struct Shared<'a> {
     /// ha il suo tetto, così il secondo non toglie niente al primo.
     copies: usize,
     fast_copies: usize,
+    /// Ciò che gli intervalli dicono di tutto il programma.
+    known: interval::Known,
     /// Le funzioni con una versione senza controlli, per numero.
     twins: BTreeMap<usize, bounds::Twin>,
     /// Corpi dei `par for` ancora da generare.
@@ -728,8 +732,13 @@ fn bodies(
         .collect();
     let mut ids = ids;
     // Le gemelle seguono le funzioni, con indici consecutivi: così si integrano.
+    let known = if opt {
+        interval::analyze(p)
+    } else {
+        interval::Known::default()
+    };
     let twins = if opt {
-        bounds::twins(p)
+        bounds::twins(p, &known.ops)
     } else {
         BTreeMap::new()
     };
@@ -753,6 +762,7 @@ fn bodies(
         count_simd: stats,
         copies: 0,
         fast_copies: 0,
+        known,
         twins,
         pending: Vec::new(),
         constants,
@@ -995,8 +1005,9 @@ struct Gen<'a, 'f> {
     /// vanno alla gemella, nella copia veloce e nel corpo di una gemella.
     free: HashMap<(*const TExpr, usize), bounds::Free>,
     twin_calls: HashSet<*const TExpr>,
-    /// Operazioni sicure comunque, in ogni copia.
-    always: HashMap<(*const TExpr, usize), bounds::Free>,
+    /// Somme di un indice calcolate senza controllo: per il loro risultato, ciò che
+    /// il limite deve ancora escludere.
+    pending: HashMap<Value, Vec<line::Pending>>,
     /// Conti e controlli già fatti nel tratto senza diramazioni.
     line: line::Line,
     /// `(array, indice)`: l'indice di un ciclo aperto che sta sempre nell'array.
@@ -1049,11 +1060,6 @@ impl<'a, 'f> Gen<'a, 'f> {
         } else {
             Vec::new()
         };
-        let always = if shared.opt {
-            bounds::always(f)
-        } else {
-            HashMap::new()
-        };
         Gen {
             b,
             m,
@@ -1077,7 +1083,7 @@ impl<'a, 'f> Gen<'a, 'f> {
             exact: HashSet::new(),
             free: HashMap::new(),
             twin_calls: HashSet::new(),
-            always,
+            pending: HashMap::new(),
             inside: Vec::new(),
             counters,
             origin: if shared_llvm {
@@ -1425,7 +1431,28 @@ impl<'a, 'f> Gen<'a, 'f> {
                 let next = self.b.create_block();
                 let exit = self.b.create_block();
                 let c = self.header(cond);
-                self.branch(c, inside, exit);
+                if let Some((counting, plan)) = self.while_plan(cond, body) {
+                    // La copia veloce, come per un `for`.
+                    self.shared.copies += 1;
+                    let test = self.b.create_block();
+                    self.branch(c, test, exit);
+                    self.b.switch_to_block(test);
+                    self.while_check(&counting, &plan, inside);
+                    self.prove(&plan);
+                    let quick = self.b.create_block();
+                    let again = self.b.create_block();
+                    self.jump(quick);
+                    self.b.switch_to_block(quick);
+                    if self.loop_body(body, again, exit) {
+                        self.jump(again);
+                    }
+                    self.b.switch_to_block(again);
+                    let c = self.header(cond);
+                    self.branch(c, quick, exit);
+                    self.unprove();
+                } else {
+                    self.branch(c, inside, exit);
+                }
                 self.b.switch_to_block(inside);
                 if self.loop_body(body, next, exit) {
                     self.jump(next);
@@ -1460,7 +1487,7 @@ impl<'a, 'f> Gen<'a, 'f> {
                 body,
             } => {
                 let certain = if self.shared.opt {
-                    range::whole(*var, start, end, body)
+                    range::whole(&self.p.funcs, *var, start, end, body)
                 } else {
                     None
                 };
@@ -1837,8 +1864,10 @@ impl<'a, 'f> Gen<'a, 'f> {
                 if e.ty == Some(Type::Scalar(Scalar::F64)) {
                     self.b.ins().fneg(v)
                 } else {
-                    let min = self.b.ins().icmp_imm_s(IntCC::Equal, v, i64::MIN);
-                    self.trap_if(min, T_OVERFLOW, e.pos);
+                    if self.free_at((e, 0)).is_none() {
+                        let min = self.b.ins().icmp_imm_s(IntCC::Equal, v, i64::MIN);
+                        self.trap_if(min, T_OVERFLOW, e.pos);
+                    }
                     self.b.ins().ineg(v)
                 }
             }
@@ -1891,7 +1920,7 @@ impl<'a, 'f> Gen<'a, 'f> {
                     let r = self.scalar(rhs);
                     let float = ty == Some(Type::Scalar(Scalar::F64));
                     let at = (e as *const TExpr, i);
-                    let free = self.free.get(&at).or_else(|| self.always.get(&at)).copied();
+                    let free = self.free_at(at);
                     acc = if let Some(free) = free {
                         self.free_op(free, *op, acc, r, *pos)
                     } else if float {
@@ -2135,6 +2164,13 @@ impl<'a, 'f> Gen<'a, 'f> {
         self.b.ins().icmp(cc, a, b)
     }
 
+    /// Come fare un'operazione senza controllo, se si può: per la copia in corso o
+    /// per tutto il programma.
+    fn free_at(&self, at: (*const TExpr, usize)) -> Option<bounds::Free> {
+        let known = self.shared.known.ops.get(&at).copied();
+        bounds::Free::best(self.free.get(&at).copied(), known)
+    }
+
     /// `+ - *` con il controllo dell'overflow.
     fn checked_int(&mut self, op: BinOp, a: Value, b: Value, pos: u32) -> Value {
         let (r, overflow) = match op {
@@ -2364,11 +2400,13 @@ impl<'a, 'f> Gen<'a, 'f> {
                 let n = self.scalar(&args[1]);
                 // `ishl` e `ushr` prendono `n` modulo 64: il controllo viene prima.
                 // Senza segno, un `n` negativo è enorme.
-                let bad = self
-                    .b
-                    .ins()
-                    .icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, n, 64);
-                self.trap_if(bad, T_SHIFT, e.pos);
+                if self.free_at((e, 0)).is_none() {
+                    let bad = self
+                        .b
+                        .ins()
+                        .icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, n, 64);
+                    self.trap_if(bad, T_SHIFT, e.pos);
+                }
                 vec![if b == Builtin::Shl {
                     self.b.ins().ishl(x, n)
                 } else {
@@ -2388,8 +2426,10 @@ impl<'a, 'f> Gen<'a, 'f> {
                 if args[0].ty == Some(Type::Scalar(Scalar::F64)) {
                     return vec![self.b.ins().fabs(v)];
                 }
-                let min = self.b.ins().icmp_imm_s(IntCC::Equal, v, i64::MIN);
-                self.trap_if(min, T_OVERFLOW, e.pos);
+                if self.free_at((e, 0)).is_none() {
+                    let min = self.b.ins().icmp_imm_s(IntCC::Equal, v, i64::MIN);
+                    self.trap_if(min, T_OVERFLOW, e.pos);
+                }
                 let negative = self.b.ins().icmp_imm_s(IntCC::SignedLessThan, v, 0);
                 let opposite = self.b.ins().ineg(v);
                 vec![self.b.ins().select(negative, opposite, v)]

@@ -1,7 +1,7 @@
 //! Ciò che si sa degli interi a tempo di compilazione, per togliere controlli:
 //! espressioni lineari, intervalli dei parametri, contatori e indici certi.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 
@@ -94,6 +94,11 @@ impl Linear {
 }
 
 impl Linear {
+    /// Vero se con la variabile in `known` nessun passaggio può traboccare.
+    pub(super) fn covers(&self, known: interval::Range) -> bool {
+        self.lo <= i128::from(known.lo) && i128::from(known.hi) <= self.hi
+    }
+
     /// Un confronto solo, senza somme, al posto dei due di `outside`: falso se la
     /// variabile è fra zero e il massimo. Vero non vuol dire ancora fuori: può
     /// essere un numero negativo ammesso.
@@ -305,6 +310,7 @@ fn walk(block: &[TStmt], declared: &mut [bool], free: &mut [bool]) {
 /// `for i in k..len(a)` con `k` letterale non negativo e `a` che nel corpo non
 /// cambia lunghezza: `(a, i)`, per cui `a[i]` è sempre nei limiti.
 pub(super) fn whole(
+    funcs: &[TFunc],
     i: usize,
     start: &TExpr,
     end: &TExpr,
@@ -316,26 +322,7 @@ pub(super) fn whole(
     let (TKind::Var(a), Some(Type::Array(_))) = (&args[0].kind, args[0].ty) else {
         return None;
     };
-    (*k >= 0 && !resizes(body, *a)).then_some((*a, i))
-}
-
-/// Vero se il blocco può riassegnare `a` o cambiarne la lunghezza. Si guarda in
-/// qualsiasi punto, condizioni, indici, valori e argomenti compresi: toglie la
-/// certezza ogni cessione di `a`, e ogni posto di radice `a` passato con `mut`.
-fn resizes(block: &[TStmt], a: usize) -> bool {
-    block.iter().any(|s| {
-        let mut changed = false;
-        s.accesses(&mut |v, access, _| {
-            // Scrivere un elemento o un campo di un elemento non cambia `len(a)`.
-            let element = matches!(s, TStmt::Store { place, .. } if place.has_index());
-            changed |= v == a
-                && match access {
-                    Access::Mut | Access::Move => true,
-                    Access::Write => !element,
-                    Access::Read => false,
-                };
-        });
-        s.each_block(&mut |b| changed |= resizes(b, a));
-        changed
-    })
+    let mut moving = HashSet::new();
+    group::altered(funcs, body, &mut moving);
+    (*k >= 0 && !moving.contains(a)).then_some((*a, i))
 }

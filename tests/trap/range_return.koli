@@ -1,0 +1,11 @@
+// T01 10:22
+fn some(n: i64, x: i64) -> i64 {
+    if n == 0 {
+        return x
+    }
+    return x + 9223372036854775800
+}
+fn main() {
+    print(some(0, 5) + 10)
+    print(some(1, 5) + 10)
+}

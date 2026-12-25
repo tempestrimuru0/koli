@@ -144,16 +144,23 @@ impl<'a> Gen<'a, '_> {
             Root::Temp(e) => Some(self.borrow(e)),
             Root::Var(_) => None,
         };
-        let indices = p
-            .steps
-            .iter()
-            .filter_map(|s| match &s.kind {
-                StepKind::Index(i) | StepKind::Byte(i) => Some(i),
-                StepKind::Field(_) => None,
-            })
-            .map(|i| self.scalar(i))
-            .collect();
+        let mut indices = Vec::new();
+        for s in &p.steps {
+            match &s.kind {
+                StepKind::Index(i) => indices.push(self.index(i)),
+                // Di un testo solo da una vista il limite si controlla in un punto.
+                StepKind::Byte(i) if p.steps.len() == 1 && self.viewed(p) => {
+                    indices.push(self.index(i));
+                }
+                StepKind::Byte(i) => indices.push(self.scalar(i)),
+                StepKind::Field(_) => {}
+            }
+        }
         (root, indices)
+    }
+
+    fn viewed(&self, p: &Place) -> bool {
+        p.var().is_some_and(|v| self.views.contains_key(&v))
     }
 
     /// Percorre il posto, controllando i limiti da sinistra.
@@ -230,6 +237,9 @@ impl<'a> Gen<'a, '_> {
 
     /// Un solo confronto senza segno esclude anche gli indici negativi.
     pub(super) fn check_index(&mut self, i: Value, len: Value, pos: u32) {
+        if let Some(open) = self.pending.remove(&i) {
+            return self.check_open(i, len, &open, pos);
+        }
         // Lo stesso indice sulla stessa lunghezza, già controllato poco sopra.
         if self.shared.opt && self.checked(len, i) {
             return;

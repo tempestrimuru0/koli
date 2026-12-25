@@ -26,6 +26,16 @@ pub(super) struct Line {
     bounded: HashSet<Value>,
 }
 
+/// Una somma di un indice fatta senza controllo: operazione, addendi, posizione e
+/// risultato.
+pub(super) struct Pending {
+    op: BinOp,
+    a: Value,
+    b: Value,
+    pos: u32,
+    r: Value,
+}
+
 /// Passi che, sommati a un indice valido, non possono andare in overflow.
 const SMALL_STEP: i64 = 1 << 32;
 
@@ -72,6 +82,95 @@ impl Gen<'_, '_> {
         let key = self.key(index);
         self.line.checked.insert((len, key));
         self.line.bounded.insert(index);
+    }
+
+    /// Un indice le cui somme si controllano insieme al limite: se una va in overflow
+    /// il risultato non è un indice valido, e il ramo freddo rifà i conti.
+    pub(super) fn index(&mut self, e: &TExpr) -> Value {
+        let at = e as *const TExpr;
+        let fused = self.shared.known.fused.contains(&at)
+            && !self.exact.contains(&at)
+            && self.counter_step(e).is_none()
+            && self.safe_linear(e).is_none();
+        let TKind::Chain(first, rest) = &e.kind else {
+            return self.scalar(e);
+        };
+        if !fused {
+            return self.scalar(e);
+        }
+        let mut open = Vec::new();
+        let mut acc = self.scalar(first);
+        for (n, (op, pos, x)) in rest.iter().enumerate() {
+            let b = self.scalar(x);
+            acc = if let Some(free) = self.free_at((at, n)) {
+                self.free_op(free, *op, acc, b, *pos)
+            } else if !matches!(op, BinOp::Add | BinOp::Sub) {
+                self.int_op(*op, acc, b, *pos)
+            } else if let Some(r) = self.computed(*op, acc, b) {
+                r
+            } else {
+                let r = if *op == BinOp::Add {
+                    self.b.ins().iadd(acc, b)
+                } else {
+                    self.b.ins().isub(acc, b)
+                };
+                let (a, pos) = (acc, *pos);
+                open.push(Pending {
+                    op: *op,
+                    a,
+                    b,
+                    pos,
+                    r,
+                });
+                r
+            };
+        }
+        if !open.is_empty() {
+            self.pending.insert(acc, open);
+        }
+        acc
+    }
+
+    /// Il risultato di un conto già controllato in questo tratto.
+    fn computed(&mut self, op: BinOp, a: Value, b: Value) -> Option<Value> {
+        self.sync();
+        let key = (op as u8, self.key(a), self.key(b));
+        self.line.results.get(&key).copied()
+    }
+
+    /// I conti lasciati aperti da `index`, controllati uno per uno nell'ordine.
+    pub(super) fn settle(&mut self, open: &[Pending]) {
+        for p in open {
+            self.checked_int(p.op, p.a, p.b, p.pos);
+        }
+    }
+
+    /// Il limite di un indice con somme aperte.
+    pub(super) fn check_open(&mut self, i: Value, len: Value, open: &[Pending], pos: u32) {
+        self.sync();
+        let out = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, len);
+        let bad = self.b.create_block();
+        let ok = self.b.create_block();
+        self.b.set_cold_block(bad);
+        self.branch(out, bad, ok);
+        self.b.switch_to_block(bad);
+        self.b.seal_block(bad);
+        self.settle(open);
+        if let Some(last) = self.b.current_block() {
+            self.b.set_cold_block(last);
+        }
+        let args = [self.int(T_INDEX), self.int(i64::from(pos))];
+        self.call(self.rt.trap, &args);
+        self.b.ins().trap(TrapCode::user(1).expect("codice"));
+        self.b.switch_to_block(ok);
+        self.b.seal_block(ok);
+        self.line.tail = Some(ok);
+        // Il limite è passato: nessuna somma è andata in overflow.
+        for p in open {
+            let key = (p.op as u8, self.key(p.a), self.key(p.b));
+            self.line.results.insert(key, p.r);
+        }
+        self.record_check(len, i);
     }
 
     /// `a op b` con `+ - *` su `i64` e trap in caso di overflow.

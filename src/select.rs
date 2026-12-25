@@ -269,13 +269,25 @@ impl<'a> Gen<'a, '_> {
             let x = self.use_var(v)[0];
             let q = if halved == Some((v, d)) {
                 // Divisione esatta per una potenza di due, anche se negativo.
-                self.b.ins().sshr_imm_u(x, i64::from(d.trailing_zeros()))
+                // Come nel codice normale: due strade uguali LLVM le unisce.
+                let k = i64::from(d.trailing_zeros());
+                if matches!(self.free_at((e, 0)), Some(bounds::Free::Shift(_))) {
+                    self.b.ins().ushr_imm_u(x, k)
+                } else {
+                    self.b.ins().sshr_imm_u(x, k)
+                }
             } else {
                 self.b.ins().sdiv_imm_s(x, d)
             };
             return (q, None);
         }
         let l = range::of_variable(e).expect("`speculable` lo garantisce");
+        // Conta ciò che si sa nel ramo di `e`: se non è quello preso, il valore non
+        // si usa.
+        let known = self.shared.known.vars.get(&(e as *const TExpr));
+        if known.is_some_and(|&r| l.covers(r)) {
+            return (l.emit(self), None);
+        }
         (l.emit(self), l.outside(self))
     }
 

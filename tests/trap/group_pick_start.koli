@@ -1,0 +1,11 @@
+// T03 7:19
+fn main() {
+    let a = [4, 2, 3, 4]
+    var m = 4
+    for i in 0..4 {
+        print(i)
+        if a[i] < a[m] {
+            m = i
+        }
+    }
+}

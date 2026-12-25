@@ -1,0 +1,14 @@
+// T03 10:9
+fn renew(a: mut [i64], i: i64) {
+    if i == 2 {
+        a = [9]
+    }
+}
+fn main() {
+    var a = array(8, 3)
+    for i in 0..len(a) {
+        a[i] = i
+        renew(mut a, i)
+        print(a[0])
+    }
+}

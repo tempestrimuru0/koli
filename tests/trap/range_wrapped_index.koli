@@ -1,0 +1,9 @@
+// T01 3:16
+fn at(a: [i64], x: i64, y: i64) -> i64 {
+    return a[x + y + 4]
+}
+fn main() {
+    let a = array(8, 7)
+    print(at(a, 1, 1))
+    print(at(a, 9223372036854775807, 9223372036854775807))
+}

@@ -1,0 +1,12 @@
+// T03 9:15
+fn main() {
+    let a = [1, 2, 3, 4, 5]
+    var i = 0
+    while i < 5 {
+        if i == 3 {
+            i = i + 4
+        }
+        print(a[i])
+        i = i + 1
+    }
+}

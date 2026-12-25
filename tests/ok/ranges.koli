@@ -1,0 +1,154 @@
+// Dove gli intervalli di tutto il programma tolgono un controllo o cambiano un conto:
+// valori sul filo, segni, contenuti di array, uscite dai cicli.
+struct Box { n: i64, xs: [i64] }
+
+fn signs(x: i64, y: i64) {
+    if x > 5 and y > 0 {
+        print("dentro", x % 8, x / 4)
+    } else {
+        print("fuori", x % 8, x / 4, y % 8)
+    }
+    if x < 0 or y < 0 {
+        print("negativo", x % 1000, y % 1000)
+    } else {
+        print("positivo", x % 1000, y % 1000, x / 7, y / 7)
+    }
+}
+
+fn arms(x: i64, y: i64) {
+    if x >= 0 {
+        if x > 99 and y > 0 {
+            print("and", x % 100)
+        } else {
+            print("else", x % 100)
+        }
+        if x <= 99 or y > 0 {
+            print("or", x % 100)
+        } else {
+            print("else", x % 1000)
+        }
+        if not (x > 99 and y > 0) and y < 5 {
+            print("not", x % 100)
+        }
+    }
+}
+
+fn once(x: i64) -> i64 {
+    return min(max(x, 0), 200) % 100
+}
+
+fn below(x: i64) -> i64 {
+    return min(max(x, 0), 199) % 100
+}
+
+fn narrow(x: i64, y: i64) -> i64 {
+    let a = bit_and(x, 4294967295)
+    let b = bit_and(y, 4294967295) + 1
+    return a / b + a % b
+}
+
+fn halve(n: mut i64, d: i64) {
+    n = n / 2 - d
+}
+
+fn stop(x: i64) -> i64 {
+    var n = x
+    while n > 10 {
+        n = n / 2
+        if n == 13 {
+            n = 0 - 9223372036854775807
+            break
+        }
+    }
+    return n
+}
+
+fn mul_mod(a: mut [i64], w: i64) {
+    for i in 0..len(a) {
+        let u = a[i]
+        a[i] = (u - (u * w) % 998244353 + 998244353) % 998244353
+    }
+}
+
+fn deep(row: i64, n: i64, seen: mut [i64]) -> i64 {
+    if row == n {
+        return 1
+    }
+    var all = 0
+    for c in 0..n {
+        if seen[row + c] == 0 and seen[row + n - c - 1] < 2 {
+            seen[row + c] = 1
+            all = all + deep(row + 1, n, mut seen)
+            seen[row + c] = 0
+        }
+    }
+    return all
+}
+
+fn grow(a: mut [i64], v: i64) {
+    push(mut a, v)
+}
+
+fn main() {
+    signs(0 - 3, 1)
+    signs(7, 0 - 9)
+    signs(15, 0)
+    signs(9223372036854775807, 9223372036854775807)
+    signs(0 - 9223372036854775807, 5)
+    arms(250, 0 - 1)
+    arms(250, 3)
+    arms(7, 0)
+    print(once(100), once(199), once(200), once(201), once(9223372036854775807), once(0 - 4))
+    print(below(99), below(100), below(199), below(9223372036854775807))
+    print(narrow(0 - 1, 6), narrow(0 - 1, 0 - 1), narrow(5, 4294967294))
+    var n = 1
+    halve(mut n, 9)
+    print(n % 8, n / 8)
+    print(stop(100), stop(104), stop(9), stop(0 - 50))
+    var a = [998244352, 0, 1, 5]
+    mul_mod(mut a, 998244352)
+    mul_mod(mut a, 3)
+    print(a[0], a[1], a[2], a[3])
+    // Valori che entrano nell'array fuori dall'intervallo di prima.
+    grow(mut a, 0 - 7)
+    a[1] = 0 - 9223372036854775807
+    print(a[4] % 4, a[1] % 1000, a[1] / 16)
+    var seen = array(10, 0)
+    print(deep(0, 4, mut seen))
+    var box = Box(n: 3, xs: [1, 2])
+    box.n = 0 - 11
+    box.xs[1] = 0 - 13
+    print(box.n % 8, box.xs[1] % 8, box.n / 2)
+    // Somme in un ciclo che arrivano al massimo senza passarlo.
+    var s = 9223372036854775801
+    for i in 0..3 {
+        s = s + 2
+    }
+    var t = 6 - 9223372036854775807
+    for i in 0..3 {
+        for j in 0..2 {
+            t = t - i % 2
+        }
+    }
+    print(s, t)
+    var count = 0
+    var total = 0
+    for v in a {
+        if v < 0 {
+            count = count + 1
+        }
+        total = total + v % 10
+    }
+    print(count, total)
+    var k = 0 - 4
+    for i in 0..9 {
+        k = k + 1
+        print(k % 4, bit_and(k, 7), shl(1, i))
+    }
+    let text = "chiave"
+    var h = 0
+    for i in 0..len(text) {
+        h = (h * 31 + text[i]) % 1000000007
+    }
+    print(h, h % 2097152)
+}
