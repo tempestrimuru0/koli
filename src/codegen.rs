@@ -2163,9 +2163,7 @@ impl<'a, 'f> Gen<'a, 'f> {
         };
         let value = self.call(parse, &[s[0], s[1], other])[0];
         let bits = if float {
-            self.b
-                .ins()
-                .bitcast(types::I64, MemFlagsData::new(), value)
+            self.b.ins().bitcast(types::I64, MemFlagsData::new(), value)
         } else {
             value
         };
