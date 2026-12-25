@@ -7,7 +7,8 @@ extern "koli" {
     fn native_seed() -> i64
 }
 
-// The index of a map: `slots` holds entry number + 1 (0 = free), its length is a power of two.
+// The index of a map: a slot holds 0 (free), or the high 32 bits of the hash of an entry
+// and, below them, the entry number + 1. The length of `slots` is a power of two.
 struct Table {
     slots: [i64],
     hashes: [i64],
@@ -50,13 +51,23 @@ fn hash_text(key: str, seed: i64) -> i64 {
     return mix(h)
 }
 
+// The entry number of a slot that is not free.
+fn entry_of(slot: i64) -> i64 {
+    return bit_and(slot, 4294967295) - 1
+}
+
+// False if the slot cannot hold a key with hash `h`: no need to look at the key.
+fn same_hash(slot: i64, h: i64) -> bool {
+    return bit_and(bit_xor(slot, h), -4294967296) == 0
+}
+
 fn place(slots: mut [i64], h: i64, entry: i64) {
     let mask = len(slots) - 1
     var i = bit_and(h, mask)
     while slots[i] != 0 {
         i = bit_and(i + 1, mask)
     }
-    slots[i] = entry + 1
+    slots[i] = bit_or(bit_and(h, -4294967296), entry + 1)
 }
 
 fn rebuild(t: mut Table, capacity: i64) {
@@ -84,12 +95,12 @@ fn enter(t: mut Table, h: i64) {
 // Frees a slot and moves back the entries that follow it, so no tombstones are needed.
 fn vacate(t: mut Table, slot: i64) {
     let mask = len(t.slots) - 1
-    t.live[t.slots[slot] - 1] = false
+    t.live[entry_of(t.slots[slot])] = false
     t.used -= 1
     var hole = slot
     var i = bit_and(slot + 1, mask)
     while t.slots[i] != 0 {
-        let home = bit_and(t.hashes[t.slots[i] - 1], mask)
+        let home = bit_and(t.hashes[entry_of(t.slots[i])], mask)
         if bit_and(i - home, mask) >= bit_and(i - hole, mask) {
             t.slots[hole] = t.slots[i]
             hole = i
@@ -124,8 +135,8 @@ fn seek_text(m: Text, key: str, h: i64) -> i64 {
     let mask = len(m.table.slots) - 1
     var i = bit_and(h, mask)
     while m.table.slots[i] != 0 {
-        let e = m.table.slots[i] - 1
-        if m.table.hashes[e] == h and m.names[e] == key { return i }
+        let s = m.table.slots[i]
+        if same_hash(s, h) and m.names[entry_of(s)] == key { return i }
         i = bit_and(i + 1, mask)
     }
     return -1
@@ -144,7 +155,7 @@ fn set(m: mut Text, key: str, value: i64) {
     if slot < 0 {
         append_text(mut m, key, h, value)
     } else {
-        m.values[m.table.slots[slot] - 1] = value
+        m.values[entry_of(m.table.slots[slot])] = value
     }
 }
 
@@ -152,7 +163,7 @@ fn set(m: mut Text, key: str, value: i64) {
 fn get(m: Text, key: str) -> i64? {
     let slot = seek_text(m, key, hash_text(key, m.table.seed))
     if slot < 0 { return none }
-    return m.values[m.table.slots[slot] - 1]
+    return m.values[entry_of(m.table.slots[slot])]
 }
 
 // True if `key` is in the map.
@@ -167,7 +178,7 @@ fn add(m: mut Text, key: str, amount: i64) {
     if slot < 0 {
         append_text(mut m, key, h, amount)
     } else {
-        m.values[m.table.slots[slot] - 1] += amount
+        m.values[entry_of(m.table.slots[slot])] += amount
     }
 }
 
@@ -175,7 +186,7 @@ fn add(m: mut Text, key: str, amount: i64) {
 fn remove(m: mut Text, key: str) -> bool {
     let slot = seek_text(m, key, hash_text(key, m.table.seed))
     if slot < 0 { return false }
-    let e = m.table.slots[slot] - 1
+    let e = entry_of(m.table.slots[slot])
     vacate(mut m.table, slot)
     m.names[e] = ""
     if sparse(m.table) { pack_text(mut m) }
@@ -220,7 +231,8 @@ fn seek_int(m: Int, key: i64, h: i64) -> i64 {
     let mask = len(m.table.slots) - 1
     var i = bit_and(h, mask)
     while m.table.slots[i] != 0 {
-        if m.ids[m.table.slots[i] - 1] == key { return i }
+        let s = m.table.slots[i]
+        if same_hash(s, h) and m.ids[entry_of(s)] == key { return i }
         i = bit_and(i + 1, mask)
     }
     return -1
@@ -239,7 +251,7 @@ fn set_int(m: mut Int, key: i64, value: i64) {
     if slot < 0 {
         append_int(mut m, key, h, value)
     } else {
-        m.values[m.table.slots[slot] - 1] = value
+        m.values[entry_of(m.table.slots[slot])] = value
     }
 }
 
@@ -247,7 +259,7 @@ fn set_int(m: mut Int, key: i64, value: i64) {
 fn get_int(m: Int, key: i64) -> i64? {
     let slot = seek_int(m, key, mix(bit_xor(key, m.table.seed)))
     if slot < 0 { return none }
-    return m.values[m.table.slots[slot] - 1]
+    return m.values[entry_of(m.table.slots[slot])]
 }
 
 // True if `key` is in the map.
@@ -262,7 +274,7 @@ fn add_int(m: mut Int, key: i64, amount: i64) {
     if slot < 0 {
         append_int(mut m, key, h, amount)
     } else {
-        m.values[m.table.slots[slot] - 1] += amount
+        m.values[entry_of(m.table.slots[slot])] += amount
     }
 }
 

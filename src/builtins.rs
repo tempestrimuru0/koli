@@ -127,28 +127,45 @@ fn each_long(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool) {
     }
 }
 
-/// Un array nuovo di `count` stringhe, che `fill` consegna una per volta come estremi in
-/// `all`; il loro numero va in `len`.
-///
-/// # Safety
-/// `len` è scrivibile.
-unsafe fn array_of(
-    all: &[u8],
+/// Un array di `count` pezzi di `all` in costruzione: `give` ne scrive uno per volta.
+struct Pieces<'a> {
+    all: &'a [u8],
+    data: *mut u8,
     count: usize,
-    fill: impl FnOnce(&mut dyn FnMut(usize, usize)),
-    len: *mut i64,
+    at: usize,
     pos: i64,
-) -> *mut u8 {
-    let data = runtime::koli_new(count as i64, std::mem::size_of::<Str>() as i64, pos);
-    let mut at = 0;
-    fill(&mut |from, to| {
-        if at < count {
-            data.cast::<Str>().add(at).write(piece(all, from, to, pos));
-            at += 1;
+}
+
+impl<'a> Pieces<'a> {
+    fn new(all: &'a [u8], count: usize, pos: i64) -> Self {
+        let data = runtime::koli_new(count as i64, std::mem::size_of::<Str>() as i64, pos);
+        Pieces {
+            all,
+            data,
+            count,
+            at: 0,
+            pos,
         }
-    });
-    len.write(count as i64);
-    data
+    }
+
+    /// Il prossimo pezzo, `all[from..to]`.
+    fn give(&mut self, from: usize, to: usize) {
+        if self.at < self.count {
+            let part = piece(self.all, from, to, self.pos);
+            // SAFETY: l'array ha `count` posti.
+            unsafe { self.data.cast::<Str>().add(self.at).write(part) };
+            self.at += 1;
+        }
+    }
+
+    /// L'array, pieno, con la sua lunghezza in `len`.
+    ///
+    /// # Safety
+    /// `len` è scrivibile.
+    unsafe fn done(self, len: *mut i64) -> *mut u8 {
+        len.write(self.count as i64);
+        self.data
+    }
 }
 
 /// `split(s, sep)`: un array nuovo di stringhe, la cui lunghezza va in `len`.
@@ -179,16 +196,15 @@ pub unsafe extern "C" fn koli_str_split(
         count += 1;
         true
     });
-    let fill = |give: &mut dyn FnMut(usize, usize)| {
-        let mut from = 0;
-        each_match(s, sep, |i| {
-            give(from, i);
-            from = i + sep.len();
-            true
-        });
-        give(from, s.len());
-    };
-    array_of(s, count, fill, len, pos)
+    let mut out = Pieces::new(s, count, pos);
+    let mut from = 0;
+    each_match(s, sep, |i| {
+        out.give(from, i);
+        from = i + sep.len();
+        true
+    });
+    out.give(from, s.len());
+    out.done(len)
 }
 
 /// Ordine crescente; per `f64` quello totale di IEEE, per `str` quello dei byte.
@@ -311,21 +327,20 @@ pub unsafe extern "C" fn koli_fields(word: i64, tail: i64, len: *mut i64, pos: i
         + s.windows(2)
             .filter(|w| blank(&w[0]) && !blank(&w[1]))
             .count();
-    let fill = |give: &mut dyn FnMut(usize, usize)| {
-        let mut from = 0;
-        for (i, b) in s.iter().enumerate() {
-            if blank(b) {
-                if i > from {
-                    give(from, i);
-                }
-                from = i + 1;
+    let mut out = Pieces::new(s, count, pos);
+    let mut from = 0;
+    for (i, b) in s.iter().enumerate() {
+        if blank(b) {
+            if i > from {
+                out.give(from, i);
             }
+            from = i + 1;
         }
-        if s.len() > from {
-            give(from, s.len());
-        }
-    };
-    array_of(s, count, fill, len, pos)
+    }
+    if s.len() > from {
+        out.give(from, s.len());
+    }
+    out.done(len)
 }
 
 /// `s` senza spazi, tab, `\r` e a capo in testa e in coda.
