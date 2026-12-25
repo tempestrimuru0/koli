@@ -1,0 +1,161 @@
+462554932
+0a3232f8366e367bce9d70b0d9710457216bc2046edcd37c365c541a4712762b 2129256085 936224998
+b64 : ok 0
+url : ok 0
+b64 =: invalid length 1
+url =: invalid length 1
+b64 ==: invalid length 2
+url ==: invalid padding at byte 0
+b64 ===: invalid length 3
+url ===: invalid padding at byte 0
+b64 ====: invalid padding at byte 0
+url ====: invalid padding at byte 0
+b64 a: invalid length 1
+url a: invalid length 1
+b64 ab: invalid length 2
+url ab: non-zero trailing bits at byte 1
+b64 abc: invalid length 3
+url abc: ok 5360
+b64 abcd: ok 195980
+url abcd: ok 195980
+b64 ab==: non-zero trailing bits at byte 1
+url ab==: invalid padding at byte 2
+b64 abc=: ok 5360
+url abc=: invalid padding at byte 3
+b64 a===: invalid padding at byte 1
+url a===: invalid padding at byte 1
+b64 AA==: ok 31
+url AA==: invalid padding at byte 2
+b64 AB==: non-zero trailing bits at byte 1
+url AB==: invalid padding at byte 2
+b64 AAA=: ok 1922
+url AAA=: invalid padding at byte 3
+b64 AAB=: non-zero trailing bits at byte 2
+url AAB=: invalid padding at byte 3
+b64 AA=A: invalid padding at byte 2
+url AA=A: invalid padding at byte 2
+b64 A=AA: invalid padding at byte 1
+url A=AA: invalid padding at byte 1
+b64 =AAA: invalid padding at byte 0
+url =AAA: invalid padding at byte 0
+b64 AAAA=AAA: invalid padding at byte 4
+url AAAA=AAA: invalid padding at byte 4
+b64 AAAAAA==: ok 3694084
+url AAAAAA==: invalid padding at byte 6
+b64 AA==AAAA: invalid padding at byte 2
+url AA==AAAA: invalid padding at byte 2
+b64 AAA
+: invalid character at byte 3
+url AAA
+: invalid character at byte 3
+b64 AA A: invalid character at byte 2
+url AA A: invalid character at byte 2
+b64 AA-_: invalid character at byte 2
+url AA-_: ok 90029
+b64 AA+/: ok 90029
+url AA+/: invalid character at byte 2
+b64 è===: invalid length 5
+url è===: invalid length 5
+b64 Zm9vYmFy: ok 351110363
+url Zm9vYmFy: ok 351110363
+b64 Zm9vYmE=: ok 240761504
+url Zm9vYmE=: invalid padding at byte 7
+b64 Zm9vYg==: ok 6842976
+url Zm9vYg==: invalid padding at byte 6
+b64 Zm9*YmFy: invalid character at byte 3
+url Zm9*YmFy: invalid character at byte 3
+b64 Zm9vYmF=: non-zero trailing bits at byte 6
+url Zm9vYmF=: invalid padding at byte 7
+b64 Zm9vYh==: non-zero trailing bits at byte 5
+url Zm9vYh==: invalid padding at byte 6
+b64 AAAAAAAAAAAAAAAAAAAAAAAAAAAAA!AA: invalid character at byte 29
+url AAAAAAAAAAAAAAAAAAAAAAAAAAAAA!AA: invalid character at byte 29
+hex : ok 0
+hex 0: odd length 1
+hex 00: ok 31
+hex 0g: invalid character at byte 1
+hex g0: invalid character at byte 0
+hex gg: invalid character at byte 0
+hex 000: odd length 3
+hex ff: ok 286
+hex FF: ok 286
+hex aBcD: ok 7428
+hex abcdefg0: invalid character at byte 6
+hex 0000zz: invalid character at byte 4
+hex 00 0: invalid character at byte 2
+hex è: invalid character at byte 0
+hex 616263: ok 185727
+[][]
+0 [][]
+0 [][]
+0 [][]
+0 [][]
+0 [][]
+0 [][]
+0 [][]
+1 [<>][]
+[A][a]
+1 [<>][]
+0 [a][a]
+0 [a][a]
+0 [a][a]
+0 [a][a]
+0 [a][a]
+0 [a][a]
+2 [<>a<>][a]
+[AAAA][aaaa]
+4 [<><><><>][]
+2 [<><>][]
+0 [aaaa][aaaa]
+0 [aaaa][aaaa]
+0 [aaaa][aaaa]
+0 [aaaa][aaaa]
+0 [aaaa][aaaa]
+5 [<>a<>a<>a<>a<>][aaaa]
+[AB CD È è ß 123 _~][ab cd È è ß 123 _~]
+0 [Ab Cd È è ß 123 _~][Ab Cd È è ß 123 _~]
+0 [Ab Cd È è ß 123 _~][Ab Cd È è ß 123 _~]
+0 [Ab Cd È è ß 123 _~][Ab Cd È è ß 123 _~]
+1 [Ab Cd È <> ß 123 _~][Ab Cd È  ß 123 _~]
+1 [Ab Cd <> è ß 123 _~][Ab Cd  è ß 123 _~]
+0 [Ab Cd È è ß 123 _~][Ab Cd È è ß 123 _~]
+6 [Ab<>Cd<>È<>è<>ß<>123<>_~][AbCdÈèß123_~]
+19 [<>A<>b<> <>C<>d<> <>È<> <>è<> <>ß<> <>1<>2<>3<> <>_<>~<>][Ab Cd È è ß 123 _~]
+[THE THEORY OF THE OTHER THEN][the theory of the other then]
+0 [the theory of the other then][the theory of the other then]
+0 [the theory of the other then][the theory of the other then]
+5 [<> <>ory of <> o<>r <>n][ ory of  or n]
+0 [the theory of the other then][the theory of the other then]
+0 [the theory of the other then][the theory of the other then]
+0 [the theory of the other then][the theory of the other then]
+5 [the<>theory<>of<>the<>other<>then][thetheoryoftheotherthen]
+29 [<>t<>h<>e<> <>t<>h<>e<>o<>r<>y<> <>o<>f<> <>t<>h<>e<> <>o<>t<>h<>e<>r<> <>t<>h<>e<>n<>][the theory of the other then]
+[
+	][
+	]
+0 [
+	][
+	]
+0 [
+	][
+	]
+0 [
+	][
+	]
+0 [
+	][
+	]
+0 [
+	][
+	]
+0 [
+	][
+	]
+0 [
+	][
+	]
+4 [<>
+<><>	<>][
+	]
+4 4 80200
+367201553

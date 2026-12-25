@@ -1,5 +1,11 @@
 // koli library for Base64 (RFC 4648), the counterpart of the Rust crate `base64`.
 
+// The runtime encodes and decodes whole texts.
+extern "koli" {
+    fn native_base64_encode(s: str, url: bool) -> str
+    fn native_base64_decode(s: str, url: bool) -> str!
+}
+
 // Byte of the alphabet for a value in 0..64.
 fn symbol(v: i64, url: bool) -> i64 {
     if v < 26 { return 'A' + v }
@@ -30,74 +36,12 @@ fn sextet(c: i64, url: bool) -> i64 {
 
 // Encoder shared by both alphabets; only the standard one is padded.
 fn pack(s: str, url: bool) -> str {
-    var out = ""
-    var acc = 0
-    var count = 0
-    for c in s {
-        acc = acc * 256 + c
-        count += 1
-        if count == 3 {
-            out += chr(symbol(acc / 262144, url))
-            out += chr(symbol(acc / 4096 % 64, url))
-            out += chr(symbol(acc / 64 % 64, url))
-            out += chr(symbol(acc % 64, url))
-            acc = 0
-            count = 0
-        }
-    }
-    if count == 1 {
-        out += chr(symbol(acc / 4, url))
-        out += chr(symbol(acc % 4 * 16, url))
-        if not url { out += "==" }
-    } else if count == 2 {
-        out += chr(symbol(acc / 1024, url))
-        out += chr(symbol(acc / 16 % 64, url))
-        out += chr(symbol(acc % 16 * 4, url))
-        if not url { out += "=" }
-    }
-    return out
+    return native_base64_encode(s, url)
 }
 
 // Strict decoder shared by both alphabets.
 fn unpack(s: str, url: bool) -> str! {
-    var n = len(s)
-    if url {
-        if n % 4 == 1 { fail "invalid length " + to_str(n) }
-    } else {
-        if n % 4 != 0 { fail "invalid length " + to_str(n) }
-        if n > 0 and s[n - 1] == '=' {
-            n -= 1
-            if s[n - 1] == '=' { n -= 1 }
-        }
-    }
-    var out = ""
-    var acc = 0
-    var count = 0
-    for i in 0..n {
-        let v = sextet(s[i], url)
-        if v < 0 {
-            if s[i] == '=' { fail "invalid padding at byte " + to_str(i) }
-            fail "invalid character at byte " + to_str(i)
-        }
-        acc = acc * 64 + v
-        count += 1
-        if count == 4 {
-            out += chr(acc / 65536)
-            out += chr(acc / 256 % 256)
-            out += chr(acc % 256)
-            acc = 0
-            count = 0
-        }
-    }
-    if count == 2 {
-        if acc % 16 != 0 { fail "non-zero trailing bits at byte " + to_str(n - 1) }
-        out += chr(acc / 16)
-    } else if count == 3 {
-        if acc % 4 != 0 { fail "non-zero trailing bits at byte " + to_str(n - 1) }
-        out += chr(acc / 1024)
-        out += chr(acc / 4 % 256)
-    }
-    return out
+    return try native_base64_decode(s, url)
 }
 
 // Encodes bytes with the standard alphabet, with padding.

@@ -1039,8 +1039,8 @@ impl Checker<'_> {
             }
         }
         // Un extern scrive, legge e non è puro: in un `par for` è come `print`.
-        // Le matematiche native lo sono.
-        if !koli || native::math_op(name).is_none() {
+        // Alcune funzioni native lo sono.
+        if !koli || !native::pure(name) {
             self.calls[self.current].io = Some("extern function");
         }
         let value = TExpr {

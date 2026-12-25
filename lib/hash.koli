@@ -1,5 +1,12 @@
 // koli library for SHA-256, HMAC, CRC-32 and FNV-1a, the counterpart of the Rust crates `sha2`, `hmac`, `crc32fast` and `fnv`.
 
+// The runtime hashes whole texts.
+extern "koli" {
+    fn native_sha256(s: str) -> str
+    fn native_crc32(s: str) -> i64
+    fn native_hex_encode(s: str) -> str
+}
+
 // Mixes one 64-byte block, already loaded in w[0..16], into the state h.
 fn compress(h: mut [i64], w: mut [i64], k: [i64]) {
     for t in 16..64 {
@@ -99,26 +106,12 @@ fn digest(s: str) -> [i64] {
 
 // Lowercase hexadecimal of the bytes of s.
 fn to_hex(s: str) -> str {
-    let digits = "0123456789abcdef"
-    var out = ""
-    for c in s {
-        out += chr(digits[c / 16])
-        out += chr(digits[c % 16])
-    }
-    return out
+    return native_hex_encode(s)
 }
 
 // SHA-256 digest of s as 32 raw bytes.
 fn sha256_bytes(s: str) -> str {
-    let h = digest(s)
-    var out = ""
-    for v in h {
-        out += chr(shr(v, 24))
-        out += chr(bit_and(shr(v, 16), 255))
-        out += chr(bit_and(shr(v, 8), 255))
-        out += chr(bit_and(v, 255))
-    }
-    return out
+    return native_sha256(s)
 }
 
 // SHA-256 digest of s as 64 lowercase hexadecimal digits.
@@ -149,19 +142,7 @@ fn hmac_sha256(key: str, s: str) -> str {
 
 // CRC-32 (IEEE, as in zip and PNG) of s, in 0..4294967295.
 fn crc32(s: str) -> i64 {
-    var table = array(256, 0)
-    for i in 0..256 {
-        var v = i
-        for _ in 0..8 {
-            v = bit_xor(shr(v, 1), 3988292384 * bit_and(v, 1))
-        }
-        table[i] = v
-    }
-    var crc = 4294967295
-    for c in s {
-        crc = bit_xor(shr(crc, 8), table[bit_and(bit_xor(crc, c), 255)])
-    }
-    return bit_xor(crc, 4294967295)
+    return native_crc32(s)
 }
 
 // 64-bit FNV-1a of s; the unsigned value is returned with the same bits in an i64.

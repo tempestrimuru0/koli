@@ -21,15 +21,28 @@
 //! fn sleep_ms(ms: i64)
 //! fn read_line() -> str?               // senza l'a capo; `none` alla fine
 //! fn eprint(text: str)                 // con l'a capo, su stderr
+//! fn native_replace(s: str, from: str, to: str) -> str   // per `text`, `base64`,
+//! fn native_count(s: str, part: str) -> i64              // `hex`, `hash` e `map`:
+//! fn native_upper(s: str) -> str     // e native_lower       fanno il lavoro intero,
+//! fn native_base64_encode(s: str, url: bool) -> str      // e si possono chiamare
+//! fn native_base64_decode(s: str, url: bool) -> str!     // in un `par for`
+//! fn native_hex_encode(s: str) -> str
+//! fn native_hex_decode(s: str) -> str!
+//! fn native_sha256(s: str) -> str      // i 32 byte
+//! fn native_crc32(s: str) -> i64
+//! fn native_seed() -> i64
 //! fn sin(x: f64) -> f64                // cos tan asin acos atan exp ln log10
 //! fn atan2(y: f64, x: f64) -> f64      // log2 floor ceil round trunc; e pow
 //! ```
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::builtins::each_match;
 use crate::foreign::{KoliValue, Value, BOOL, I64};
 use crate::runtime;
 
@@ -46,8 +59,29 @@ pub fn math_op(name: &str) -> Option<usize> {
 
 pub type Native = fn(&[KoliValue]) -> Value;
 
+/// Quelle che non toccano niente fuori dai loro argomenti, o solo il caso: le librerie
+/// incluse le chiamano anche dentro un `par for`.
+const PURE: [&str; 11] = [
+    "native_replace",
+    "native_count",
+    "native_upper",
+    "native_lower",
+    "native_base64_encode",
+    "native_base64_decode",
+    "native_hex_encode",
+    "native_hex_decode",
+    "native_sha256",
+    "native_crc32",
+    "native_seed",
+];
+
+/// Vero per le matematiche e per quelle di `PURE`.
+pub fn pure(name: &str) -> bool {
+    math_op(name).is_some() || PURE.contains(&name)
+}
+
 /// Nome, firma come in una dichiarazione (vedi `check::ffi_code`) e funzione.
-const FUNCTIONS: [(&str, &str, Native); 15] = [
+const FUNCTIONS: [(&str, &str, Native); 26] = [
     ("read_file", "4>!4", read_file),
     ("write_file", "44>!", write_file),
     ("append_file", "44>!", append_file),
@@ -63,6 +97,17 @@ const FUNCTIONS: [(&str, &str, Native); 15] = [
     ("sleep_ms", "1>", sleep_ms),
     ("read_line", ">?4", read_line),
     ("eprint", "4>", eprint),
+    ("native_replace", "444>4", replace),
+    ("native_count", "44>1", count),
+    ("native_upper", "4>4", upper),
+    ("native_lower", "4>4", lower),
+    ("native_base64_encode", "43>4", base64_encode),
+    ("native_base64_decode", "43>!4", base64_decode),
+    ("native_hex_encode", "4>4", hex_encode),
+    ("native_hex_decode", "4>!4", hex_decode),
+    ("native_sha256", "4>4", sha256),
+    ("native_crc32", "4>1", crc32),
+    ("native_seed", ">1", seed),
 ];
 
 /// La firma che una dichiarazione di `name` deve avere.
@@ -267,4 +312,315 @@ fn eprint(a: &[KoliValue]) -> Value {
     line.push(b'\n');
     let _ = std::io::stderr().write_all(&line);
     Value::Nothing
+}
+
+/// `from`, non vuoto, sostituito da `to` ovunque, da sinistra e senza sovrapposizioni.
+fn replace(a: &[KoliValue]) -> Value {
+    let (s, from, to) = (bytes(&a[0]), bytes(&a[1]), bytes(&a[2]));
+    let mut out = Vec::with_capacity(s.len());
+    let mut done = 0;
+    each_match(s, from, |i| {
+        out.extend_from_slice(&s[done..i]);
+        out.extend_from_slice(to);
+        done = i + from.len();
+        true
+    });
+    out.extend_from_slice(&s[done..]);
+    Value::Str(out)
+}
+
+/// Quante volte `part`, non vuota, compare senza sovrapposizioni.
+fn count(a: &[KoliValue]) -> Value {
+    let mut n = 0;
+    each_match(bytes(&a[0]), bytes(&a[1]), |_| {
+        n += 1;
+        true
+    });
+    Value::Word(I64, n)
+}
+
+fn upper(a: &[KoliValue]) -> Value {
+    Value::Str(bytes(&a[0]).to_ascii_uppercase())
+}
+
+fn lower(a: &[KoliValue]) -> Value {
+    Value::Str(bytes(&a[0]).to_ascii_lowercase())
+}
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const BASE64_URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/// Il valore di ogni byte nell'alfabeto, o -1.
+const fn values(alphabet: &[u8; 64]) -> [i8; 256] {
+    let mut out = [-1; 256];
+    let mut i = 0;
+    while i < 64 {
+        out[alphabet[i] as usize] = i as i8;
+        i += 1;
+    }
+    out
+}
+
+/// Solo l'alfabeto standard ha il riempimento.
+fn base64_encode(a: &[KoliValue]) -> Value {
+    let (s, url) = (bytes(&a[0]), a[1].a != 0);
+    let table = if url { BASE64_URL } else { BASE64 };
+    let mut out = Vec::with_capacity(s.len().div_ceil(3) * 4);
+    let symbol = |v: u32| table[(v & 63) as usize];
+    let (whole, rest) = s.as_chunks::<3>();
+    for &[x, y, z] in whole {
+        let v = u32::from(x) << 16 | u32::from(y) << 8 | u32::from(z);
+        out.extend_from_slice(&[symbol(v >> 18), symbol(v >> 12), symbol(v >> 6), symbol(v)]);
+    }
+    match *rest {
+        [x] => {
+            let v = u32::from(x) << 16;
+            out.extend_from_slice(&[symbol(v >> 18), symbol(v >> 12)]);
+            if !url {
+                out.extend_from_slice(b"==");
+            }
+        }
+        [x, y] => {
+            let v = u32::from(x) << 16 | u32::from(y) << 8;
+            out.extend_from_slice(&[symbol(v >> 18), symbol(v >> 12), symbol(v >> 6)]);
+            if !url {
+                out.push(b'=');
+            }
+        }
+        _ => {}
+    }
+    Value::Str(out)
+}
+
+/// Rigido: lunghezza, riempimento, alfabeto e bit in più a zero.
+fn base64_decode(a: &[KoliValue]) -> Value {
+    const PLAIN: [i8; 256] = values(BASE64);
+    const URL: [i8; 256] = values(BASE64_URL);
+    let (s, url) = (bytes(&a[0]), a[1].a != 0);
+    let table = if url { &URL } else { &PLAIN };
+    let mut n = s.len();
+    let fail = |what: &str, at: usize| Value::Fail(format!("{what} {at}").into_bytes());
+    if url {
+        if n % 4 == 1 {
+            return fail("invalid length", n);
+        }
+    } else {
+        if !n.is_multiple_of(4) {
+            return fail("invalid length", n);
+        }
+        if n > 0 && s[n - 1] == b'=' {
+            n -= 1;
+            if s[n - 1] == b'=' {
+                n -= 1;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(n / 4 * 3 + 2);
+    let bad = |i: usize| {
+        if s[i] == b'=' {
+            fail("invalid padding at byte", i)
+        } else {
+            fail("invalid character at byte", i)
+        }
+    };
+    let (whole, rest) = s[..n].as_chunks::<4>();
+    for (k, group) in whole.iter().enumerate() {
+        let mut acc = 0u32;
+        for (j, &c) in group.iter().enumerate() {
+            let v = table[usize::from(c)];
+            if v < 0 {
+                return bad(4 * k + j);
+            }
+            acc = acc << 6 | v as u32;
+        }
+        out.extend_from_slice(&[(acc >> 16) as u8, (acc >> 8) as u8, acc as u8]);
+    }
+    let mut acc = 0u32;
+    for (j, &c) in rest.iter().enumerate() {
+        let v = table[usize::from(c)];
+        if v < 0 {
+            return bad(4 * whole.len() + j);
+        }
+        acc = acc << 6 | v as u32;
+    }
+    match rest.len() {
+        2 => {
+            if !acc.is_multiple_of(16) {
+                return fail("non-zero trailing bits at byte", n - 1);
+            }
+            out.push((acc >> 4) as u8);
+        }
+        3 => {
+            if !acc.is_multiple_of(4) {
+                return fail("non-zero trailing bits at byte", n - 1);
+            }
+            out.extend_from_slice(&[(acc >> 10) as u8, (acc >> 2) as u8]);
+        }
+        _ => {}
+    }
+    Value::Str(out)
+}
+
+fn hex(s: &[u8]) -> Vec<u8> {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = vec![0; 2 * s.len()];
+    for (pair, &c) in out.as_chunks_mut::<2>().0.iter_mut().zip(s) {
+        *pair = [DIGITS[usize::from(c >> 4)], DIGITS[usize::from(c & 15)]];
+    }
+    out
+}
+
+fn hex_encode(a: &[KoliValue]) -> Value {
+    Value::Str(hex(bytes(&a[0])))
+}
+
+fn hex_decode(a: &[KoliValue]) -> Value {
+    let s = bytes(&a[0]);
+    if !s.len().is_multiple_of(2) {
+        return Value::Fail(format!("odd length {}", s.len()).into_bytes());
+    }
+    let nibble = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    };
+    let mut out = Vec::with_capacity(s.len() / 2);
+    for (k, &[high, low]) in s.as_chunks::<2>().0.iter().enumerate() {
+        match (nibble(high), nibble(low)) {
+            (Some(high), Some(low)) => out.push(high << 4 | low),
+            (high, _) => {
+                let at = 2 * k + usize::from(high.is_some());
+                return Value::Fail(format!("invalid character at byte {at}").into_bytes());
+            }
+        }
+    }
+    Value::Str(out)
+}
+
+/// Mescola un blocco di 64 byte nello stato di SHA-256 (FIPS 180-4).
+fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
+    #[rustfmt::skip]
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut w = [0u32; 64];
+    for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = u32::from_be_bytes(*bytes);
+    }
+    for t in 16..64 {
+        let (x, y) = (w[t - 15], w[t - 2]);
+        let s0 = x.rotate_right(7) ^ x.rotate_right(18) ^ (x >> 3);
+        let s1 = y.rotate_right(17) ^ y.rotate_right(19) ^ (y >> 10);
+        w[t] = w[t - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[t - 7])
+            .wrapping_add(s1);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+    for (k, word) in K.iter().zip(w) {
+        let big1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+        let big0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+        let choose = g ^ (e & (f ^ g));
+        let major = (a & b) | (c & (a | b));
+        let t1 = h
+            .wrapping_add(big1)
+            .wrapping_add(choose)
+            .wrapping_add(*k)
+            .wrapping_add(word);
+        h = g;
+        g = f;
+        f = e;
+        e = d.wrapping_add(t1);
+        d = c;
+        c = b;
+        b = a;
+        a = t1.wrapping_add(big0).wrapping_add(major);
+    }
+    for (s, v) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+        *s = s.wrapping_add(v);
+    }
+}
+
+/// I 32 byte dell'impronta.
+fn sha256(a: &[KoliValue]) -> Value {
+    let s = bytes(&a[0]);
+    let mut state = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let (whole, rest) = s.as_chunks::<64>();
+    for block in whole {
+        compress(&mut state, block);
+    }
+    // Gli ultimi byte, il segno 0x80, zeri e la lunghezza in bit: uno o due blocchi.
+    let mut tail = [0u8; 128];
+    tail[..rest.len()].copy_from_slice(rest);
+    tail[rest.len()] = 0x80;
+    let size = if rest.len() >= 56 { 128 } else { 64 };
+    tail[size - 8..size].copy_from_slice(&(s.len() as u64).wrapping_mul(8).to_be_bytes());
+    for block in tail[..size].as_chunks::<64>().0 {
+        compress(&mut state, block);
+    }
+    Value::Str(state.iter().flat_map(|v| v.to_be_bytes()).collect())
+}
+
+/// CRC-32 di IEEE, otto byte per volta.
+fn crc32(a: &[KoliValue]) -> Value {
+    const TABLES: [[u32; 256]; 8] = {
+        let mut t = [[0u32; 256]; 8];
+        let mut i = 0;
+        while i < 256 {
+            let mut v = i as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                v = (v >> 1) ^ (0xedb8_8320 * (v & 1));
+                bit += 1;
+            }
+            t[0][i] = v;
+            i += 1;
+        }
+        let mut k = 1;
+        while k < 8 {
+            let mut i = 0;
+            while i < 256 {
+                t[k][i] = (t[k - 1][i] >> 8) ^ t[0][(t[k - 1][i] & 255) as usize];
+                i += 1;
+            }
+            k += 1;
+        }
+        t
+    };
+    let at = |k: usize, v: u32| TABLES[k][(v & 255) as usize];
+    let mut crc = !0u32;
+    let (words, rest) = bytes(&a[0]).as_chunks::<8>();
+    for word in words {
+        let word = u64::from_le_bytes(*word) ^ u64::from(crc);
+        let (low, high) = (word as u32, (word >> 32) as u32);
+        crc = at(7, low)
+            ^ at(6, low >> 8)
+            ^ at(5, low >> 16)
+            ^ at(4, low >> 24)
+            ^ at(3, high)
+            ^ at(2, high >> 8)
+            ^ at(1, high >> 16)
+            ^ at(0, high >> 24);
+    }
+    for &c in rest {
+        crc = (crc >> 8) ^ at(0, crc ^ u32::from(c));
+    }
+    Value::Word(I64, u64::from(!crc))
+}
+
+/// Un numero a caso per processo, per i semi delle tabelle hash: quelli di
+/// `std::collections::HashMap`, dal sistema operativo.
+fn seed(_: &[KoliValue]) -> Value {
+    Value::Word(I64, RandomState::new().build_hasher().finish())
 }

@@ -4,10 +4,18 @@ struct Split {
     right: str,
 }
 
+// Whole jobs done by the runtime; the functions below are the interface.
+extern "koli" {
+    fn native_replace(s: str, from: str, to: str) -> str
+    fn native_count(s: str, part: str) -> i64
+    fn native_upper(s: str) -> str
+    fn native_lower(s: str) -> str
+}
+
 // Every non-overlapping `from` replaced by `to`; an empty `from` matches before each UTF-8 character and at the end.
 fn replace(s: str, from: str, to: str) -> str {
     if len(from) > 0 {
-        return join(split(s, from), to)
+        return native_replace(s, from, to)
     }
     var out = ""
     for i, c in s {
@@ -24,12 +32,12 @@ fn is_continuation(c: i64) -> bool {
 
 // ASCII letters in upper case; other bytes are unchanged.
 fn upper(s: str) -> str {
-    return shift_case(s, 'a', 'z', -32)
+    return native_upper(s)
 }
 
 // ASCII letters in lower case; other bytes are unchanged.
 fn lower(s: str) -> str {
-    return shift_case(s, 'A', 'Z', 32)
+    return native_lower(s)
 }
 
 fn shift_case(s: str, first: i64, last: i64, delta: i64) -> str {
@@ -101,7 +109,7 @@ fn contains(s: str, part: str) -> bool {
 // How many non-overlapping times `part` occurs; an empty `part` counts UTF-8 character boundaries.
 fn count(s: str, part: str) -> i64 {
     if len(part) > 0 {
-        return len(split(s, part)) - 1
+        return native_count(s, part)
     }
     var n = 1
     for c in s {

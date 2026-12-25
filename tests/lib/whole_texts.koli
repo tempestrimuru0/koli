@@ -1,0 +1,107 @@
+// The library functions that work on whole texts: every length around the block sizes,
+// every error, empty texts and UTF-8. Also inside a `par for`.
+use base64
+use hex
+use hash
+use text
+
+fn check(acc: i64, s: str) -> i64 {
+    var h = (acc * 31 + len(s)) % 1000000007
+    for c in s {
+        h = (h * 31 + c) % 1000000007
+    }
+    return h
+}
+
+fn data(n: i64) -> str {
+    var out = ""
+    for i in 0..n {
+        out += chr((i * 151 + i / 7 + 3) % 256)
+    }
+    return out
+}
+
+fn decoded(label: str, r: str) {
+    let plain = base64.decode(r) else err {
+        print(label, " ", r, ": ", err)
+        return
+    }
+    print(label, " ", r, ": ok ", check(0, plain))
+}
+
+fn decoded_url(r: str) {
+    let plain = base64.decode_url(r) else err {
+        print("url ", r, ": ", err)
+        return
+    }
+    print("url ", r, ": ok ", check(0, plain))
+}
+
+fn unhex(r: str) {
+    let plain = hex.decode(r) else err {
+        print("hex ", r, ": ", err)
+        return
+    }
+    print("hex ", r, ": ok ", check(0, plain))
+}
+
+fn main() {
+    var all = 0
+    for n in 0..200 {
+        let s = data(n)
+        let a = base64.encode(s)
+        let b = base64.encode_url(s)
+        let h = hex.encode(s)
+        all = check(check(check(all, a), b), h)
+        all = check(all, hash.sha256(s))
+        all = check(all, hash.sha256_bytes(s))
+        all = check(all, hash.hmac_sha256(s, "message"))
+        all = check(all, hash.hmac_sha256("key", s))
+        all = (all * 31 + hash.crc32(s) + hash.fnv1a(s) % 1000) % 1000000007
+        let back = base64.decode(a) else "?"
+        let url = base64.decode_url(b) else "?"
+        let same = hex.decode(h) else "?"
+        if back != s or url != s or same != s { print("round trip failed at ", n) }
+    }
+    print(all)
+    let big = data(100000)
+    print(hash.sha256(base64.encode(big)), " ", hash.crc32(hex.encode(big)), " ", check(0, base64.encode(big)))
+
+    for r in ["", "=", "==", "===", "====", "a", "ab", "abc", "abcd", "ab==", "abc=", "a===", "AA==", "AB==", "AAA=", "AAB=",
+        "AA=A", "A=AA", "=AAA", "AAAA=AAA", "AAAAAA==", "AA==AAAA", "AAA\n", "AA A", "AA-_", "AA+/", "è===", "Zm9vYmFy",
+        "Zm9vYmE=", "Zm9vYg==", "Zm9*YmFy", "Zm9vYmF=", "Zm9vYh==", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAA!AA"] {
+        decoded("b64", r)
+        decoded_url(r)
+    }
+    for r in ["", "0", "00", "0g", "g0", "gg", "000", "ff", "FF", "aBcD", "abcdefg0", "0000zz", "00 0", "è", "616263"] {
+        unhex(r)
+    }
+
+    let texts = ["", "a", "aaaa", "Ab Cd È è ß 123 _~", "the theory of the other then", "\n\r\t"]
+    for s in texts {
+        print("[", text.upper(s), "][", text.lower(s), "]")
+        for part in ["a", "aa", "the", "è", "È", "zz", " ", ""] {
+            print(text.count(s, part), " [", text.replace(s, part, "<>"), "][", text.replace(s, part, ""), "]")
+        }
+    }
+    var long = ""
+    for i in 0..200 {
+        long += "ab"
+    }
+    var pattern = ""
+    for i in 0..50 {
+        pattern += "ab"
+    }
+    print(text.count(long, pattern), " ", len(text.replace(long, pattern, "x")), " ", len(text.replace(long, "b", long)))
+
+    var out = array(40, 0)
+    par for i in 0..40, slot in mut out by 1 {
+        let s = text.repeat("Ab", i)
+        slot[0] = check(0, text.upper(s) + text.lower(s) + text.replace(s, "A", "bb") + hash.sha256(s) + base64.encode(s) + hex.encode(s)) + text.count(s, "b") + hash.crc32(s) % 997
+    }
+    var sum = 0
+    for v in out {
+        sum = (sum * 31 + v) % 1000000007
+    }
+    print(sum)
+}

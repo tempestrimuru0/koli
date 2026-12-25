@@ -1,5 +1,11 @@
 // koli library for hexadecimal text, the counterpart of the Rust crate `hex`.
 
+// The runtime encodes and decodes whole texts.
+extern "koli" {
+    fn native_hex_encode(s: str) -> str
+    fn native_hex_decode(s: str) -> str!
+}
+
 // Value of a hexadecimal digit of either case, or -1.
 fn nibble(c: i64) -> i64 {
     if c >= '0' and c <= '9' { return c - '0' }
@@ -16,27 +22,10 @@ fn digit(v: i64) -> i64 {
 
 // Encodes bytes as lowercase hexadecimal.
 fn encode(s: str) -> str {
-    var out = ""
-    for c in s {
-        out += chr(digit(c / 16))
-        out += chr(digit(c % 16))
-    }
-    return out
+    return native_hex_encode(s)
 }
 
 // Decodes hexadecimal of either case.
 fn decode(s: str) -> str! {
-    if len(s) % 2 != 0 { fail "odd length " + to_str(len(s)) }
-    var out = ""
-    var high = 0
-    for i, c in s {
-        let v = nibble(c)
-        if v < 0 { fail "invalid character at byte " + to_str(i) }
-        if i % 2 == 0 {
-            high = v
-        } else {
-            out += chr(high * 16 + v)
-        }
-    }
-    return out
+    return try native_hex_decode(s)
 }
