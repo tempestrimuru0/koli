@@ -1,0 +1,74 @@
+// Keys chosen to land in the same slot under the unseeded hash, empty and long keys,
+// and numbers at their limits. The seed must never show in the results.
+use map
+
+// The inverse of `x ^ shr(x, k)`.
+fn unshift(x: i64, k: i64) -> i64 {
+    var z = x
+    var n = k
+    while n < 64 {
+        z = bit_xor(z, shr(z, n))
+        n *= 2
+    }
+    return z
+}
+
+// The inverse of the finalizer of splitmix64.
+fn unmix(h: i64) -> i64 {
+    var z = unshift(h, 31)
+    z = wrapping_mul(z, 3573116690164977347)
+    z = unshift(z, 27)
+    z = wrapping_mul(z, -7575587736534282103)
+    return unshift(z, 30)
+}
+
+fn main() {
+    var m = map.int()
+    let n = 12000
+    for i in 0..n {
+        map.add_int(mut m, unmix(shl(i, 24)), i)
+    }
+    var sum = 0
+    for i in 0..n {
+        sum += (map.get_int(m, unmix(shl(i, 24))) else 0)
+        if map.has_int(m, unmix(shl(i, 24) + 1)) { sum += 1000000 }
+    }
+    for i in 0..n / 2 {
+        if map.remove_int(mut m, unmix(shl(i * 2, 24))) { sum += 1 }
+    }
+    let keys = map.keys_int(m)
+    print(map.size_int(m), " ", sum, " ", len(keys), " ", keys[0], " ", keys[len(keys) - 1])
+
+    var t = map.text()
+    var long = "a key that is much longer than fifteen bytes, é "
+    map.set(mut t, "", 1)
+    map.set(mut t, long, 2)
+    map.set(mut t, long + "x", 3)
+    map.set(mut t, "è", 4)
+    map.set(mut t, chr(0), 5)
+    map.set(mut t, chr(0) + chr(0), 6)
+    map.add(mut t, "", 9223372036854775800)
+    map.set(mut t, "low", -9223372036854775807 - 1)
+    for k in map.keys(t) {
+        print("[", len(k), "] ", map.get(t, k) else -1)
+    }
+    let gone = map.remove(mut t, long)
+    print(gone, " ", map.has(t, long), " ", map.has(t, long + "x"), " ", map.size(t))
+
+    // Many maps, each with its own table, filled inside a `par for`.
+    var out = array(16, 0)
+    par for i in 0..16, slot in mut out by 1 {
+        var small = map.int()
+        var words = map.text()
+        for j in 0..200 {
+            map.add_int(mut small, j % (i + 1), j)
+            map.add(mut words, to_str(j % (i + 3)), 1)
+        }
+        slot[0] = map.size_int(small) * 1000 + map.size(words) + (map.get_int(small, 0) else 0) * 100000
+    }
+    var all = 0
+    for v in out {
+        all = (all * 31 + v) % 1000000007
+    }
+    print(all)
+}
