@@ -81,6 +81,7 @@ unsafe fn array_at(element: *const u8, at: u32) -> (*mut u8, i64) {
 ///
 /// # Safety
 /// `table` ha il descrittore di ogni tipo, e il blocco ha gli elementi detti.
+#[inline(never)]
 unsafe fn own(table: *const Desc, first: Block, pos: i64) {
     // La pila è per i soli array interni: senza, non chiede memoria.
     let mut todo: Vec<Block> = Vec::new();
@@ -131,9 +132,14 @@ pub unsafe extern "C" fn koli_alloc(
     }
     let d = &*table.add(id as usize);
     let size = d.size as usize;
-    let zero = std::slice::from_raw_parts(value, size)
-        .iter()
-        .all(|&b| b == 0);
+    // I numeri e i `bool` si guardano in un colpo.
+    let zero = match size {
+        8 => value.cast::<u64>().read_unaligned() == 0,
+        1 => value.read() == 0,
+        _ => std::slice::from_raw_parts(value, size)
+            .iter()
+            .all(|&b| b == 0),
+    };
     let data = runtime::new_block(len, d.size, zero, pos);
     if !zero {
         runtime::fill(data, len, d.size, value);
@@ -190,8 +196,18 @@ pub unsafe extern "C" fn koli_free(data: *mut u8, len: i64, table: *const Desc, 
         runtime::free_block(data, d.size);
         return;
     }
+    free_contents(data, len, table, id as usize);
+}
+
+/// `koli_free` di un array i cui elementi possiedono qualcosa. A parte, così il caso
+/// più comune non ne paga la pila.
+///
+/// # Safety
+/// Come `koli_free`, con `data` non nullo.
+#[inline(never)]
+unsafe fn free_contents(data: *mut u8, len: i64, table: *const Desc, id: usize) {
     let mut todo: Vec<Block> = Vec::new();
-    let mut next = Some((data, len, id as usize));
+    let mut next = Some((data, len, id));
     while let Some((data, len, id)) = next {
         let d = &*table.add(id);
         // Prima di leggere gli elementi: in una doppia liberazione sono già sporchi.

@@ -39,6 +39,7 @@ pub fn set_counting() {
     COUNTING.store(true, Relaxed);
 }
 
+#[inline]
 fn count_alloc() {
     if COUNTING.load(Relaxed) {
         ALLOCS.fetch_add(1, Relaxed);
@@ -46,6 +47,7 @@ fn count_alloc() {
     }
 }
 
+#[inline]
 fn count_free() {
     if COUNTING.load(Relaxed) {
         LIVE.fetch_sub(1, Relaxed);
@@ -98,11 +100,19 @@ const QUARANTINE_BYTES: usize = 16 << 20;
 
 /// # Safety
 /// `p` viene da `alloc` con `layout` e non è già stato liberato.
+#[inline]
 unsafe fn discard(p: *mut u8, layout: Layout) {
     if !checking() {
         pages::dealloc(p, layout);
         return;
     }
+    quarantine(p, layout);
+}
+
+/// # Safety
+/// Come `discard`.
+#[inline(never)]
+unsafe fn quarantine(p: *mut u8, layout: Layout) {
     p.write_bytes(POISON, layout.size());
     let mut q = QUARANTINE.lock().unwrap_or_else(PoisonError::into_inner);
     q.0.push_back((p as usize, layout));
