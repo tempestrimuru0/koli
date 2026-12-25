@@ -284,7 +284,10 @@ pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
         // Scrivere in un `Vec` non fallisce.
         let _ = match kind {
             I64 => line.write_all(runtime::decimal(value, &mut [0; 20])),
-            F64 => line.write_all(runtime::shortest(f64::from_bits(value as u64), &mut [0; 32])),
+            F64 => line.write_all(runtime::shortest(
+                f64::from_bits(value as u64),
+                &mut [0; 32],
+            )),
             BOOL => write!(line, "{}", value != 0),
             _ => line.write_all(bytes(&Str { word: value, tail })),
         };
@@ -432,7 +435,10 @@ pub unsafe extern "C" fn koli_join(
         let _ = match kind {
             BOOL => write!(text, "{}", data.add(i).read() != 0),
             I64 => text.write_all(runtime::decimal(word(), &mut [0; 20])),
-            _ => text.write_all(runtime::shortest(f64::from_bits(word() as u64), &mut [0; 32])),
+            _ => text.write_all(runtime::shortest(
+                f64::from_bits(word() as u64),
+                &mut [0; 32],
+            )),
         };
     }
     out.write(from_parts(&[&text], pos));
