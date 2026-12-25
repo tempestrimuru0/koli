@@ -158,8 +158,9 @@ pub(super) fn program(p: &TProgram, opt: bool, exe: bool) -> Result<String, Stri
             // In una ricorsione ad albero ogni chiamata salva i registri del chiamante,
             // quasi sempre per niente: con questa convenzione li salva chi chiama, e
             // solo quelli che gli servono. È tutta interna al modulo. Con una chiamata
-            // sola resta di norma un ciclo, che chi chiama dovrebbe pagare.
-            if codegen::self_calls(f, i) > 1 {
+            // sola resta di norma un ciclo, che chi chiama dovrebbe pagare. Con molti
+            // parametri gli ultimi starebbero nei registri di chi verifica lo stack.
+            if f.params <= 8 && codegen::self_calls(f, i) > 1 {
                 sigs.get_mut(&format!("f{i}")).expect("firma").cc = "preserve_nonecc ";
             }
         }
