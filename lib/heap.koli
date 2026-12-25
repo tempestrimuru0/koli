@@ -79,6 +79,8 @@ fn clear(h: mut Heap) {
 }
 
 // Internal: moves the entry at `start` down until no child has a smaller key.
+// It first follows the smaller children to a leaf and then climbs back: the entry
+// usually belongs near the bottom, so this needs about one comparison per level.
 fn sink(h: mut Heap, start: i64) {
     let n = len(h.keys)
     let key = h.keys[start]
@@ -89,10 +91,16 @@ fn sink(h: mut Heap, start: i64) {
         if child + 1 < n and h.keys[child + 1] < h.keys[child] {
             child += 1
         }
-        if h.keys[child] >= key { break }
         h.keys[i] = h.keys[child]
         h.values[i] = h.values[child]
         i = child
+    }
+    while i > start {
+        let up = (i - 1) / 2
+        if h.keys[up] < key { break }
+        h.keys[i] = h.keys[up]
+        h.values[i] = h.values[up]
+        i = up
     }
     h.keys[i] = key
     h.values[i] = value
