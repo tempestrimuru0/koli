@@ -1,0 +1,179 @@
+// `for x in split/fields`: i pezzi, le vite, le uscite dal ciclo.
+fn walk(s: str, sep: str) {
+    var line = ""
+    for i, x in split(s, sep) {
+        line += to_str(i) + "[" + x + "]"
+    }
+    print(line)
+}
+
+fn words(s: str) {
+    var line = ""
+    for i, x in fields(s) {
+        line += to_str(i) + "[" + x + "]"
+    }
+    print(line, ".")
+}
+
+fn repeat(s: str, n: i64) -> str {
+    var out = ""
+    for i in 0..n {
+        out += s
+    }
+    return out
+}
+
+fn first_over(s: str, n: i64) -> str {
+    for x in split(s, ",") {
+        if len(x) > n { return x }
+    }
+    return "-"
+}
+
+fn first_word(s: str, n: i64) -> str {
+    for x in fields(s) {
+        if len(x) > n { return x }
+    }
+    return "-"
+}
+
+fn pick(k: i64) -> str? {
+    if k == 0 { return none }
+    return ";" + ""
+}
+
+fn count(s: str, k: i64) -> i64? {
+    var n = 0
+    for x in split(s + "!", try pick(k)) {
+        n += len(x)
+    }
+    return n
+}
+
+fn sum(s: str) -> i64? {
+    var n = 0
+    for x in split(s, ",") {
+        n += try parse_i64(x)
+    }
+    return n
+}
+
+fn main() {
+    walk("a,b,c", ",")
+    walk(",a,,b,", ",")
+    walk("", ",")
+    walk(",", ",")
+    walk("abc", "abc")
+    walk("ab", "abc")
+    walk("aaaaa", "aa")
+    walk("one--two----three", "--")
+    walk("fifteen bytes!!|sixteen bytes!!!|a much longer piece than the others|z", "|")
+    words("")
+    words("   ")
+    words("a")
+    words(" \t\r\n a  bb\n")
+    words("1 2 3 4 5 6 7 8")
+    words("1 2 3 4 5 6 7 8 9")
+    words("short seventeen-bytes!! a-field-that-is-longer-than-that")
+
+    // Separatore lungo e sovrapposto.
+    let sep = repeat("a", 70)
+    var lens = ""
+    for x in split(repeat("a", 150) + "b", sep) {
+        lens += to_str(len(x)) + " "
+    }
+    print(lens)
+
+    // `s` cambia nel corpo: i pezzi restano quelli di partenza.
+    var s = "first-piece-is-long," + "second,third-piece-is-longer-still"
+    for x in split(s, ",") {
+        s += ",more"
+        print(x)
+    }
+    print(s)
+    var sp = "," + ""
+    for x in split("k,v", sp) {
+        sp = sp + "-"
+        print(x, sp)
+    }
+    var t = "alpha beta " + "gamma-gamma-gamma-gamma"
+    for x in fields(t) {
+        t = "gone"
+        print(x, " ", t)
+    }
+
+    // `x` conservato, preso in prestito, restituito.
+    var keep: [str] = []
+    for x in split("kept piece number one,two,kept piece number three!", ",") {
+        push(mut keep, x)
+        let y = x
+        print(y, " ", len(x))
+    }
+    for x in fields("kept-field-number-one kept-field-number-two-x") {
+        push(mut keep, x)
+    }
+    for k in keep {
+        print("= ", k)
+    }
+    var last = ""
+    for x in split("overwritten piece one;overwritten piece number two", ";") {
+        last = x
+    }
+    print(last)
+    print(first_over("ab,abcd,a piece that is rather long,z", 3))
+    print(first_over("ab,abcd,a piece that is rather long,z", 5))
+    print(first_over("ab", 5))
+    print(first_word("ab a-word-that-is-rather-long z", 5))
+    print(first_word("", 5))
+
+    // `continue`, `break`, indice.
+    for i, x in split("0,skip,2,stop,4", ",") {
+        if x == "skip" { continue }
+        if x == "stop" { break }
+        print(i, ":", x)
+    }
+    for i, x in fields("0 skip 2 stop 4") {
+        if x == "skip" { continue }
+        if x == "stop" { break }
+        print(i, ":", x)
+    }
+    print(count("ab;cde", 1) else -1)
+    print(count("ab;cde", 0) else -1)
+    print(sum("1,2,3") else -1)
+    print(sum("1,nope,3") else -1)
+
+    // Cicli annidati sul pezzo del ciclo esterno.
+    for x in split("a b,c d;e f,a last group with more words;", ";") {
+        for y in split(x, ",") {
+            var line = "<"
+            for z in fields(y) {
+                line += z + "|"
+            }
+            print(line)
+        }
+    }
+    for _ in split("a,b", ",") {
+        print("tick")
+    }
+
+    // Byte che non sono UTF-8.
+    let raw = chr(200) + "," + chr(255) + chr(0) + " " + chr(128)
+    for x in split(raw, ",") {
+        for b in x {
+            print(b)
+        }
+        print("-")
+    }
+    for x in fields(raw) {
+        print(len(x), " ", x[0])
+    }
+
+    var out = array(4, 0)
+    let shared = "a piece shared by threads,bb," + "ccc"
+    par for i in 0..4, row in mut out by 1 {
+        for x in split(shared, ",") {
+            row[0] += len(x) * (i + 1)
+        }
+    }
+    print(out[0], " ", out[1], " ", out[2], " ", out[3])
+}

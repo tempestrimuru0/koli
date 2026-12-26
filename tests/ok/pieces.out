@@ -1,0 +1,65 @@
+0[a]1[b]2[c]
+0[]1[a]2[]3[b]4[]
+0[]
+0[]1[]
+0[]1[]
+0[ab]
+0[]1[]2[a]
+0[one]1[two]2[]3[three]
+0[fifteen bytes!!]1[sixteen bytes!!!]2[a much longer piece than the others]3[z]
+.
+.
+0[a].
+0[a]1[bb].
+0[1]1[2]2[3]3[4]4[5]5[6]6[7]7[8].
+0[1]1[2]2[3]3[4]4[5]5[6]6[7]7[8]8[9].
+0[short]1[seventeen-bytes!!]2[a-field-that-is-longer-than-that].
+0 0 11 
+first-piece-is-long
+second
+third-piece-is-longer-still
+first-piece-is-long,second,third-piece-is-longer-still,more,more,more
+k,-
+v,--
+alpha gone
+beta gone
+gamma-gamma-gamma-gamma gone
+kept piece number one 21
+two 3
+kept piece number three! 24
+= kept piece number one
+= two
+= kept piece number three!
+= kept-field-number-one
+= kept-field-number-two-x
+overwritten piece number two
+abcd
+a piece that is rather long
+-
+a-word-that-is-rather-long
+-
+0:0
+2:2
+0:0
+2:2
+6
+-1
+6
+-1
+<a|b|
+<c|d|
+<e|f|
+<a|last|group|with|more|words|
+<
+tick
+tick
+200
+-
+255
+0
+32
+128
+-
+4 200
+1 128
+30 60 90 120

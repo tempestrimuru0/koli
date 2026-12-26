@@ -1,0 +1,6 @@
+// T03 3:14
+fn main() {
+    for x in split("a", "") {
+        print(x)
+    }
+}

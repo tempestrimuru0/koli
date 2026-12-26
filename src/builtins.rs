@@ -5,7 +5,9 @@ use std::cell::Cell;
 use std::io::Write;
 
 use crate::runtime::{self, koli_trap, T_BYTE, T_LENGTH, T_PANIC, T_SEPARATOR};
-use crate::strings::{bytes, from_parts, joined, parse_f64, parse_i64, piece, Str};
+use crate::strings::{
+    bytes, from_parts, joined, koli_release, parse_f64, parse_i64, piece, try_retain, Str,
+};
 
 /// Come sono fatti gli elementi di un array, o un valore di `print`.
 pub const I64: i64 = 0;
@@ -384,6 +386,110 @@ pub unsafe extern "C" fn koli_fields(word: i64, tail: i64, len: *mut i64, pos: i
         out.give(from, s.len());
     }
     out.done(len)
+}
+
+/// Il primo campo di `s` da `from` in poi, come inizio e fine.
+fn field_from(s: &[u8], from: usize) -> Option<(usize, usize)> {
+    let start = from + s.get(from..)?.iter().position(|b| !blank(b))?;
+    let end = s[start..]
+        .iter()
+        .position(blank)
+        .map_or(s.len(), |n| start + n);
+    Some((start, end))
+}
+
+/// Lo stato di `for x in split/fields`: un `[str]` con il pezzo corrente (ancora
+/// vuoto), il testo e il separatore, di cui l'array prende un riferimento in più.
+///
+/// # Safety
+/// `s` e `sep` sono stringhe vive.
+unsafe fn walk_start(s: Str, sep: Str, pos: i64) -> *mut u8 {
+    let data = runtime::koli_new(3, std::mem::size_of::<Str>() as i64, pos);
+    if !(try_retain(s, 1) && try_retain(sep, 1)) {
+        runtime::corrupted();
+    }
+    let slots = data.cast::<Str>();
+    slots.write(from_parts(&[], pos));
+    slots.add(1).write(s);
+    slots.add(2).write(sep);
+    data
+}
+
+/// # Safety
+/// Le parole sono di due stringhe vive.
+pub unsafe extern "C" fn koli_split_start(
+    word: i64,
+    tail: i64,
+    sep_word: i64,
+    sep_tail: i64,
+    pos: i64,
+) -> *mut u8 {
+    let sep = Str {
+        word: sep_word,
+        tail: sep_tail,
+    };
+    if bytes(&sep).is_empty() {
+        koli_trap(T_SEPARATOR, pos);
+    }
+    walk_start(Str { word, tail }, sep, pos)
+}
+
+/// # Safety
+/// Le parole sono di una stringa viva.
+pub unsafe extern "C" fn koli_fields_start(word: i64, tail: i64, pos: i64) -> *mut u8 {
+    walk_start(Str { word, tail }, from_parts(&[], pos), pos)
+}
+
+/// Il pezzo `all[from..to]` al posto di quello nel primo posto.
+///
+/// # Safety
+/// `slot` è il primo posto di `walk_start`.
+unsafe fn walk_give(slot: *mut Str, all: &[u8], from: usize, to: usize, pos: i64) {
+    let part = piece(all, from, to, pos);
+    let old = slot.replace(part);
+    koli_release(old.word, old.tail);
+}
+
+/// Il prossimo pezzo di `split` dal cursore: va nel primo posto. Ritorna il
+/// cursore successivo, che dopo l'ultimo pezzo vale `len + 1`; -1 se è finito.
+///
+/// # Safety
+/// `data` viene da `koli_split_start`.
+pub unsafe extern "C" fn koli_split_next(data: *mut u8, cursor: i64, pos: i64) -> i64 {
+    let slots = data.cast::<Str>();
+    let (s, sep) = (slots.add(1).read(), slots.add(2).read());
+    let (all, sep) = (bytes(&s), bytes(&sep));
+    let from = cursor as usize;
+    let Some(rest) = all.get(from..) else {
+        return -1;
+    };
+    let mut found = None;
+    each_match(rest, sep, |i| {
+        found = Some(i);
+        false
+    });
+    let (to, next) = match found {
+        Some(i) => (from + i, from + i + sep.len()),
+        None => (all.len(), all.len() + 1),
+    };
+    walk_give(slots, all, from, to, pos);
+    next as i64
+}
+
+/// Come `koli_split_next`, per `fields`.
+///
+/// # Safety
+/// `data` viene da `koli_fields_start`.
+pub unsafe extern "C" fn koli_fields_next(data: *mut u8, cursor: i64, pos: i64) -> i64 {
+    let slots = data.cast::<Str>();
+    let s = slots.add(1).read();
+    let all = bytes(&s);
+    let Some((from, to)) = field_from(all, cursor as usize) else {
+        return -1;
+    };
+    walk_give(slots, all, from, to, pos);
+    // Anche dopo l'ultimo campo il cursore resta entro `len + 1`.
+    to as i64 + 1
 }
 
 /// `s` senza spazi, tab, `\r` e a capo in testa e in coda.

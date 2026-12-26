@@ -63,6 +63,15 @@ impl<'a> Gen<'a, '_> {
     pub(super) fn for_each(&mut self, each: &'a TForEach) {
         let source = each.source;
         let ty = self.f.locals[source];
+        // `for x in split/fields` nuovo: un pezzo per volta, senza l'elenco.
+        if let Some(init) = &each.init {
+            if let TKind::Builtin(b @ (Builtin::Split | Builtin::Fields), args) = &init.kind {
+                if self.shared.opt && each.owns {
+                    let split = matches!(b, Builtin::Split);
+                    return self.for_pieces(each, args, split, init.pos);
+                }
+            }
+        }
         // Un array o un testo nuovo è del ciclo: si libera dopo, anche con `break`.
         // `return` lo libera con gli altri, `continue` no. Un posto si presta.
         if let Some(init) = &each.init {
@@ -134,6 +143,71 @@ impl<'a> Gen<'a, '_> {
             self.free(source);
             self.owned.pop();
         }
+    }
+
+    /// La sorgente è uno stato di tre `str` (pezzo corrente, testo, separatore),
+    /// liberato come l'array che sostituisce; `x` è il primo posto, in prestito.
+    fn for_pieces(&mut self, each: &'a TForEach, args: &[TExpr], split: bool, pos: u32) {
+        let source = each.source;
+        let mark = self.temps.len();
+        let s = self.text(&args[0]);
+        let data = if split {
+            let sep = self.text(&args[1]);
+            let pos = self.int(i64::from(pos));
+            self.call(self.rt.split_start, &[s[0], s[1], sep[0], sep[1], pos])[0]
+        } else {
+            let pos = self.int(i64::from(pos));
+            self.call(self.rt.fields_start, &[s[0], s[1], pos])[0]
+        };
+        let three = self.int(3);
+        self.def_var(source, &[data, three]);
+        self.release_temps(mark);
+        self.owned.push(source);
+        let next = if split {
+            self.rt.split_next
+        } else {
+            self.rt.fields_next
+        };
+        let cursor = self.b.declare_var(types::I64);
+        let i = self.b.declare_var(types::I64);
+        let zero = self.int(0);
+        self.b.def_var(cursor, zero);
+        self.b.def_var(i, zero);
+        let header = self.b.create_block();
+        let inside = self.b.create_block();
+        let step = self.b.create_block();
+        let exit = self.b.create_block();
+        self.jump(header);
+        self.b.switch_to_block(header);
+        let data = self.use_var(source)[0];
+        let cur = self.b.use_var(cursor);
+        let pos = self.int(i64::from(pos));
+        let after = self.call(next, &[data, cur, pos])[0];
+        let more = self
+            .b
+            .ins()
+            .icmp_imm_s(IntCC::SignedGreaterThanOrEqual, after, 0);
+        self.branch(more, inside, exit);
+        self.b.switch_to_block(inside);
+        self.b.def_var(cursor, after);
+        let cur = self.b.use_var(i);
+        if let Some(index) = each.index {
+            self.def_var(index, &[cur]);
+        }
+        let data = self.use_var(source)[0];
+        let values = self.load_parts(Type::Str, data);
+        self.def_var(each.var, &values);
+        if self.loop_body(&each.body, step, exit) {
+            self.jump(step);
+        }
+        self.b.switch_to_block(step);
+        let cur = self.b.use_var(i);
+        let cur = self.b.ins().iadd_imm_s(cur, 1);
+        self.b.def_var(i, cur);
+        self.jump(header);
+        self.b.switch_to_block(exit);
+        self.free(source);
+        self.owned.pop();
     }
 
     pub(super) fn fields(&mut self, args: &[TExpr], pos: u32) -> Vec<Value> {

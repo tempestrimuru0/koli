@@ -1608,7 +1608,7 @@ impl Gen {
                 );
                 self.line("}");
             }
-            // `for x in` su stringhe: i byte, o le parti di `split`.
+            // `for x in` su stringhe: i byte, o i pezzi di `split` e `fields`.
             3 => {
                 let x = self.name("e");
                 let c = self.name("v");
@@ -1619,8 +1619,22 @@ impl Gen {
                     self.line(format!("if {x} == 'a' {{\ncontinue\n}}"));
                     self.line(format!("{c} += {x} - '0'"));
                 } else {
+                    // Il pezzo conservato oltre il giro, e testi oltre i 15 byte.
+                    let kept = self.name("z");
+                    let ix = self.name("li");
+                    self.line(format!("var {kept} = \"\""));
+                    let long = ["", " + \" a-piece-longer-than-fifteen-bytes a\""]
+                        [self.rng.below(2) as usize];
                     let sep = ["a", " ", "-", "\\n", "bc"][self.rng.below(5) as usize];
-                    self.line(format!("for {x} in split({text}, \"{sep}\") {{"));
+                    let source = if self.rng.chance(35) {
+                        format!("fields({text}{long})")
+                    } else {
+                        format!("split({text}{long}, \"{sep}\")")
+                    };
+                    self.line(format!("for {ix}, {x} in {source} {{"));
+                    self.line(format!(
+                        "if {ix} % 3 != 1 {{\n{kept} = {x}\n}}\n{c} += len({kept}) + {ix}"
+                    ));
                     self.line(format!(
                         "{c} += len({x}) * 100 + (parse_i64({x}) else 7) % 1000"
                     ));

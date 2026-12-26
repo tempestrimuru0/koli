@@ -1,0 +1,8 @@
+// T03 5:18
+fn main() {
+    var total = 0
+    for x in fields("first-field-that-is-long b") {
+        total += x[5]
+    }
+    print(total)
+}

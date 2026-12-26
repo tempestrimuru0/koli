@@ -821,6 +821,7 @@ fn differential() {
         ("caratteri", "'a'", 30),
         ("print con più valori", "print(\"m\", ", 20),
         ("split", "split(", 30),
+        ("pezzi di `fields` in un ciclo", " in fields(", 8),
         ("sort", "sort(mut ", 20),
         ("swap", "swap(mut ", 20),
         ("index_of", "index_of(", 20),
