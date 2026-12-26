@@ -171,6 +171,26 @@ pub unsafe fn try_release(s: Str) -> bool {
     true
 }
 
+/// Riscrive `part` nel blocco di `s`, se il blocco è solo suo e ci sta: la capacità
+/// resta. Non in modalità di verifica, né per una `part` che sta nelle parole.
+///
+/// # Safety
+/// `s` è posseduta dal chiamante e `part` non sta nel suo blocco.
+pub unsafe fn try_rewrite(s: &mut Str, part: &[u8]) -> bool {
+    if s.is_small() || part.len() <= SMALL || runtime::checking() {
+        return false;
+    }
+    let block = s.block();
+    // Uno esclude anche i letterali. `Acquire` come in `try_release`.
+    if (*block).count.load(Ordering::Acquire) != 1 || part.len() > (*block).capacity as usize {
+        return false;
+    }
+    (*block).len = 0;
+    append_part(block, part);
+    *s = Str::long(block);
+    true
+}
+
 /// I byte di una stringa. Quelli di una stringa corta stanno nelle parole stesse:
 /// per questo si passa un riferimento, e il risultato vive quanto lei.
 ///

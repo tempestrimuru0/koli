@@ -895,7 +895,16 @@ fn differential() {
         let modes: [&[&str]; 2] = [&["--check-memory", "--threads", "2"], &["--threads", "1"]];
         for mode in modes {
             let got = plain(mode);
-            if got != normal {
+            // La verifica della memoria non riscrive i pezzi: può allocare di più,
+            // mai più di `--no-opt`.
+            let same = if mode.contains(&"--check-memory") {
+                (got.0, &got.1) == (normal.0, &normal.1)
+                    && agrees(&normal.2, &got.2)
+                    && agrees(&got.2, &want.2)
+            } else {
+                got == normal
+            };
+            if !same {
                 return Err(format!("{mode:?}: {got:?} diverso da {normal:?}"));
             }
         }
@@ -1149,6 +1158,43 @@ fn string_allocations() {
         let n = allocs("compound.koli", compound, mode);
         assert!(n < 100, "{n} allocazioni, {mode:?}");
     }
+}
+
+/// `for x in split/fields` riscrive il blocco del pezzo se nessuno l'ha tenuto.
+#[test]
+fn pieces_reuse_the_block() {
+    let src = "fn main() {
+    var s = \"\"
+    for i in 0..1000 {
+        s += \"a-piece-longer-than-fifteen-bytes-\" + to_str(i % 10) + \" \"
+    }
+    var keep: [str] = []
+    var n = 0
+    for x in split(s, \" \") {
+        n += len(x)
+    }
+    for i, x in fields(s) {
+        if i % 100 == 0 { push(mut keep, x) }
+        n += len(x)
+    }
+    print(n, \" \", len(keep), \" \", keep[0], \" \", keep[9])
+}
+";
+    let mut allocs = Vec::new();
+    for mode in MODES {
+        let o = program("reuse.koli", src, b"", mode);
+        let want =
+            "70000 10 a-piece-longer-than-fifteen-bytes-0 a-piece-longer-than-fifteen-bytes-0\n";
+        assert_eq!(text(&o.stdout), want, "{mode:?}");
+        let (n, rest) = split_allocs(text(&o.stderr).trim());
+        assert!(rest.contains(" live=0"), "{mode:?}: {rest}");
+        allocs.push(n);
+    }
+    let [fast, slow, checked] = allocs[..] else {
+        unreachable!("tre modalità")
+    };
+    assert!(fast < 100 && slow > 2000, "{fast} e {slow} allocazioni");
+    assert!(checked <= slow, "{checked} e {slow} allocazioni");
 }
 
 /// `words` è il programma di M4b: stesso risultato in tutte le modalità.

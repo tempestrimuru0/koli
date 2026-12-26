@@ -6,7 +6,8 @@ use std::io::Write;
 
 use crate::runtime::{self, koli_trap, T_BYTE, T_LENGTH, T_PANIC, T_SEPARATOR};
 use crate::strings::{
-    bytes, from_parts, joined, koli_release, parse_f64, parse_i64, piece, try_retain, Str,
+    bytes, from_parts, joined, koli_release, parse_f64, parse_i64, piece, try_retain, try_rewrite,
+    Str,
 };
 
 /// Come sono fatti gli elementi di un array, o un valore di `print`.
@@ -445,6 +446,9 @@ pub unsafe extern "C" fn koli_fields_start(word: i64, tail: i64, pos: i64) -> *m
 /// # Safety
 /// `slot` è il primo posto di `walk_start`.
 unsafe fn walk_give(slot: *mut Str, all: &[u8], from: usize, to: usize, pos: i64) {
+    if try_rewrite(&mut *slot, &all[from..to]) {
+        return;
+    }
     let part = piece(all, from, to, pos);
     let old = slot.replace(part);
     koli_release(old.word, old.tail);
