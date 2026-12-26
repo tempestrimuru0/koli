@@ -405,6 +405,7 @@ The traps are `T01` overflow, `T02` division by zero, `T03` index, `slice`, `pop
 - Prefer one flat array to an array of arrays when the rows have the same length: `g[y * w + x]`.
 - Pass arrays as parameters: it costs nothing. Copy only what you keep.
 - Pieces of text up to 15 bytes never allocate memory.
+- `for x in split(s, sep)` and `for w in fields(s)` read one piece at a time and never build the array: write them directly in the `for`.
 - Build a long text with `s = s + piece`, also one character at a time: it grows in place.
 - Loops over `0..n` with simple indexes run without bounds or overflow checks: the compiler proves them once, before the loop.
 - Work with numbers that are never negative when you can: `%` and `/` are then cheaper, and more overflow checks disappear.
