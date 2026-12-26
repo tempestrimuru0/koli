@@ -1648,6 +1648,26 @@ impl Gen {
                     }
                 }
                 self.line("}");
+                // `let f = fields(..)`: solo `len` e `f[i]`, o con un uso che la
+                // fa scappare.
+                if self.rng.chance(40) {
+                    let f = self.name("lf");
+                    let more = [
+                        "",
+                        " + \" 1 2 3 4 5 6\"",
+                        " + \" a-field-longer-than-fifteen-bytes\"",
+                    ][self.rng.below(3) as usize];
+                    self.line(format!("let {f} = fields({text}{more})"));
+                    self.line(format!(
+                        "for i{f} in 0..len({f}) {{\n{c} += len({f}[i{f}]) * 10 + (parse_i64({f}[i{f}]) else 3) % 100\n}}"
+                    ));
+                    self.line(format!(
+                        "if len({f}) > 0 {{\n{c} += len({f}[len({f}) - 1])\n}}"
+                    ));
+                    if self.rng.chance(25) {
+                        self.line(format!("{c} += len(join({f}, \",\"))"));
+                    }
+                }
                 s.ints.push(c);
             }
             // Operatori composti su variabili, elementi e campi.

@@ -56,6 +56,8 @@ mod short;
 mod simd;
 #[path = "slice.rs"]
 mod slice;
+#[path = "stacked.rs"]
+mod stacked;
 #[path = "view.rs"]
 mod view;
 
@@ -297,6 +299,8 @@ struct Runtime {
     fields_start: FuncId,
     split_next: FuncId,
     fields_next: FuncId,
+    fields_into: FuncId,
+    fields_free: FuncId,
     trim: FuncId,
     starts_with: FuncId,
     ends_with: FuncId,
@@ -710,6 +714,8 @@ fn bodies(
         fields_start: import("koli_fields_start", &[I, I, I], Some(PTR)),
         split_next: import("koli_split_next", &[PTR, I, I], Some(I)),
         fields_next: import("koli_fields_next", &[PTR, I, I], Some(I)),
+        fields_into: import("koli_fields_into", &[I, I, PTR, PTR, I], Some(PTR)),
+        fields_free: import("koli_fields_free", &[PTR, I, PTR], None),
         trim: import("koli_trim", &[I, I, I, PTR], None),
         starts_with: import("koli_starts_with", &[I; 4], Some(I)),
         ends_with: import("koli_ends_with", &[I; 4], Some(I)),
@@ -1029,6 +1035,9 @@ struct Gen<'a, 'f> {
     set: Option<u32>,
     /// Dove il runtime scrive le `str` che rende: si leggono subito, ne basta uno.
     text_out: Option<ir::StackSlot>,
+    /// Le variabili di `fields` che non scappano e, dette, il loro spazio.
+    stacked: HashSet<usize>,
+    spaces: HashMap<usize, ir::StackSlot>,
     /// Le `str` che i cicli aperti leggono e non cambiano.
     views: HashMap<usize, view::View>,
 }
@@ -1061,6 +1070,11 @@ impl<'a, 'f> Gen<'a, 'f> {
                     .collect()
             })
             .collect();
+        let stacked = if shared.opt {
+            stacked::fields_on_stack(f)
+        } else {
+            HashSet::new()
+        };
         // Un contatore con LLVM può traboccare davvero: un ciclo lo calcola in un colpo.
         let shared_llvm = shared.llvm;
         let counters = if shared.opt && !shared.llvm {
@@ -1102,6 +1116,8 @@ impl<'a, 'f> Gen<'a, 'f> {
             active: Vec::new(),
             set: None,
             text_out: None,
+            stacked,
+            spaces: HashMap::new(),
             views: HashMap::new(),
         }
     }
@@ -1380,7 +1396,12 @@ impl<'a, 'f> Gen<'a, 'f> {
         let mark = self.temps.len();
         match s {
             TStmt::Let(var, value) => {
-                let v = self.take(value);
+                let v = match &value.kind {
+                    TKind::Builtin(Builtin::Fields, args) if self.stacked.contains(var) => {
+                        self.fields_into(*var, args, value.pos)
+                    }
+                    _ => self.take(value),
+                };
                 self.def_var(*var, &v);
                 if self.needs_free(self.f.locals[*var]) {
                     self.owned.push(*var);

@@ -399,6 +399,58 @@ fn field_from(s: &[u8], from: usize) -> Option<(usize, usize)> {
     Some((start, end))
 }
 
+/// Quanti campi stanno nello spazio di `koli_fields_into`.
+const ROOM: usize = 8;
+
+/// `fields` di una variabile che non scappa: i pezzi vanno in `space` se sono al
+/// più `ROOM`, altrimenti in un array come quello di `koli_fields`.
+///
+/// # Safety
+/// La stringa è viva, `space` ha `ROOM` posti, `len` è scrivibile.
+pub unsafe extern "C" fn koli_fields_into(
+    word: i64,
+    tail: i64,
+    space: *mut Str,
+    len: *mut i64,
+    pos: i64,
+) -> *mut u8 {
+    let s = Str { word, tail };
+    let all = bytes(&s);
+    let mut ranges = [(0, 0); ROOM];
+    let (mut count, mut from) = (0, 0);
+    while let Some((start, end)) = field_from(all, from) {
+        if count == ROOM {
+            return koli_fields(word, tail, len, pos);
+        }
+        ranges[count] = (start, end);
+        count += 1;
+        from = end;
+    }
+    for (i, &(start, end)) in ranges[..count].iter().enumerate() {
+        space.add(i).write(piece(all, start, end, pos));
+    }
+    len.write(count as i64);
+    space.cast()
+}
+
+/// Libera ciò che ha dato `koli_fields_into`: le stringhe e, se non sta in
+/// `space`, l'array.
+///
+/// # Safety
+/// `data` e `len` vengono da `koli_fields_into` con lo stesso `space`.
+pub unsafe extern "C" fn koli_fields_free(data: *mut u8, len: i64, space: *mut u8) {
+    if data != space {
+        runtime::verify(data);
+    }
+    for i in 0..len as usize {
+        let s = data.cast::<Str>().add(i).read();
+        koli_release(s.word, s.tail);
+    }
+    if data != space {
+        runtime::free_block(data, std::mem::size_of::<Str>() as i64);
+    }
+}
+
 /// Lo stato di `for x in split/fields`: un `[str]` con il pezzo corrente (ancora
 /// vuoto), il testo e il separatore, di cui l'array prende un riferimento in più.
 ///

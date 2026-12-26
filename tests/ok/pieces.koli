@@ -58,6 +58,104 @@ fn sum(s: str) -> i64? {
     return n
 }
 
+// `let f = fields(s)`: fino a 8 pezzi nella pila, se non scappa.
+fn field_sum(s: str) -> i64 {
+    let f = fields(s)
+    var n = len(f) * 100
+    for i in 0..len(f) {
+        n += len(f[i])
+    }
+    return n
+}
+
+fn pick_field(s: str, k: i64) -> str {
+    let f = fields(s)
+    if k < len(f) { return f[k] }
+    return "-"
+}
+
+fn parsed(s: str) -> i64? {
+    let f = fields(s)
+    var n = 0
+    for i in 0..len(f) {
+        n += try parse_i64(f[i])
+    }
+    return n
+}
+
+fn all_fields(s: str) -> [str] {
+    let f = fields(s)
+    return f
+}
+
+fn count_of(a: [str]) -> i64 {
+    return len(a)
+}
+
+fn local(raw: str) {
+    print(field_sum(""), " ", field_sum("a b c d e f g h"), " ", field_sum("a b c d e f g h i"))
+    print(field_sum("   a-field-longer-than-fifteen-bytes  x "))
+    print(field_sum(repeat("nine-long-field-abc ", 9)))
+    print(pick_field("one two-is-a-rather-long-field", 1))
+    print(pick_field("one", 5))
+    print(parsed("1 2 3") else -1, " ", parsed("1 2 3 4 5 6 7 8 9") else -1)
+    print(parsed("1 nope-that-is-not-a-number") else -1)
+
+    // Un elenco per giro, con `continue` e `break`.
+    var total = 0
+    var held: [str] = []
+    var kept = ""
+    for i in 0..20 {
+        let f = fields(repeat("word-number-sixteen ", i % 11))
+        total += len(f)
+        if len(f) == 0 { continue }
+        if i == 13 { break }
+        kept = f[len(f) - 1]
+        push(mut held, f[0])
+    }
+    print(total, " ", len(held), " ", kept)
+
+    let a = fields("x y")
+    let b = fields(a[1] + " z w")
+    print(len(a), " ", len(b), " ", b[0], " ", a[0][0])
+    for c in b[0] {
+        print(c)
+    }
+
+    // Usi che tengono l'elenco normale.
+    let g = fields("p q")
+    print(join(g, "+"))
+    var h = fields("r s")
+    push(mut h, "t")
+    print(len(h), " ", h[2])
+    let m = fields("u v")
+    let n = m
+    print(len(n))
+    var w = fields("a b")
+    w[0] = "changed"
+    print(w[0], w[1])
+    let q = fields("c d")
+    var copies: [[str]] = []
+    push(mut copies, copy(q))
+    for x in q {
+        print(x)
+    }
+    print(len(all_fields("1 2 3")))
+    let z = fields("1 2 3 4")
+    print(count_of(z))
+
+    let cols = fields("1 2 3 4")
+    var out = array(2, 0)
+    par for i in 0..2, row in mut out by 1 {
+        let f = fields("aa bb cc")
+        row[0] = len(f) + len(cols) + i
+    }
+    print(out[0], " ", out[1])
+
+    let r = fields(raw)
+    print(len(r), " ", len(r[0]), " ", r[1][0])
+}
+
 fn main() {
     walk("a,b,c", ",")
     walk(",a,,b,", ",")
@@ -176,4 +274,5 @@ fn main() {
         }
     }
     print(out[0], " ", out[1], " ", out[2], " ", out[3])
+    local(raw)
 }

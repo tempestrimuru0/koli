@@ -124,6 +124,12 @@ impl<'a> Gen<'a, '_> {
     /// Libera la variabile.
     pub(super) fn free(&mut self, var: usize) {
         let values = self.use_var(var);
+        // Un elenco che può stare nella pila: il runtime guarda dove sta.
+        if let Some(&slot) = self.spaces.get(&var) {
+            let space = self.b.ins().stack_addr(PTR, slot, 0);
+            self.call(self.rt.fields_free, &[values[0], values[1], space]);
+            return;
+        }
         self.release(&values, self.f.locals[var]);
     }
 

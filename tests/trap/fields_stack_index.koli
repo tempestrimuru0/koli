@@ -1,0 +1,5 @@
+// T03 4:11
+fn main() {
+    let f = fields("a second-field-that-is-long")
+    print(f[len(f)])
+}

@@ -222,6 +222,28 @@ impl<'a> Gen<'a, '_> {
         vec![data, len]
     }
 
+    /// `fields` di una variabile che non scappa: lo spazio di `var` è nella pila.
+    pub(super) fn fields_into(&mut self, var: usize, args: &[TExpr], pos: u32) -> Vec<Value> {
+        let [a, b] = self.text(&args[0]);
+        let slot = *self.spaces.entry(var).or_insert_with(|| {
+            let bytes = stacked::ROOM as u32 * 16;
+            self.b.create_sized_stack_slot(StackSlotData::new(
+                StackSlotKind::ExplicitSlot,
+                bytes,
+                3,
+            ))
+        });
+        let space = self.b.ins().stack_addr(PTR, slot, 0);
+        let len = self.slot(1);
+        let pos = self.int(i64::from(pos));
+        let data = self.call(self.rt.fields_into, &[a, b, space, len, pos])[0];
+        let len = self
+            .b
+            .ins()
+            .load(types::I64, MemFlagsData::trusted(), len, 0);
+        vec![data, len]
+    }
+
     pub(super) fn join(&mut self, args: &[TExpr], pos: u32) -> Vec<Value> {
         let a = self.borrow(&args[0]);
         let sep = self.text(&args[1]);

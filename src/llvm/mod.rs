@@ -325,6 +325,20 @@ fn runtime() -> Vec<(
             "",
         ),
         (
+            "koli_fields_into",
+            koli_fields_into as *const u8,
+            "ptr",
+            "i64, i64, ptr, ptr captures(none), i64",
+            "",
+        ),
+        (
+            "koli_fields_free",
+            koli_fields_free as *const u8,
+            "void",
+            "ptr, i64, ptr",
+            "",
+        ),
+        (
             "koli_trim",
             koli_trim as *const u8,
             "void",

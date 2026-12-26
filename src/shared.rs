@@ -116,6 +116,8 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         koli_fields_start,
         koli_split_next,
         koli_fields_next,
+        koli_fields_into,
+        koli_fields_free,
         koli_trim,
         koli_starts_with,
         koli_ends_with,
