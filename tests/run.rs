@@ -225,6 +225,8 @@ fn split_allocs(err: &str) -> (u64, String) {
 
 /// Vero se le statistiche con ottimizzazione concordano con quelle di `--no-opt`.
 /// L'ottimizzazione può solo risparmiare blocchi: `s + slice(...)` non crea la fetta.
+/// Unica eccezione, non per questi confronti: un ciclo su `split(s)` o `fields(s)` che
+/// allunga `s` lo copia una volta.
 fn agrees(fast: &str, slow: &str) -> bool {
     let (fast, slow) = (split_allocs(fast), split_allocs(slow));
     fast.0 <= slow.0 && fast.1 == slow.1
@@ -1196,6 +1198,48 @@ fn pieces_reuse_the_block() {
     };
     assert!(fast < 100 && slow > 2000, "{fast} e {slow} allocazioni");
     assert!(checked <= slow, "{checked} e {slow} allocazioni");
+}
+
+/// Un pezzo corto conservato non si tiene il blocco di quello enorme di prima.
+#[test]
+fn kept_pieces_stay_small() {
+    let src = "fn main() {
+    var big = \"x\"
+    for i in 0..18 { big = big + big }
+    let s = big + \"\\na short line that is kept\"
+    var keep: [str] = []
+    for r in 0..100 {
+        for x in split(s, \"\\n\") {
+            if len(x) < 100 { push(mut keep, x) }
+        }
+    }
+    print(len(keep), \" \", keep[99])
+}
+";
+    let o = program("kept.koli", src, b"", MODES[0]);
+    assert_eq!(text(&o.stdout), "100 a short line that is kept\n");
+    // Ogni giro alloca lo stato, il pezzo enorme e quello corto, che non è un riuso.
+    let (n, _) = split_allocs(text(&o.stderr).trim());
+    assert!(n >= 300, "{n} allocazioni");
+}
+
+/// Il ciclo percorre il testo com'era all'inizio, anche se il corpo lo allunga.
+#[test]
+fn walking_a_text_that_grows() {
+    let src = "fn main() {
+    var s = \"1234567 1234567\"
+    s += \"8\"
+    for x in fields(s) { s += \"!\" + x }
+    for x in split(s, \"!\") { s += \" \" + x }
+    print(s)
+}
+";
+    for mode in MODES {
+        let o = program("grows.koli", src, b"", mode);
+        let want = "1234567 12345678!1234567!12345678 1234567 12345678 1234567 12345678\n";
+        assert_eq!(text(&o.stdout), want, "{mode:?}");
+        assert!(text(&o.stderr).contains(" live=0"), "{mode:?}");
+    }
 }
 
 /// `words` è il programma di M4b: stesso risultato in tutte le modalità.

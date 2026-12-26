@@ -182,7 +182,13 @@ pub unsafe fn try_rewrite(s: &mut Str, part: &[u8]) -> bool {
     }
     let block = s.block();
     // Uno esclude anche i letterali. `Acquire` come in `try_release`.
-    if (*block).count.load(Ordering::Acquire) != 1 || part.len() > (*block).capacity as usize {
+    if (*block).count.load(Ordering::Acquire) != 1 {
+        return false;
+    }
+    // Un blocco molto più grande del pezzo si lascia: chi tiene il pezzo terrebbe
+    // tutta la capacità.
+    let capacity = (*block).capacity as usize;
+    if part.len() > capacity || part.len() < capacity / 4 {
         return false;
     }
     (*block).len = 0;
