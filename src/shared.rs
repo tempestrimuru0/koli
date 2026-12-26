@@ -32,9 +32,11 @@ pub const CODE_SECTION: &[u8; 8] = b".ktext\0\0";
 pub const CONST_SECTION: &[u8; 8] = b".krdata\0";
 pub const DATA_SECTION: &[u8; 8] = b".kdata\0\0";
 
-/// L'intestazione all'inizio di `.krdata`: parole di 8 byte, indirizzi relativi all'immagine.
+/// L'intestazione all'inizio di `.krdata`: parole di 8 byte, indirizzi relativi all'origine
+/// scelta da `koli build`. Aggiungere risorse all'eseguibile (un'icona) può spostare insieme
+/// le tre sezioni: l'origine si ricava da `CONSTANTS`, non dall'inizio dell'immagine.
 pub mod header {
-    pub const MAGIC: u64 = u64::from_le_bytes(*b"koliexe1");
+    pub const MAGIC: u64 = u64::from_le_bytes(*b"koliexe2");
     /// Funzione da chiamare per eseguire il programma.
     pub const ENTRY: usize = 1;
     /// Posti, in `.kdata`, per gli indirizzi delle funzioni del runtime.
@@ -48,7 +50,9 @@ pub mod header {
     /// I descrittori dei tipi, da cui il programma base costruisce la tabella.
     pub const TYPES_AT: usize = 8;
     pub const TYPES_LEN: usize = 9;
-    pub const WORDS: usize = 10;
+    /// L'indirizzo di questa stessa intestazione.
+    pub const CONSTANTS: usize = 10;
+    pub const WORDS: usize = 11;
 }
 
 /// Su Linux codice e costanti non sono sezioni dell'ELF: stanno in coda al programma

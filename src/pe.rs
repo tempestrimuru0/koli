@@ -212,6 +212,7 @@ pub fn place(
         (header::SOURCE_LEN, source.len() as u64),
         (header::TYPES_AT, (const_rva + types_at) as u64),
         (header::TYPES_LEN, object.types.len() as u64),
+        (header::CONSTANTS, const_rva as u64),
     ];
     for (word, value) in words {
         constants[word * 8..word * 8 + 8].copy_from_slice(&value.to_le_bytes());

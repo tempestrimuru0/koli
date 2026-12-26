@@ -22,16 +22,10 @@ use std::process::ExitCode;
 
 use shared::{header, STACK};
 
-/// Il programma caricato: l'origine degli indirizzi e le costanti.
-struct Loaded {
-    base: *const u8,
-    constants: *const u8,
-}
-
 /// Su Windows le sezioni le ha già caricate il sistema.
 #[cfg(windows)]
 mod system {
-    use super::{shared::CONST_SECTION, Loaded};
+    use super::shared::CONST_SECTION;
 
     extern "C" {
         /// Definito dal linker: il primo byte dell'immagine caricata.
@@ -64,12 +58,12 @@ mod system {
             .map(|s| base.add(u32_at(s.add(12))))
     }
 
-    pub fn load() -> Result<Loaded, String> {
+    /// Dove stanno le costanti del programma, che cominciano con l'intestazione.
+    pub fn load() -> Result<*const u8, String> {
         // SAFETY: `__ImageBase` è l'inizio di questa immagine.
         unsafe {
             let base = std::ptr::addr_of!(__ImageBase);
-            let constants = section(base, CONST_SECTION).ok_or("invalid executable")?;
-            Ok(Loaded { base, constants })
+            section(base, CONST_SECTION).ok_or_else(|| "invalid executable".into())
         }
     }
 }
@@ -84,7 +78,7 @@ mod system {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::FileExt;
 
-    use super::{shared::tail, Loaded};
+    use super::shared::tail;
 
     extern "C" {
         fn mmap(
@@ -124,7 +118,8 @@ mod system {
         Ok(got.cast())
     }
 
-    pub fn load() -> Result<Loaded, String> {
+    /// Dove stanno le costanti del programma, che cominciano con l'intestazione.
+    pub fn load() -> Result<*const u8, String> {
         let unreadable = |e| format!("cannot read /proc/self/exe ({e})");
         let invalid = || {
             "invalid executable: the program in it is missing or damaged \
@@ -163,17 +158,14 @@ mod system {
             map(at, slots - constants, READ, flags, fd, payload + constants)?;
             let flags = PRIVATE | FIXED | ANONYMOUS;
             map(base.add(slots), end - slots, READ | WRITE, flags, -1, 0)?;
-            Ok(Loaded {
-                base,
-                constants: at,
-            })
+            Ok(at)
         }
     }
 }
 
 fn main() -> ExitCode {
-    let loaded = match system::load() {
-        Ok(loaded) => loaded,
+    let constants = match system::load() {
+        Ok(constants) => constants,
         Err(e) => {
             eprintln!("koli: {e}");
             return ExitCode::from(1);
@@ -181,14 +173,14 @@ fn main() -> ExitCode {
     };
     // SAFETY: il programma caricato l'ha scritto `koli build`, con il formato di `shared`.
     let entry = unsafe {
-        let base = loaded.base;
-        let found = Some(loaded.constants.cast::<[u64; header::WORDS]>().read())
+        let found = Some(constants.cast::<[u64; header::WORDS]>().read())
             .filter(|h| h[0] == header::MAGIC);
         let symbols = shared::runtime_symbols();
         let Some(h) = found.filter(|h| h[header::SLOT_COUNT] == symbols.len() as u64 + 1) else {
             eprintln!("koli: invalid executable");
             return ExitCode::from(1);
         };
+        let base = constants.sub(h[header::CONSTANTS] as usize);
         let at = |word: usize| base.add(h[word] as usize);
         let text = |word: usize, len: usize| {
             let bytes = std::slice::from_raw_parts(at(word), h[len] as usize);

@@ -548,6 +548,71 @@ fn output_file() {
     clean(&[&dir, &empty]);
 }
 
+/// Aggiunge a un eseguibile una risorsa, come fa chi gli dà un'icona.
+#[cfg(windows)]
+fn add_resource(exe: &Path, bytes: &[u8]) {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn BeginUpdateResourceW(file: *const u16, delete: i32) -> *mut c_void;
+        fn UpdateResourceW(
+            update: *mut c_void,
+            kind: *const u16,
+            name: *const u16,
+            language: u16,
+            data: *const c_void,
+            len: u32,
+        ) -> i32;
+        fn EndUpdateResourceW(update: *mut c_void, discard: i32) -> i32;
+    }
+    let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let len = u32::try_from(bytes.len()).expect("lunghezza");
+    // SAFETY: il percorso finisce con zero, `bytes` è vivo, e 10 (dati grezzi) e 1
+    // sono numeri al posto di nomi, come prevede l'API.
+    unsafe {
+        let update = BeginUpdateResourceW(path.as_ptr(), 0);
+        assert!(!update.is_null(), "{}", std::io::Error::last_os_error());
+        let data = bytes.as_ptr().cast();
+        let number = std::ptr::without_provenance::<u16>;
+        let added = UpdateResourceW(update, number(10), number(1), 0, data, len);
+        assert_ne!(added, 0, "{}", std::io::Error::last_os_error());
+        let ended = EndUpdateResourceW(update, 0);
+        assert_ne!(ended, 0, "{}", std::io::Error::last_os_error());
+    }
+}
+
+/// Windows può mettere le risorse prima delle sezioni di koli, che così si spostano:
+/// il programma deve ritrovare codice, dati, tipi e posizioni dei trap.
+#[cfg(windows)]
+#[test]
+fn an_added_resource_changes_nothing() {
+    let (dir, empty) = (fresh("risorse"), fresh("vuota risorse"));
+    let src = "struct P {\n    name: str, n: [i64]\n}\nfn main() {\n    \
+               var a = [P(name: \"è\" + \"€\", n: [1, 2])]\n    \
+               push(mut a, P(name: \"b\", n: [3]))\n    print(a[0].name, len(a))\n    \
+               print(a[len(read_input()) + 2].n[0])\n}\n";
+    let program = source(&dir, "risorse.koli", src);
+    let llvm = llvm_available().then_some(Engine::Llvm);
+    for engine in [Engine::Fast].into_iter().chain(llvm) {
+        let exe = dir.join("con icona").with_extension(EXE);
+        build(&program, &exe, engine);
+        let run = || deadline(bare(&exe, &empty), b"", "exe");
+        let before = run();
+        assert_eq!(before.status.code(), Some(101), "{}", text(&before.stderr));
+        assert_eq!(text(&before.stdout), "è€2\n");
+        // La seconda volta la sezione delle risorse c'è già, e cresce.
+        for size in [5_000, 300_000] {
+            add_resource(&exe, &vec![7; size]);
+            let after = run();
+            assert_eq!(after.status.code(), Some(101), "{}", text(&after.stderr));
+            assert_eq!(after.stdout, before.stdout);
+            assert_eq!(text(&after.stderr), text(&before.stderr));
+        }
+    }
+    clean(&[&dir, &empty]);
+}
+
 /// Ciò che succede a una destinazione che esiste già: dipende dal sistema.
 #[cfg(windows)]
 fn replaced(dir: &Path, empty: &Path, exe: &Path, [one, waiting]: [&Path; 2], before: &[String]) {
