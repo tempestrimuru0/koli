@@ -44,7 +44,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::builtins::each_match;
 use crate::foreign::{KoliValue, Value, BOOL, I64};
-use crate::runtime;
+use crate::runtime::{self, koli_trap, T_LENGTH};
+use crate::strings::{from_parts, piece, Str};
 
 /// I nomi delle funzioni matematiche; il posto è il numero dell'operazione.
 const MATH: [&str; 16] = [
@@ -262,14 +263,15 @@ fn sleep_ms(a: &[KoliValue]) -> Value {
     Value::Nothing
 }
 
-/// La prossima riga con il suo a capo, o ciò che resta; vuota alla fine. Ciò che il
-/// programma ha stampato esce prima di aspettare altro input, e solo allora: finché le
-/// righe sono già arrivate, leggerle non costa una scrittura ciascuna.
-fn line_of_input() -> std::io::Result<Vec<u8>> {
+/// La prossima riga senza il suo a capo; `None` alla fine o se non si può leggere. Ciò
+/// che il programma ha stampato esce prima di aspettare altro input, e solo allora:
+/// finché le righe sono già arrivate, leggerle non costa una scrittura ciascuna.
+pub fn next_line(pos: i64) -> Option<Str> {
     /// I byte che il lettore di `stdin` ha ancora, senza chiederne al sistema.
     static BUFFERED: AtomicUsize = AtomicUsize::new(0);
     let mut input = std::io::stdin().lock();
-    let mut line = Vec::new();
+    // L'inizio di una riga che non sta tutta fra i byte già arrivati.
+    let mut before = Vec::new();
     loop {
         if BUFFERED.load(Relaxed) == 0 {
             runtime::flush();
@@ -277,34 +279,46 @@ fn line_of_input() -> std::io::Result<Vec<u8>> {
         let ready = match input.fill_buf() {
             Ok(ready) => ready,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
+            Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => koli_trap(T_LENGTH, pos),
+            Err(_) => return None,
         };
-        let end = ready.iter().position(|&b| b == b'\n');
+        let mut end = None;
+        each_match(ready, b"\n", |i| {
+            end = Some(i);
+            false
+        });
         let used = end.map_or(ready.len(), |i| i + 1);
-        line.try_reserve(used)?;
-        line.extend_from_slice(&ready[..used]);
+        let whole = end.filter(|_| before.is_empty()).map(|i| {
+            let line = ready[..i].strip_suffix(b"\r").unwrap_or(&ready[..i]);
+            piece(ready, 0, line.len(), pos)
+        });
+        if whole.is_none() {
+            if before.try_reserve(used).is_err() {
+                koli_trap(T_LENGTH, pos);
+            }
+            before.extend_from_slice(&ready[..used]);
+        }
         BUFFERED.store(ready.len() - used, Relaxed);
         input.consume(used);
+        if whole.is_some() {
+            return whole;
+        }
         if end.is_some() || used == 0 {
-            return Ok(line);
+            break;
         }
     }
+    if before.is_empty() {
+        return None;
+    }
+    let line = match before.strip_suffix(b"\n") {
+        Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
+        None => &before,
+    };
+    Some(from_parts(&[line], pos))
 }
 
 fn read_line(_: &[KoliValue]) -> Value {
-    match line_of_input() {
-        Ok(mut line) if !line.is_empty() => {
-            if line.last() == Some(&b'\n') {
-                line.pop();
-                if line.last() == Some(&b'\r') {
-                    line.pop();
-                }
-            }
-            Value::Str(line)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => Value::TooLarge,
-        _ => Value::None,
-    }
+    Value::Line
 }
 
 fn eprint(a: &[KoliValue]) -> Value {

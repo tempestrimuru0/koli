@@ -10,6 +10,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use crate::diag::LineMap;
+use crate::float;
 use crate::pages;
 
 pub const T_OVERFLOW: i64 = 1;
@@ -683,30 +684,12 @@ pub mod crash {
 
 /// Le cifre di `v` nel fondo di `buffer`.
 pub fn decimal(v: i64, buffer: &mut [u8; 20]) -> &[u8] {
-    let mut at = buffer.len();
-    let mut rest = v.unsigned_abs();
-    loop {
-        at -= 1;
-        buffer[at] = b'0' + (rest % 10) as u8;
-        rest /= 10;
-        if rest == 0 {
-            break;
-        }
-    }
+    let mut at = float::digits(v.unsigned_abs(), buffer, 20);
     if v < 0 {
         at -= 1;
         buffer[at] = b'-';
     }
     &buffer[at..]
-}
-
-/// La forma più corta di `v` che si rilegge uguale, scritta in `buffer`.
-pub fn shortest(v: f64, buffer: &mut [u8; 32]) -> &[u8] {
-    let mut at = &mut buffer[..];
-    // La forma più lunga di un `f64` sta in 24 byte.
-    let _ = write!(at, "{v:?}");
-    let len = 32 - at.len();
-    &buffer[..len]
 }
 
 pub extern "C" fn koli_print_i64(v: i64) {
@@ -715,7 +698,7 @@ pub extern "C" fn koli_print_i64(v: i64) {
 
 /// La forma più corta che si rilegge uguale, sempre con `.` o esponente (o `inf`, `NaN`).
 pub extern "C" fn koli_print_f64(v: f64) {
-    print_line(shortest(v, &mut [0; 32]));
+    print_line(float::shortest(v, &mut [0; 32]));
 }
 
 pub extern "C" fn koli_print_bool(v: i64) {

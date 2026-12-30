@@ -26,7 +26,7 @@ pub struct Ref {
 /// Il codice di un programma, già disposto ma non ancora collocato.
 pub struct Object {
     pub code: Vec<u8>,
-    /// Dati in sola lettura, allineati a 16 nell'eseguibile.
+    /// Dati in sola lettura, allineati a 64 nell'eseguibile.
     pub data: Vec<u8>,
     pub refs: Vec<Ref>,
     /// Riferimenti dentro `data`, con `at` contato dall'inizio dei dati: le tabelle
@@ -164,7 +164,7 @@ pub fn place(
     let file_at = append(&mut constants, 1, file.as_bytes());
     let source_at = append(&mut constants, 1, source.as_bytes());
     let types_at = append(&mut constants, 8, &object.types);
-    let data_at = append(&mut constants, 16, &object.data);
+    let data_at = append(&mut constants, 64, &object.data);
 
     let data_rva = align(const_rva + constants.len(), page);
 

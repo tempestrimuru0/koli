@@ -119,8 +119,8 @@ pub(super) fn object(b: &[u8], types: Vec<u8>) -> Result<Object, String> {
             code.extend_from_slice(bytes);
             Some(place)
         } else if is_data {
-            // `pe` allinea i dati a 16: di più non si può promettere.
-            if alignment > 16 {
+            // `pe` allinea i dati a 64: di più non si può promettere.
+            if alignment > 64 {
                 return Err(format!("LLVM asks for data aligned to {alignment}"));
             }
             data.resize(data.len().next_multiple_of(alignment), 0);

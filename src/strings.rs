@@ -6,6 +6,7 @@
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
+use crate::float;
 use crate::runtime::{self, koli_trap, T_LENGTH, T_SLICE};
 
 /// Il solo conteggio dei valori che non si liberano mai.
@@ -70,6 +71,32 @@ impl Str {
     unsafe fn intact(self) -> bool {
         let block = self.block();
         valid((*block).count.load(Ordering::Relaxed)) && (*block).len as usize == self.len()
+    }
+
+    /// Una stringa corta senza gli spazi in testa e in coda; `blanks` dà un bit per ogni
+    /// spazio. `None` se è lunga.
+    pub fn trimmed(self, blanks: impl Fn(&[u8; 16]) -> u32) -> Option<Str> {
+        if !self.is_small() {
+            return None;
+        }
+        let all = self.words();
+        let kept = !blanks(&all) & ((1 << self.len()) - 1);
+        if kept == 0 {
+            return Some(Str { word: 0, tail: 0 });
+        }
+        let from = kept.trailing_zeros();
+        let len = 32 - kept.leading_zeros() - from;
+        let all = u128::from_le_bytes(all) >> (8 * from) & !(u128::MAX << (8 * len))
+            | (len as u128) << 120;
+        Some(Str {
+            word: all as i64,
+            tail: (all >> 64) as i64,
+        })
+    }
+
+    /// Le due parole come byte: di una stringa corta, il testo e poi zeri.
+    pub fn words(self) -> [u8; 16] {
+        (self.word as u64 as u128 | (self.tail as u64 as u128) << 64).to_le_bytes()
     }
 
     fn block(self) -> *mut Block {
@@ -263,12 +290,19 @@ pub fn from_parts(parts: &[&[u8]], pos: i64) -> Str {
 }
 
 /// La stringa dei byte `all[from..to]`, con `from <= to <= all.len()`. Di una corta,
-/// se dietro c'è ancora testo, bastano una lettura di 16 byte e una maschera.
+/// se il testo ne ha almeno 16, bastano una lettura di 16 byte e una maschera.
 pub fn piece(all: &[u8], from: usize, to: usize, pos: i64) -> Str {
     let len = to - from;
     if len <= SMALL {
-        if let Some(room) = all[from..].first_chunk::<16>() {
-            let kept = u128::from_le_bytes(*room) & !(u128::MAX << (8 * len));
+        // In fondo al testo si leggono i suoi ultimi 16 byte, e si tolgono quelli prima.
+        let room = match (all[from..].first_chunk::<16>(), all.last_chunk::<16>()) {
+            (Some(room), _) => Some(u128::from_le_bytes(*room)),
+            (None, Some(_)) if from == all.len() => Some(0),
+            (None, Some(room)) => Some(u128::from_le_bytes(*room) >> (8 * (from + 16 - all.len()))),
+            (None, None) => None,
+        };
+        if let Some(room) = room {
+            let kept = room & !(u128::MAX << (8 * len));
             let word = kept | (len as u128) << 120;
             return Str {
                 word: word as i64,
@@ -293,11 +327,11 @@ pub unsafe fn joined(items: &[Str], sep: &[u8], pos: i64) -> Str {
             _ => koli_trap(T_LENGTH, pos),
         };
     }
-    let parts = items.iter().enumerate().flat_map(|(i, item)| {
-        let before: &[u8] = if i > 0 { sep } else { b"" };
-        [before, bytes(item)]
-    });
     if total <= SMALL {
+        let parts = items.iter().enumerate().flat_map(|(i, item)| {
+            let before: &[u8] = if i > 0 { sep } else { b"" };
+            [before, bytes(item)]
+        });
         let mut word = [0u8; SMALL];
         let mut len = 0;
         for part in parts {
@@ -307,8 +341,20 @@ pub unsafe fn joined(items: &[Str], sep: &[u8], pos: i64) -> Str {
         return small(&word[..len]);
     }
     let block = new_block(total, pos);
-    for part in parts {
-        append_part(block, part);
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            append_part(block, sep);
+        }
+        let len = (*block).len as usize;
+        if item.is_small() && total - len >= 16 {
+            // Le due parole insieme: i byte di troppo li copre ciò che segue, che c'è
+            // sempre, perché una stringa corta ne ha al più 15.
+            let end = block.cast::<u8>().add(DATA + len);
+            end.cast::<Str>().write_unaligned(*item);
+            (*block).len += item.len() as i64;
+        } else {
+            append_part(block, bytes(item));
+        }
     }
     Str::long(block)
 }
@@ -492,7 +538,7 @@ pub unsafe extern "C" fn koli_to_str_i64(v: i64, pos: i64, out: *mut Str) {
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_f64(v: f64, pos: i64, out: *mut Str) {
-    out.write(from_parts(&[runtime::shortest(v, &mut [0; 32])], pos));
+    out.write(from_parts(&[float::shortest(v, &mut [0; 32])], pos));
 }
 
 /// # Safety
@@ -524,6 +570,18 @@ pub fn parse_i64(s: &[u8]) -> Option<i64> {
     if digits.is_empty() {
         return None;
     }
+    // Fino a 18 cifre non può esserci overflow.
+    if digits.len() <= 18 {
+        let mut v = 0;
+        for &c in digits {
+            let digit = c.wrapping_sub(b'0');
+            if digit > 9 {
+                return None;
+            }
+            v = v * 10 + i64::from(digit);
+        }
+        return Some(if negative { -v } else { v });
+    }
     // Un passo solo, con i negativi: `i64::MIN` ci sta.
     let mut v = 0i64;
     for &c in digits {
@@ -540,8 +598,42 @@ pub fn parse_i64(s: &[u8]) -> Option<i64> {
     }
 }
 
+/// `cifre` o `cifre.cifre`, con `-` facoltativo, quando il conto è esatto: le cifre
+/// fanno un intero fino a 2^53, e una sola divisione per una potenza di dieci esatta
+/// arrotonda una volta sola. `None` dice solo che serve la strada lunga.
+fn short_f64(s: &[u8]) -> Option<f64> {
+    const POWERS: [f64; 16] = [
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+    ];
+    let unsigned = s.strip_prefix(b"-").unwrap_or(s);
+    // Al più 16 caratteri: l'intero sta in 64 bit e l'esponente nella tabella.
+    if unsigned.len() > 16 {
+        return None;
+    }
+    let (mut whole, mut point) = (0u64, None);
+    for (i, &c) in unsigned.iter().enumerate() {
+        let digit = c.wrapping_sub(b'0');
+        if digit <= 9 {
+            whole = whole * 10 + u64::from(digit);
+        } else if c == b'.' && point.is_none() && i > 0 {
+            point = Some(i);
+        } else {
+            return None;
+        }
+    }
+    let fraction = point.map_or(0, |i| unsigned.len() - 1 - i);
+    if unsigned.is_empty() || (point.is_some() && fraction == 0) || whole > 1 << 53 {
+        return None;
+    }
+    let v = whole as f64 / POWERS.get(fraction)?;
+    Some(if s.len() > unsigned.len() { -v } else { v })
+}
+
 /// Ciò che produce `to_str` di un numero, e i letterali koli con `-` facoltativo.
 pub fn parse_f64(s: &[u8]) -> Option<f64> {
+    if let Some(v) = short_f64(s) {
+        return Some(v);
+    }
     let unsigned = s.strip_prefix(b"-").unwrap_or(s);
     let infinite = unsigned == b"inf";
     if !infinite && unsigned != b"NaN" {
@@ -586,24 +678,75 @@ pub unsafe extern "C" fn koli_parse_f64(word: i64, tail: i64, other: f64) -> f64
     parse_f64(bytes(&Str { word, tail })).unwrap_or(other)
 }
 
+/// Quanti byte ha lo standard input se è un file, altrimenti zero: è solo una stima.
+fn input_size() -> usize {
+    #[cfg(unix)]
+    let file = {
+        use std::os::fd::AsFd;
+        std::io::stdin().as_fd().try_clone_to_owned()
+    };
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::io::AsHandle;
+        std::io::stdin().as_handle().try_clone_to_owned()
+    };
+    #[cfg(not(any(unix, windows)))]
+    let file: std::io::Result<std::fs::File> = Err(std::io::ErrorKind::Unsupported.into());
+    file.ok()
+        .and_then(|f| std::fs::File::from(f).metadata().ok())
+        .filter(std::fs::Metadata::is_file)
+        // Un file enorme letto solo in parte non deve chiedere tutta la memoria.
+        .map_or(0, |m| m.len().min(1 << 30) as usize)
+}
+
 /// Tutto lo standard input la prima volta, poi la stringa vuota.
 ///
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_read_input(pos: i64, out: *mut Str) {
     static READ: AtomicBool = AtomicBool::new(false);
-    let mut input = Vec::new();
     // Chi scrive l'input può aspettare ciò che il programma ha già stampato.
     runtime::flush();
-    if !READ.swap(true, Ordering::Relaxed) {
-        if let Err(e) = std::io::stdin().read_to_end(&mut input) {
-            if e.kind() == std::io::ErrorKind::OutOfMemory {
-                koli_trap(T_LENGTH, pos);
+    if READ.swap(true, Ordering::Relaxed) {
+        out.write(from_parts(&[], pos));
+        return;
+    }
+    let mut stdin = std::io::stdin().lock();
+    // Direttamente nel blocco della stringa. Di un file si sa quanto è grande, e il byte
+    // in più fa trovare la fine senza crescere.
+    let mut block = new_block(input_size().saturating_add(1).max(4096), pos);
+    loop {
+        let (len, capacity) = ((*block).len as usize, (*block).capacity as usize);
+        if len == capacity {
+            let larger = new_block(capacity.saturating_mul(2), pos);
+            append_part(larger, bytes(&Str::long(block)));
+            koli_release(block as usize as i64, long_tail(len));
+            block = larger;
+            continue;
+        }
+        let data = block.cast::<u8>().add(DATA + len);
+        // `Read` vuole byte già scritti: si azzera poco per volta.
+        let room = (capacity - len).min(1 << 16);
+        data.write_bytes(0, room);
+        match stdin.read(std::slice::from_raw_parts_mut(data, room)) {
+            Ok(0) => break,
+            Ok(n) => (*block).len += n as i64,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => {
+                (*block).len = 0;
+                break;
             }
-            input.clear();
         }
     }
-    out.write(from_parts(&[&input], pos));
+    let len = (*block).len as usize;
+    let whole = Str::long(block);
+    // Una stringa corta non sta in un blocco, e uno troppo grande si rende.
+    if len <= SMALL || len < (*block).capacity as usize / 2 {
+        out.write(from_parts(&[bytes(&whole)], pos));
+        koli_release(whole.word, whole.tail);
+    } else {
+        out.write(whole);
+    }
 }
 
 /// I byte così come sono, più a capo. Un terminale Windows rifiuta i byte non
@@ -761,6 +904,37 @@ mod tests {
         for bad in ["9223372036854775808", "+1", "1_000", "1.0", "", "-", " 1"] {
             assert_eq!(parse_i64(bad.as_bytes()), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn numbers_are_read_like_rust() {
+        let mut seed = 88_172_645_463_325_252u64;
+        for _ in 0..500_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let digits = (seed >> 8) % 10u64.pow(1 + (seed % 19) as u32);
+            let mut text = digits.to_string();
+            let point = (seed >> 50) as usize % (text.len() + 1);
+            assert_eq!(parse_i64(text.as_bytes()), text.parse().ok(), "{text}");
+            if point > 0 && point < text.len() {
+                text.insert(point, '.');
+            }
+            for text in [format!("-{text}"), format!("0{text}"), text] {
+                let want = text.parse().map(f64::to_bits).ok();
+                let got = parse_f64(text.as_bytes()).map(f64::to_bits);
+                assert_eq!(got, want, "{text}");
+            }
+        }
+        for bad in [
+            "", "-", ".", "1.", ".5", "-.5", "1..2", "1.2.3", " 1", "1 ", "+1", "--1",
+        ] {
+            assert_eq!(parse_f64(bad.as_bytes()), None, "{bad:?}");
+        }
+        assert_eq!(
+            parse_f64(b"-0").map(f64::to_bits),
+            Some((-0.0f64).to_bits())
+        );
     }
 
     #[test]

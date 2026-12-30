@@ -6,6 +6,7 @@ mod codegen;
 mod crates;
 mod diag;
 mod elfexe;
+mod float;
 mod foreign;
 mod heap;
 mod image;

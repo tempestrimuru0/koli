@@ -9,6 +9,7 @@
 
 mod builtins;
 mod diag;
+mod float;
 mod foreign;
 mod heap;
 mod native;

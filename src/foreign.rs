@@ -41,6 +41,8 @@ pub enum Value {
     /// `i64`, `f64` (i suoi bit) o `bool`.
     Word(i64, u64),
     Str(Vec<u8>),
+    /// La prossima riga dell'input, che si legge scrivendola già al suo posto.
+    Line,
     /// `[i64]` o `[f64]`.
     Words(i64, Vec<u64>),
     Strs(Vec<Vec<u8>>),
@@ -412,7 +414,12 @@ unsafe fn store(value: Value, out: *mut i64, pos: i64) {
             out.write(data as i64);
             out.add(1).write(len);
         }
-        Value::Nothing | Value::None | Value::Fail(_) | Value::Panic(_) | Value::TooLarge => {}
+        Value::Nothing
+        | Value::Line
+        | Value::None
+        | Value::Fail(_)
+        | Value::Panic(_)
+        | Value::TooLarge => {}
     }
 }
 
@@ -438,7 +445,7 @@ unsafe fn write(f: &Resolved, value: Value, out: *mut i64, pos: i64) {
     let tag = match &value {
         Value::Nothing => NOTHING,
         Value::Word(tag, _) | Value::Words(tag, _) => *tag,
-        Value::Str(_) => STR,
+        Value::Str(_) | Value::Line => STR,
         Value::Strs(_) => STRS,
         Value::None => NONE,
         Value::Fail(_) => FAIL,
@@ -451,6 +458,12 @@ unsafe fn write(f: &Resolved, value: Value, out: *mut i64, pos: i64) {
             stop(format!("`{}`: {text}", f.name), pos)
         }
         (Value::None, Some(b'?')) => {}
+        (Value::Line, Some(b'?')) => {
+            if let Some(line) = native::next_line(pos) {
+                out.write(1);
+                out.add(1).cast::<Str>().write(line);
+            }
+        }
         (Value::Fail(text), Some(b'!')) => {
             out.add(1).cast::<Str>().write(from_parts(&[&text], pos));
         }

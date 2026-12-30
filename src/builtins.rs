@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::io::Write;
 
+use crate::float;
 use crate::runtime::{self, koli_trap, T_BYTE, T_LENGTH, T_PANIC, T_SEPARATOR};
 use crate::strings::{
     bytes, from_parts, joined, koli_release, parse_f64, parse_i64, piece, try_retain, try_rewrite,
@@ -32,21 +33,42 @@ fn zeros(x: u64) -> u64 {
     !(((x & LOW) + LOW) | x | LOW)
 }
 
+/// Un bit per ognuno dei 16 byte, a uno se è uguale a un byte di `any`.
+#[inline]
+fn mask<const N: usize>(chunk: &[u8; 16], any: [u8; N]) -> u32 {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: SSE2 c'è in ogni x86-64, e `chunk` ha 16 byte.
+    unsafe {
+        use std::arch::x86_64::*;
+        let bytes = _mm_loadu_si128(chunk.as_ptr().cast());
+        let mut found = _mm_setzero_si128();
+        for b in any {
+            let equal = _mm_cmpeq_epi8(bytes, _mm_set1_epi8(b as i8));
+            found = _mm_or_si128(found, equal);
+        }
+        _mm_movemask_epi8(found) as u32
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    chunk
+        .iter()
+        .enumerate()
+        .fold(0, |m, (i, b)| m | u32::from(any.contains(b)) << i)
+}
+
 /// Chiama `f` con la posizione di ogni byte uguale a `b`, da sinistra, finché `f` rende
-/// vero. Otto byte per volta.
+/// vero. Sedici byte per volta.
 fn each_byte(s: &[u8], b: u8, mut f: impl FnMut(usize) -> bool) {
-    let want = spread(b);
-    let (words, rest) = s.as_chunks::<8>();
-    for (i, word) in words.iter().enumerate() {
-        let mut found = zeros(u64::from_le_bytes(*word) ^ want);
+    let (chunks, rest) = s.as_chunks::<16>();
+    for (i, chunk) in chunks.iter().enumerate() {
+        let mut found = mask(chunk, [b]);
         while found != 0 {
-            if !f(8 * i + found.trailing_zeros() as usize / 8) {
+            if !f(16 * i + found.trailing_zeros() as usize) {
                 return;
             }
             found &= found - 1;
         }
     }
-    let done = 8 * words.len();
+    let done = 16 * chunks.len();
     for (i, &x) in rest.iter().enumerate() {
         if x == b && !f(done + i) {
             return;
@@ -319,10 +341,7 @@ pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
         // Scrivere in un `Vec` non fallisce.
         let _ = match kind {
             I64 => line.write_all(runtime::decimal(value, &mut [0; 20])),
-            F64 => line.write_all(runtime::shortest(
-                f64::from_bits(value as u64),
-                &mut [0; 32],
-            )),
+            F64 => line.write_all(float::shortest(f64::from_bits(value as u64), &mut [0; 32])),
             BOOL => write!(line, "{}", value != 0),
             _ => {
                 let text = Str { word: value, tail };
@@ -356,8 +375,39 @@ pub unsafe extern "C" fn koli_is_f64(word: i64, tail: i64) -> i64 {
 }
 
 /// I byte che `fields` e `trim` considerano spazio.
+const BLANKS: [u8; 4] = [b' ', b'\t', b'\r', b'\n'];
+
 fn blank(b: &u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\r' | b'\n')
+    BLANKS.contains(b)
+}
+
+/// Il primo posto di `s` da `at` in poi con uno spazio, o senza se `wanted` è falso;
+/// `s.len()` se non c'è.
+fn seek(s: &[u8], mut at: usize, wanted: bool) -> usize {
+    let found = |chunk| mask(chunk, BLANKS) ^ if wanted { 0 } else { 0xffff };
+    while let Some(chunk) = s.get(at..).and_then(<[u8]>::first_chunk) {
+        let here = found(chunk);
+        if here != 0 {
+            return at + here.trailing_zeros() as usize;
+        }
+        at += 16;
+    }
+    let rest = s.get(at..).unwrap_or(&[]);
+    match s.last_chunk() {
+        // Gli ultimi 16 byte, senza quelli prima di `at`.
+        Some(chunk) if !rest.is_empty() => {
+            let here = found(chunk) >> (16 - rest.len());
+            if here == 0 {
+                s.len()
+            } else {
+                at + here.trailing_zeros() as usize
+            }
+        }
+        _ => rest
+            .iter()
+            .position(|b| blank(b) == wanted)
+            .map_or(s.len(), |i| at + i),
+    }
 }
 
 /// I pezzi di `s` separati da spazi, tab e `\r`, senza pezzi vuoti.
@@ -391,12 +441,8 @@ pub unsafe extern "C" fn koli_fields(word: i64, tail: i64, len: *mut i64, pos: i
 
 /// Il primo campo di `s` da `from` in poi, come inizio e fine.
 fn field_from(s: &[u8], from: usize) -> Option<(usize, usize)> {
-    let start = from + s.get(from..)?.iter().position(|b| !blank(b))?;
-    let end = s[start..]
-        .iter()
-        .position(blank)
-        .map_or(s.len(), |n| start + n);
-    Some((start, end))
+    let start = seek(s, from, false);
+    (start < s.len()).then(|| (start, seek(s, start, true)))
 }
 
 /// Quanti campi stanno nello spazio di `koli_fields_into`.
@@ -416,17 +462,39 @@ pub unsafe extern "C" fn koli_fields_into(
 ) -> *mut u8 {
     let s = Str { word, tail };
     let all = bytes(&s);
-    let mut ranges = [(0, 0); ROOM];
-    let (mut count, mut from) = (0, 0);
-    while let Some((start, end)) = field_from(all, from) {
-        if count == ROOM {
-            return koli_fields(word, tail, len, pos);
+    // Gli inizi e le fini dei pezzi, alternati: i posti dove si passa da uno spazio a un
+    // altro byte o viceversa. Fuori dal testo è come se ci fossero spazi.
+    let mut edges = [0; 2 * ROOM];
+    let mut count = 0;
+    let mut inside = 0;
+    for at in (0..all.len()).step_by(16) {
+        let rest = all.len() - at;
+        let blanks = if let Some(chunk) = all[at..].first_chunk() {
+            mask(chunk, BLANKS)
+        } else if let Some(chunk) = all.last_chunk() {
+            mask(chunk, BLANKS) >> (16 - rest) | 0xffff << rest
+        } else {
+            mask(&s.words(), BLANKS) | 0xffff << rest
+        };
+        let text = !blanks & 0xffff;
+        let mut changes = text ^ (text << 1 | inside) & 0xffff;
+        inside = text >> 15;
+        while changes != 0 {
+            let Some(edge) = edges.get_mut(count) else {
+                return koli_fields(word, tail, len, pos);
+            };
+            *edge = at + changes.trailing_zeros() as usize;
+            count += 1;
+            changes &= changes - 1;
         }
-        ranges[count] = (start, end);
-        count += 1;
-        from = end;
     }
-    for (i, &(start, end)) in ranges[..count].iter().enumerate() {
+    if inside == 1 {
+        // L'ultimo pezzo arriva in fondo: il suo inizio c'è, quindi c'è anche il posto.
+        edges[count] = all.len();
+        count += 1;
+    }
+    let count = count / 2;
+    for (i, &[start, end]) in edges.as_chunks::<2>().0[..count].iter().enumerate() {
         space.add(i).write(piece(all, start, end, pos));
     }
     len.write(count as i64);
@@ -554,8 +622,12 @@ pub unsafe extern "C" fn koli_fields_next(data: *mut u8, cursor: i64, pos: i64) 
 /// Le parole sono di una stringa viva, `out` è scrivibile.
 pub unsafe extern "C" fn koli_trim(word: i64, tail: i64, pos: i64, out: *mut Str) {
     let s = Str { word, tail };
+    if let Some(trimmed) = s.trimmed(|chunk| mask(chunk, BLANKS)) {
+        out.write(trimmed);
+        return;
+    }
     let all = bytes(&s);
-    let from = all.iter().position(|b| !blank(b)).unwrap_or(all.len());
+    let from = seek(all, 0, false);
     let to = all.iter().rposition(|b| !blank(b)).map_or(from, |i| i + 1);
     out.write(piece(all, from, to, pos));
 }
@@ -641,10 +713,7 @@ pub unsafe extern "C" fn koli_join(
         let _ = match kind {
             BOOL => write!(text, "{}", data.add(i).read() != 0),
             I64 => text.write_all(runtime::decimal(word(), &mut [0; 20])),
-            _ => text.write_all(runtime::shortest(
-                f64::from_bits(word() as u64),
-                &mut [0; 32],
-            )),
+            _ => text.write_all(float::shortest(f64::from_bits(word() as u64), &mut [0; 32])),
         };
     }
     out.write(from_parts(&[&text], pos));
@@ -762,6 +831,100 @@ mod tests {
                 false
             });
             assert_eq!(first, s.find(&sep), "{s:?} {sep:?}");
+        }
+    }
+
+    #[test]
+    fn short_lists_of_fields_are_the_same() {
+        let mut seed = 3u64;
+        for _ in 0..200_000 {
+            let mut next = || {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (seed >> 40) as usize
+            };
+            let (len, dense) = (next() % 70, 1 + next() % 20);
+            let s: Vec<u8> = (0..len)
+                .map(|_| {
+                    if next() % dense == 0 {
+                        BLANKS[next() % 4]
+                    } else {
+                        [b'a', 0, 0xff][next() % 3]
+                    }
+                })
+                .collect();
+            let owned = from_parts(&[&s], 0);
+            let empty = Str { word: 0, tail: 0 };
+            let mut space = [empty; ROOM];
+            let (mut n, mut m) = (0, 0);
+            // SAFETY: `owned` è viva, e gli elenchi si liberano una volta sola.
+            unsafe {
+                let place = space.as_mut_ptr();
+                let few = koli_fields_into(owned.word, owned.tail, place, &mut n, 0);
+                let all = koli_fields(owned.word, owned.tail, &mut m, 0);
+                assert_eq!(n, m, "{s:?}");
+                assert_eq!(few == place.cast(), n <= ROOM as i64, "{s:?}");
+                for i in 0..n as usize {
+                    let (a, b) = (&*few.cast::<Str>().add(i), &*all.cast::<Str>().add(i));
+                    assert_eq!(bytes(a), bytes(b), "{s:?}");
+                    assert_eq!(a.is_small(), b.is_small());
+                    assert!(!a.is_small() || a == b);
+                }
+                koli_fields_free(few, n, place.cast());
+                koli_fields_free(all, m, std::ptr::null_mut());
+                koli_release(owned.word, owned.tail);
+            }
+        }
+    }
+
+    #[test]
+    fn blanks_are_found_like_rust() {
+        let is_blank = |b: &u8| matches!(b, b' ' | b'\t' | b'\r' | b'\n');
+        let mut seed = 7u64;
+        for _ in 0..200_000 {
+            let mut next = || {
+                seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                (seed >> 40) as usize
+            };
+            let (len, dense) = (next() % 50, 1 + next() % 12);
+            let s: Vec<u8> = (0..len)
+                .map(|_| {
+                    if next() % dense == 0 {
+                        BLANKS[next() % 4]
+                    } else {
+                        [b'a', 0, 0xff, b'!', 0x1f, 0x0b][next() % 6]
+                    }
+                })
+                .collect();
+            for at in 0..=len + 1 {
+                for wanted in [true, false] {
+                    let rest = s.get(at..).unwrap_or(&[]);
+                    let want = rest.iter().position(|b| is_blank(b) == wanted);
+                    let got = seek(&s, at, wanted);
+                    match want {
+                        Some(i) => assert_eq!(got, at + i, "{s:?} {at}"),
+                        None => assert!(got >= s.len(), "{s:?} {at}"),
+                    }
+                }
+            }
+            let owned = from_parts(&[&s], 0);
+            let mut out = Str { word: 0, tail: 0 };
+            // SAFETY: `owned` è viva e `out` scrivibile.
+            unsafe {
+                koli_trim(owned.word, owned.tail, 0, &mut out);
+                let start = s.iter().position(|b| !is_blank(b)).unwrap_or(len);
+                let end = s
+                    .iter()
+                    .rposition(|b| !is_blank(b))
+                    .map_or(start, |i| i + 1);
+                assert_eq!(bytes(&out), &s[start..end]);
+                // Una forma sola per ogni testo.
+                assert_eq!(out.is_small(), end - start <= 15);
+                if out.is_small() {
+                    assert_eq!(out, crate::strings::small(&s[start..end]));
+                }
+                koli_release(out.word, out.tail);
+                koli_release(owned.word, owned.tail);
+            }
         }
     }
 
