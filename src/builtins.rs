@@ -375,7 +375,7 @@ pub unsafe extern "C" fn koli_is_f64(word: i64, tail: i64) -> i64 {
 }
 
 /// I byte che `fields` e `trim` considerano spazio.
-const BLANKS: [u8; 4] = [b' ', b'\t', b'\r', b'\n'];
+const BLANKS: [u8; 4] = *b" \t\r\n";
 
 fn blank(b: &u8) -> bool {
     BLANKS.contains(b)
