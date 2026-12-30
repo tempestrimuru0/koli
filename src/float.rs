@@ -39,6 +39,25 @@ pub fn digits(mut v: u64, buffer: &mut [u8], end: usize) -> usize {
     at
 }
 
+/// Con `|` sedici cifre diventano testo.
+pub const ZEROS: u128 = u128::from_ne_bytes([b'0'; 16]);
+
+/// Le otto cifre di `v`, che non ne ha di più: un byte l'una, la prima nel più basso.
+/// Tre passi, che dividono insieme tutte le parti: per 10^4, per 100 e per 10.
+pub fn eight(v: u64) -> u64 {
+    let fours = (v / 10_000) | ((v % 10_000) << 32);
+    let high = (fours * 10_486) >> 20 & 0x0000_007f_0000_007f;
+    let twos = high | (fours - 100 * high) << 16;
+    let high = (twos * 103) >> 10 & 0x000f_000f_000f_000f;
+    high | (twos - 10 * high) << 8
+}
+
+/// Le cifre di `v`, che ne ha al più sedici, come `eight`.
+pub fn sixteen(v: u64) -> u128 {
+    const HALF: u64 = 100_000_000;
+    u128::from(eight(v / HALF)) | u128::from(eight(v % HALF)) << 64
+}
+
 /// `floor(log2(10^k))`.
 fn log2_power(k: i32) -> i32 {
     (k * 1_741_647) >> 19
@@ -142,12 +161,66 @@ fn decimal(bits: u64) -> (u64, i32) {
 /// blocchi di misura fissa.
 pub const ROOM: usize = 48;
 
-/// La forma più corta di `v` che si rilegge uguale, scritta in `buffer`: sempre con `.`
-/// o esponente, oppure `inf` e `NaN`.
-pub fn shortest(v: f64, buffer: &mut [u8; ROOM]) -> &[u8] {
+/// Il testo di un numero.
+pub enum Text<'a> {
+    /// I primi byte, al più 16, dal più basso; gli altri sono zeri.
+    Short(u128, usize),
+    Long(&'a [u8]),
+}
+
+impl Text<'_> {
+    /// Come byte. `space` può restare com'è.
+    pub fn bytes<'a>(&'a self, space: &'a mut [u8; 16]) -> &'a [u8] {
+        match self {
+            Text::Short(text, len) => {
+                *space = text.to_le_bytes();
+                &space[..*len]
+            }
+            Text::Long(text) => text,
+        }
+    }
+}
+
+/// Il testo di `d * 10^k`, senza esponente, se sta in 15 byte: con la virgola, e almeno una
+/// cifra prima e una dopo. `d` ha al più otto cifre.
+fn short(d: u64, k: i32) -> Option<(u128, usize)> {
+    let all = eight(d);
+    let skip = all.trailing_zeros() / 8;
+    // Le cifre dalla prima, e quante sono senza gli zeri in fondo.
+    let text = all >> (8 * skip);
+    let count = 8 - text.leading_zeros() as usize / 8;
+    let text = u128::from(text) | ZEROS;
+    // Il valore è 0,`text` * 10^point.
+    let point = 8 - skip as i32 + k;
+    let (text, len) = if point > 0 {
+        let point = point as usize;
+        if point > 13 {
+            return None;
+        }
+        let before = (1 << (8 * point)) - 1;
+        let mark = u128::from(b'.') << (8 * point);
+        (
+            text & before | mark | (text & !before) << 8,
+            (count + 1).max(point + 2),
+        )
+    } else {
+        // `0.` e gli zeri prima delle cifre, al più tre.
+        let zeros = 2 + point.unsigned_abs().min(3);
+        let front = ZEROS & !(0xff << 8) | u128::from(b'.') << 8;
+        (
+            text << (8 * zeros) | front & ((1 << (8 * zeros)) - 1),
+            count + zeros as usize,
+        )
+    };
+    Some((text & u128::MAX >> (8 * (16 - len)), len))
+}
+
+/// La forma più corta di `v` che si rilegge uguale: sempre con `.` o esponente, oppure
+/// `inf` e `NaN`. `buffer` serve se è lunga.
+pub fn shortest(v: f64, buffer: &mut [u8; ROOM]) -> Text<'_> {
     if v.is_nan() {
         buffer[..3].copy_from_slice(b"NaN");
-        return &buffer[..3];
+        return Text::Long(&buffer[..3]);
     }
     buffer[0] = b'-';
     let start = usize::from(v.is_sign_negative());
@@ -155,9 +228,19 @@ pub fn shortest(v: f64, buffer: &mut [u8; ROOM]) -> &[u8] {
     if v == 0.0 || v.is_infinite() {
         let text = if v == 0.0 { b"0.0" } else { b"inf" };
         buffer[start..start + 3].copy_from_slice(text);
-        return &buffer[..start + 3];
+        return Text::Long(&buffer[..start + 3]);
     }
     let (mut d, mut k) = decimal(v.to_bits());
+    let plain = (1e-4..1e16).contains(&v);
+    if plain && d < 100_000_000 {
+        if let Some((text, len)) = short(d, k) {
+            return if start > 0 {
+                Text::Short(text << 8 | u128::from(b'-'), len + 1)
+            } else {
+                Text::Short(text, len)
+            };
+        }
+    }
     // Un `f64` ha al più 17 cifre: gli zeri in fondo sono meno di 32.
     if d % 10 == 0 {
         for (power, zeros) in [(100_000_000, 8), (10_000, 4), (100, 2), (10, 1)] {
@@ -182,7 +265,7 @@ pub fn shortest(v: f64, buffer: &mut [u8; ROOM]) -> &[u8] {
     };
     // Il valore è 0,`text` * 10^point.
     let point = count as i32 + k;
-    let end = if (1e-4..1e16).contains(&v) {
+    let end = if plain {
         if point <= 0 {
             let zeros = -point as usize;
             put(start + 2 + zeros, 0);
@@ -215,7 +298,7 @@ pub fn shortest(v: f64, buffer: &mut [u8; ROOM]) -> &[u8] {
         buffer[at..at + exponent.len()].copy_from_slice(exponent);
         at + exponent.len()
     };
-    &buffer[..end]
+    Text::Long(&buffer[..end])
 }
 
 /// L'esponente della prima di `POWERS`.
@@ -848,8 +931,13 @@ mod tests {
     use super::*;
 
     fn same(v: f64) {
+        let (mut buffer, mut space) = ([0; ROOM], [0; 16]);
+        let text = shortest(v, &mut buffer);
+        if let Text::Short(all, len) = text {
+            assert_eq!(all.to_le_bytes()[len..].iter().max().unwrap_or(&0), &0);
+        }
         assert_eq!(
-            std::str::from_utf8(shortest(v, &mut [0; ROOM])),
+            std::str::from_utf8(text.bytes(&mut space)),
             Ok(format!("{v:?}").as_str()),
             "{:016x}",
             v.to_bits()

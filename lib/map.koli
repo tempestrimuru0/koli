@@ -18,10 +18,15 @@ struct Table {
     seed: i64,
 }
 
+// The key and the value are read together, so they are kept together.
+struct TextEntry {
+    key: str,
+    value: i64,
+}
+
 struct Text {
     table: Table,
-    names: [str],
-    values: [i64],
+    entries: [TextEntry],
 }
 
 struct Int {
@@ -119,7 +124,7 @@ fn pack_table(t: mut Table) {
 
 // An empty map with `str` keys.
 fn text() -> Text {
-    return Text(table: empty_table(), names: [], values: [])
+    return Text(table: empty_table(), entries: [])
 }
 
 // The slot of `key`, or -1.
@@ -128,7 +133,7 @@ fn seek_text(m: Text, key: str, h: i64) -> i64 {
     var i = bit_and(h, mask)
     while m.table.slots[i] != 0 {
         let s = m.table.slots[i]
-        if same_hash(s, h) and m.names[entry_of(s)] == key { return i }
+        if same_hash(s, h) and m.entries[entry_of(s)].key == key { return i }
         i = bit_and(i + 1, mask)
     }
     return -1
@@ -136,8 +141,7 @@ fn seek_text(m: Text, key: str, h: i64) -> i64 {
 
 fn append_text(m: mut Text, key: str, h: i64, value: i64) {
     enter(mut m.table, h)
-    push(mut m.names, key)
-    push(mut m.values, value)
+    push(mut m.entries, TextEntry(key: key, value: value))
 }
 
 // Sets the value of `key`; a key that is already there keeps its position.
@@ -147,7 +151,7 @@ fn set(m: mut Text, key: str, value: i64) {
     if slot < 0 {
         append_text(mut m, key, h, value)
     } else {
-        m.values[entry_of(m.table.slots[slot])] = value
+        m.entries[entry_of(m.table.slots[slot])].value = value
     }
 }
 
@@ -155,7 +159,7 @@ fn set(m: mut Text, key: str, value: i64) {
 fn get(m: Text, key: str) -> i64? {
     let slot = seek_text(m, key, native_hash(key, m.table.seed))
     if slot < 0 { return none }
-    return m.values[entry_of(m.table.slots[slot])]
+    return m.entries[entry_of(m.table.slots[slot])].value
 }
 
 // True if `key` is in the map.
@@ -170,7 +174,7 @@ fn add(m: mut Text, key: str, amount: i64) {
     if slot < 0 {
         append_text(mut m, key, h, amount)
     } else {
-        m.values[entry_of(m.table.slots[slot])] += amount
+        m.entries[entry_of(m.table.slots[slot])].value += amount
     }
 }
 
@@ -180,22 +184,17 @@ fn remove(m: mut Text, key: str) -> bool {
     if slot < 0 { return false }
     let e = entry_of(m.table.slots[slot])
     vacate(mut m.table, slot)
-    m.names[e] = ""
+    m.entries[e].key = ""
     if sparse(m.table) { pack_text(mut m) }
     return true
 }
 
 fn pack_text(m: mut Text) {
-    var names: [str] = []
-    var values: [i64] = []
-    for e, name in m.names {
-        if m.table.live[e] {
-            push(mut names, name)
-            push(mut values, m.values[e])
-        }
+    var entries: [TextEntry] = []
+    for e, entry in m.entries {
+        if m.table.live[e] { push(mut entries, entry) }
     }
-    m.names = names
-    m.values = values
+    m.entries = entries
     pack_table(mut m.table)
 }
 
@@ -207,8 +206,8 @@ fn size(m: Text) -> i64 {
 // The keys in insertion order.
 fn keys(m: Text) -> [str] {
     var out: [str] = []
-    for e, name in m.names {
-        if m.table.live[e] { push(mut out, name) }
+    for e, entry in m.entries {
+        if m.table.live[e] { push(mut out, entry.key) }
     }
     return out
 }

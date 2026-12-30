@@ -76,6 +76,21 @@ pub fn base64_decode(s: &[u8], url: bool, out: &mut Building) -> usize {
     0
 }
 
+/// Chiama `f` con la posizione di ogni `sep`, da 1 a 64 byte, come `each_match` di
+/// `builtins`, 32 posizioni per volta. Dice da dove guardare ancora: tutte quelle prima
+/// sono state viste. Se `f` ha reso falso è la fine del testo. `None` se non ha fatto
+/// niente: il testo è corto, o mancano le istruzioni.
+#[inline]
+pub fn each_match(s: &[u8], sep: &[u8], f: impl FnMut(usize) -> bool) -> Option<usize> {
+    #[cfg(target_arch = "x86_64")]
+    if s.len() >= 128 && is_x86_feature_detected!("avx2") {
+        // SAFETY: le istruzioni ci sono, e `sep` è più corto di `s`.
+        return Some(unsafe { x86::each_match(s, sep, f) });
+    }
+    let _ = (s, sep, f);
+    None
+}
+
 #[cfg(target_arch = "x86_64")]
 mod x86 {
     use std::arch::x86_64::*;
@@ -91,6 +106,53 @@ mod x86 {
     fn bytes(v: __m128i) -> [u8; 16] {
         // SAFETY: stessa misura, e ogni byte è valido.
         unsafe { std::mem::transmute(v) }
+    }
+
+    /// Come `super::each_match`. `sep` non è vuoto, e con 31 byte in più sta in `s`.
+    #[target_feature(enable = "avx2")]
+    pub unsafe fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool) -> usize {
+        let m = sep.len();
+        let (middle, last) = (m / 2, m - 1);
+        // I candidati hanno al loro posto il primo byte, quello di mezzo e l'ultimo.
+        let wanted = [sep[0], sep[middle], sep[last]].map(|b| _mm256_set1_epi8(b as i8));
+        let near = |at: usize| {
+            let equal = |by: usize, b: __m256i| {
+                // SAFETY: chi chiama ha controllato che `at + last + 32` stia nel testo.
+                let bytes = unsafe { _mm256_loadu_si256(s.as_ptr().add(at + by).cast()) };
+                _mm256_cmpeq_epi8(bytes, b)
+            };
+            let first = equal(0, wanted[0]);
+            if m == 1 {
+                return first;
+            }
+            let ends = _mm256_and_si256(first, equal(last, wanted[2]));
+            if m == 2 {
+                return ends;
+            }
+            _mm256_and_si256(ends, equal(middle, wanted[1]))
+        };
+        let mut next = 0;
+        let mut at = 0;
+        while at + last + 64 <= s.len() {
+            let (a, b) = (near(at), near(at + 32));
+            let any = _mm256_or_si256(a, b);
+            if _mm256_testz_si256(any, any) == 0 {
+                let mut found = u64::from(_mm256_movemask_epi8(a) as u32)
+                    | u64::from(_mm256_movemask_epi8(b) as u32) << 32;
+                while found != 0 {
+                    let i = at + found.trailing_zeros() as usize;
+                    if i >= next && (m <= 3 || s[i..i + m] == *sep) {
+                        if !f(i) {
+                            return s.len();
+                        }
+                        next = i + m;
+                    }
+                    found &= found - 1;
+                }
+            }
+            at += 64;
+        }
+        at
     }
 
     #[target_feature(enable = "sha,sse4.1,ssse3")]

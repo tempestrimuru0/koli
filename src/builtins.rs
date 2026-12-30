@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::io::Write;
 
 use crate::float;
+use crate::hardware;
 use crate::runtime::{self, koli_trap, Line, T_BYTE, T_LENGTH, T_PANIC, T_SEPARATOR};
 use crate::sort;
 use crate::strings::{
@@ -43,6 +44,17 @@ fn mask<const N: usize>(chunk: &[u8; 16], any: [u8; N]) -> u32 {
 /// Chiama `f` con la posizione di ogni byte uguale a `b`, da sinistra, finché `f` rende
 /// vero. Sedici byte per volta.
 fn each_byte(s: &[u8], b: u8, mut f: impl FnMut(usize) -> bool) {
+    if let Some(at) = hardware::each_match(s, &[b], &mut f) {
+        // Resta meno di un blocco largo.
+        return each_byte_from(s, at, b, f);
+    }
+    each_byte_from(s, 0, b, f);
+}
+
+/// `each_byte` da `start` in poi.
+fn each_byte_from(all: &[u8], start: usize, b: u8, mut f: impl FnMut(usize) -> bool) {
+    let s = &all[start..];
+    let mut f = |i| f(start + i);
     let (chunks, rest) = s.as_chunks::<16>();
     for (i, chunk) in chunks.iter().enumerate() {
         let mut found = mask(chunk, [b]);
@@ -80,7 +92,12 @@ pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool)
     let (middle, last) = (m / 2, m - 1);
     let starts = s.len() - last;
     let mut next = 0;
-    let mut at = 0;
+    // I blocchi larghi, se il processore li ha; il resto qui sotto, da dove finiscono.
+    let mut give = |i: usize| {
+        next = i + m;
+        f(i)
+    };
+    let mut at = hardware::each_match(s, sep, &mut give).unwrap_or(0);
     while at < starts {
         // L'ultimo giro riguarda anche posizioni già viste: si tolgono.
         let Some(end) = starts.checked_sub(16) else {
@@ -112,6 +129,25 @@ pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool)
             next = i + m;
         }
     }
+}
+
+/// La prima posizione di `sep` in `s`. Un byte solo, come la fine di una riga, è spesso
+/// vicino: si guarda prima lì.
+fn first_match(s: &[u8], sep: &[u8]) -> Option<usize> {
+    if let [b] = *sep {
+        for (i, chunk) in s.as_chunks::<16>().0.iter().take(2).enumerate() {
+            let here = mask(chunk, [b]);
+            if here != 0 {
+                return Some(16 * i + here.trailing_zeros() as usize);
+            }
+        }
+    }
+    let mut found = None;
+    each_match(s, sep, |i| {
+        found = Some(i);
+        false
+    });
+    found
 }
 
 /// Come `each_match`, con Knuth, Morris e Pratt: per i testi cercati lunghi.
@@ -329,10 +365,7 @@ pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
             .iter()
             .all(|&[kind, value, tail]| match kind {
                 I64 => line.put(runtime::decimal(value, &mut [0; 20])),
-                F64 => line.put(float::shortest(
-                    f64::from_bits(value as u64),
-                    &mut [0; float::ROOM],
-                )),
+                F64 => line.put_f64(f64::from_bits(value as u64)),
                 BOOL => line.put(if value != 0 { b"true" } else { b"false" }),
                 _ => line.put(bytes(&Str { word: value, tail })),
             });
@@ -347,10 +380,10 @@ pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
         // Scrivere in un `Vec` non fallisce.
         let _ = match kind {
             I64 => line.write_all(runtime::decimal(value, &mut [0; 20])),
-            F64 => line.write_all(float::shortest(
-                f64::from_bits(value as u64),
-                &mut [0; float::ROOM],
-            )),
+            F64 => line.write_all(
+                float::shortest(f64::from_bits(value as u64), &mut [0; float::ROOM])
+                    .bytes(&mut [0; 16]),
+            ),
             BOOL => write!(line, "{}", value != 0),
             _ => {
                 let text = Str { word: value, tail };
@@ -596,12 +629,7 @@ pub unsafe extern "C" fn koli_split_next(data: *mut u8, cursor: i64, pos: i64) -
     let Some(rest) = all.get(from..) else {
         return -1;
     };
-    let mut found = None;
-    each_match(rest, sep, |i| {
-        found = Some(i);
-        false
-    });
-    let (to, next) = match found {
+    let (to, next) = match first_match(rest, sep) {
         Some(i) => (from + i, from + i + sep.len()),
         None => (all.len(), all.len() + 1),
     };
@@ -722,10 +750,10 @@ pub unsafe extern "C" fn koli_join(
         let _ = match kind {
             BOOL => write!(text, "{}", data.add(i).read() != 0),
             I64 => text.write_all(runtime::decimal(word(), &mut [0; 20])),
-            _ => text.write_all(float::shortest(
-                f64::from_bits(word() as u64),
-                &mut [0; float::ROOM],
-            )),
+            _ => text.write_all(
+                float::shortest(f64::from_bits(word() as u64), &mut [0; float::ROOM])
+                    .bytes(&mut [0; 16]),
+            ),
         };
     }
     out.write(from_parts(&[&text], pos));
@@ -760,12 +788,7 @@ pub unsafe extern "C" fn koli_find(word: i64, tail: i64, sub_word: i64, sub_tail
     if sub.is_empty() {
         return 0;
     }
-    let mut found = -1;
-    each_match(s, sub, |i| {
-        found = i as i64;
-        false
-    });
-    found
+    first_match(s, sub).map_or(-1, |i| i as i64)
 }
 
 /// `panic(testo)`: ferma il programma con T08.
@@ -821,15 +844,22 @@ mod tests {
             x ^= x << 17;
             x % n
         };
-        for round in 0..20_000 {
+        // Anche oltre i 128 byte, da dove si guarda a blocchi larghi.
+        for round in 0..60_000 {
             let letters = 1 + next(3);
             let mut text = |len: u64| -> String {
                 (0..len)
                     .map(|_| char::from(b'a' + next(letters) as u8))
                     .collect()
             };
-            let s = text(round % 90);
-            let sep = text(1 + round % 7);
+            let s = text(round % 401);
+            let sep = text(
+                1 + if round % 5 == 0 {
+                    round % 66
+                } else {
+                    round % 7
+                },
+            );
             let want: Vec<usize> = s.match_indices(&sep).map(|m| m.0).collect();
             let mut got = Vec::new();
             each_match(s.as_bytes(), sep.as_bytes(), |i| {
@@ -843,6 +873,7 @@ mod tests {
                 false
             });
             assert_eq!(first, s.find(&sep), "{s:?} {sep:?}");
+            assert_eq!(first_match(s.as_bytes(), sep.as_bytes()), first);
         }
     }
 

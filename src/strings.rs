@@ -6,7 +6,7 @@
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
-use crate::float;
+use crate::float::{self, Text};
 use crate::runtime::{self, koli_trap, T_LENGTH, T_SLICE};
 
 /// Il solo conteggio dei valori che non si liberano mai.
@@ -92,6 +92,15 @@ impl Str {
             word: all as i64,
             tail: (all >> 64) as i64,
         })
+    }
+
+    /// La stringa corta dei primi `len` byte di `text`, dal più basso; gli altri sono zeri.
+    fn short(text: u128, len: usize) -> Str {
+        let all = text | (len as u128) << 120;
+        Str {
+            word: all as i64,
+            tail: (all >> 64) as i64,
+        }
     }
 
     /// Le due parole come byte: di una stringa corta, il testo e poi zeri.
@@ -408,11 +417,7 @@ pub fn piece(all: &[u8], from: usize, to: usize, pos: i64) -> Str {
         };
         if let Some(room) = room {
             let kept = room & !(u128::MAX << (8 * len));
-            let word = kept | (len as u128) << 120;
-            return Str {
-                word: word as i64,
-                tail: (word >> 64) as i64,
-            };
+            return Str::short(kept, len);
         }
     }
     from_parts(&[&all[from..to]], pos)
@@ -678,24 +683,105 @@ pub unsafe extern "C" fn koli_slice(word: i64, tail: i64, a: i64, b: i64, pos: i
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_i64(v: i64, pos: i64, out: *mut Str) {
-    // Le cifre dall'ultima, senza passare da un testo di Rust.
-    let mut buffer = [0; 20];
-    let from = buffer.len() - runtime::decimal(v, &mut buffer).len();
-    out.write(piece(&buffer, from, buffer.len(), pos));
+    if let Some((text, len)) = runtime::short_decimal(v) {
+        if len <= SMALL {
+            return out.write(Str::short(text, len));
+        }
+    }
+    out.write(from_parts(&[runtime::decimal(v, &mut [0; 20])], pos));
 }
 
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_f64(v: f64, pos: i64, out: *mut Str) {
-    let mut buffer = [0; float::ROOM];
-    let len = float::shortest(v, &mut buffer).len();
-    out.write(piece(&buffer, 0, len, pos));
+    out.write(match float::shortest(v, &mut [0; float::ROOM]) {
+        Text::Short(text, len) if len <= SMALL => Str::short(text, len),
+        text => from_parts(&[text.bytes(&mut [0; 16])], pos),
+    });
 }
 
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_bool(v: i64, pos: i64, out: *mut Str) {
     out.write(from_parts(&[(v != 0).to_string().as_bytes()], pos));
+}
+
+/// Il numero di otto cifre, un byte l'una, la prima nel più basso: le unisce a coppie, poi
+/// a quattro, poi tutte.
+fn eight(digits: u64) -> u64 {
+    let twos = (digits * 10 + (digits >> 8)) & 0x00ff_00ff_00ff_00ff;
+    let fours = (twos * 100 + (twos >> 16)) & 0x0000_ffff_0000_ffff;
+    (fours * 10_000 + (fours >> 32)) & 0xffff_ffff
+}
+
+impl Str {
+    /// Di una stringa corta il testo, quanti byte ha, e se comincia con `-`, che si toglie.
+    fn unsigned(self) -> (u128, usize, bool) {
+        let all = u128::from_le_bytes(self.words()) & !(0xff << 120);
+        if all as u8 == b'-' {
+            (all >> 8, self.len() - 1, true)
+        } else {
+            (all, self.len(), false)
+        }
+    }
+
+    /// Come `parse_i64` di una stringa corta, con tutte le cifre insieme.
+    fn whole_number(self) -> Option<i64> {
+        let (text, len, negative) = self.unsigned();
+        let v = number(text, len)? as i64;
+        Some(if negative { -v } else { v })
+    }
+
+    /// Come `parse_f64`; `None` dice solo che serve la strada lunga.
+    fn real_number(self) -> Option<f64> {
+        /// Potenze di dieci esatte.
+        const POWERS: [f64; 16] = [
+            1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
+        ];
+        if !self.is_small() {
+            return None;
+        }
+        let (mut text, mut len, negative) = self.unsigned();
+        let mut fraction = 0;
+        // Il bit alto del primo byte uguale a `.`; quelli dopo possono sbagliare.
+        let other = text ^ each(b'.');
+        let points = other.wrapping_sub(each(1)) & !other & each(0x80);
+        if points != 0 {
+            let at = points.trailing_zeros() as usize / 8;
+            if at == 0 || at + 1 >= len {
+                return None;
+            }
+            // Si toglie il punto; un altro non è una cifra.
+            let before = (1 << (8 * at)) - 1;
+            text = text & before | text >> 8 & !before;
+            fraction = len - 1 - at;
+            len -= 1;
+        }
+        // Meno di 2^53, quindi esatto: arrotonda solo la divisione.
+        let v = number(text, len)? as f64 / POWERS.get(fraction)?;
+        Some(if negative { -v } else { v })
+    }
+}
+
+/// Lo stesso byte in ogni posto.
+const fn each(b: u8) -> u128 {
+    u128::from_ne_bytes([b; 16])
+}
+
+/// Il numero scritto nei primi `len` byte di `text`, al più 15, e poi zeri; `None` se non
+/// sono tutte cifre, o non ce n'è.
+fn number(text: u128, len: usize) -> Option<u64> {
+    if len == 0 {
+        return None;
+    }
+    // L'ultima cifra nel byte più alto; prima della prima, zeri.
+    let shift = 8 * (16 - len as u32);
+    let digits = (text << shift) ^ (each(b'0') << shift);
+    // Un byte sopra 9 arriva al bit alto, da solo o con la somma.
+    if (digits.wrapping_add(each(0x76)) | digits) & each(0x80) != 0 {
+        return None;
+    }
+    Some(eight(digits as u64) * 100_000_000 + eight((digits >> 64) as u64))
 }
 
 /// Cifre con `_` solo tra due cifre; ritorna il resto.
@@ -820,13 +906,21 @@ pub fn parse_f64(s: &[u8]) -> Option<f64> {
 /// # Safety
 /// Le parole sono di una stringa viva.
 pub unsafe extern "C" fn koli_parse_i64(word: i64, tail: i64, other: i64) -> i64 {
-    parse_i64(bytes(&Str { word, tail })).unwrap_or(other)
+    let s = Str { word, tail };
+    if s.is_small() {
+        return s.whole_number().unwrap_or(other);
+    }
+    parse_i64(bytes(&s)).unwrap_or(other)
 }
 
 /// # Safety
 /// Le parole sono di una stringa viva.
 pub unsafe extern "C" fn koli_parse_f64(word: i64, tail: i64, other: f64) -> f64 {
-    parse_f64(bytes(&Str { word, tail })).unwrap_or(other)
+    let s = Str { word, tail };
+    if let Some(v) = s.real_number() {
+        return v;
+    }
+    parse_f64(bytes(&s)).unwrap_or(other)
 }
 
 /// Quanti byte ha lo standard input se è un file, altrimenti zero: è solo una stima.
@@ -1089,6 +1183,82 @@ mod tests {
             parse_f64(b"-0").map(f64::to_bits),
             Some((-0.0f64).to_bits())
         );
+    }
+
+    #[test]
+    fn short_numbers_are_read_like_long_ones() {
+        // Ogni testo fino a cinque byte fatto di questi, e a caso fino a quindici.
+        const SOME: &[u8] = b"-.09_:/e\0\xff";
+        let check = |text: &[u8]| {
+            let s = small(text);
+            assert_eq!(s.whole_number(), parse_i64(text), "{text:?}");
+            if let Some(v) = s.real_number() {
+                let want = parse_f64(text).map(f64::to_bits);
+                assert_eq!(Some(v.to_bits()), want, "{text:?}");
+            } else {
+                assert_eq!(short_f64(text), None, "{text:?}");
+            }
+        };
+        for n in 0..=5u32 {
+            for i in 0..SOME.len().pow(n) {
+                let text: Vec<u8> = (0..n)
+                    .map(|k| SOME[i / SOME.len().pow(k) % SOME.len()])
+                    .collect();
+                check(&text);
+            }
+        }
+        let mut seed = 88_172_645_463_325_252u64;
+        let mut random = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed as usize
+        };
+        for _ in 0..1_000_000 {
+            let mut text: Vec<u8> = (0..1 + random() % SMALL)
+                .map(|_| b'0' + (random() % 10) as u8)
+                .collect();
+            for _ in 0..random() % 3 {
+                let at = random() % text.len();
+                text[at] = b"-..,x"[random() % 5];
+            }
+            check(&text);
+        }
+    }
+
+    #[test]
+    fn whole_numbers_are_written_like_rust() {
+        let check = |v: i64| {
+            let mut out = Str { word: 0, tail: 0 };
+            // SAFETY: `out` è scrivibile, e la stringa è viva fino a `try_release`.
+            unsafe {
+                koli_to_str_i64(v, 0, &mut out);
+                let want = v.to_string();
+                assert_eq!(bytes(&out), want.as_bytes());
+                assert_eq!(out.is_small(), want.len() <= SMALL);
+                assert!(try_release(out));
+                assert_eq!(runtime::decimal(v, &mut [0; 20]), want.as_bytes());
+            }
+        };
+        for v in 0..200_000 {
+            check(v);
+            check(-v);
+        }
+        for power in (0..19).map(|k| 10i64.pow(k)) {
+            for v in [power - 1, power, power + 1, 9 * (power / 10)] {
+                check(v);
+                check(-v);
+            }
+        }
+        let mut seed = 88_172_645_463_325_252u64;
+        for _ in 0..500_000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            check(seed as i64 >> (seed % 64));
+        }
+        check(i64::MIN);
+        check(i64::MAX);
     }
 
     #[test]

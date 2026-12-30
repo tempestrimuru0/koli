@@ -637,6 +637,29 @@ impl Line {
         true
     }
 
+    /// Come `put`, dei primi `len` byte di `text`, al più 16.
+    #[inline]
+    fn put_short(&mut self, text: u128, len: usize) -> bool {
+        if 16 >= OUT_SIZE - self.at {
+            return false;
+        }
+        // SAFETY: come in `put`; ciò che va oltre `len` lo copre il resto della riga.
+        unsafe {
+            let to = PENDING.data.get().cast::<u8>().add(self.at);
+            to.cast::<[u8; 16]>().write(text.to_le_bytes());
+        }
+        self.at += len;
+        true
+    }
+
+    #[inline]
+    pub fn put_f64(&mut self, v: f64) -> bool {
+        match float::shortest(v, &mut [0; float::ROOM]) {
+            float::Text::Short(text, len) => self.put_short(text, len),
+            float::Text::Long(text) => self.put(text),
+        }
+    }
+
     /// L'a capo: da ora la riga può uscire.
     #[inline]
     pub fn end(self) {
@@ -823,6 +846,32 @@ pub mod crash {
     pub fn watch() {}
 }
 
+/// Come `decimal`, ma in un numero solo, dal byte più basso, e quanti byte sono: per
+/// farne una stringa corta. `None` se sono più di 16; oltre il testo ci sono zeri.
+#[inline]
+pub fn short_decimal(v: i64) -> Option<(u128, usize)> {
+    let size = v.unsigned_abs();
+    if size >= 1_000_000_000_000_000 {
+        return None;
+    }
+    // Di zero resta l'ultima cifra.
+    let (text, len) = if size < 100_000_000 {
+        let all = float::eight(size);
+        let skip = (all | 1 << 56).trailing_zeros() / 8;
+        let text = (all | float::ZEROS as u64) >> (8 * skip);
+        (u128::from(text), 8 - skip as usize)
+    } else {
+        let all = float::sixteen(size);
+        let skip = all.trailing_zeros() / 8;
+        ((all | float::ZEROS) >> (8 * skip), 16 - skip as usize)
+    };
+    Some(if v < 0 {
+        (text << 8 | u128::from(b'-'), len + 1)
+    } else {
+        (text, len)
+    })
+}
+
 /// Le cifre di `v` nel fondo di `buffer`.
 pub fn decimal(v: i64, buffer: &mut [u8; 20]) -> &[u8] {
     let mut at = float::digits(v.unsigned_abs(), buffer, 20);
@@ -839,7 +888,13 @@ pub extern "C" fn koli_print_i64(v: i64) {
 
 /// La forma più corta che si rilegge uguale, sempre con `.` o esponente (o `inf`, `NaN`).
 pub extern "C" fn koli_print_f64(v: f64) {
-    print_line(float::shortest(v, &mut [0; float::ROOM]));
+    if let Some(mut line) = Line::start() {
+        if line.put_f64(v) {
+            return line.end();
+        }
+    }
+    let mut buffer = [0; float::ROOM];
+    print_apart(float::shortest(v, &mut buffer).bytes(&mut [0; 16]));
 }
 
 pub extern "C" fn koli_print_bool(v: i64) {

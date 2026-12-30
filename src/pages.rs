@@ -16,10 +16,10 @@ mod small {
 
     /// I blocchi fino a `CLASSES * STEP` byte liberati da un thread restano suoi, in una
     /// lista per misura, e il prossimo della stessa misura li riusa senza `malloc`.
-    /// Ogni lista ha al più `KEEP` blocchi: un thread trattiene al più circa mezzo MB.
+    /// Ogni lista ha al più `KEEP` blocchi: un thread trattiene al più circa 4 MB.
     const STEP: usize = 16;
     const CLASSES: usize = 32;
-    const KEEP: u32 = 64;
+    const KEEP: u32 = 512;
 
     #[derive(Clone, Copy)]
     struct List {
