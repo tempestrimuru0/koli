@@ -388,6 +388,13 @@ fn runtime() -> Vec<(
             "willreturn memory(none)",
         ),
         (
+            "koli_hash",
+            koli_hash as *const u8,
+            "i64",
+            "i64, i64, i64",
+            "",
+        ),
+        (
             "koli_find",
             koli_find as *const u8,
             "i64",

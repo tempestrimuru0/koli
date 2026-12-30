@@ -133,6 +133,7 @@ pub fn runtime_symbols() -> Vec<(&'static str, *const u8)> {
         koli_fail,
         koli_extern,
         koli_math,
+        koli_hash,
         // Chiamate che LLVM introduce da sé nel codice di un eseguibile.
         memcpy,
         memmove,

@@ -17,7 +17,14 @@ const PAIRS: [[u8; 2]; 100] = {
 /// Scrive le cifre di `v` in modo che finiscano a `end`, e ritorna dove cominciano.
 pub fn digits(mut v: u64, buffer: &mut [u8], end: usize) -> usize {
     let mut at = end;
-    while v >= 100 {
+    while v >= 10_000 {
+        let four = (v % 10_000) as u32;
+        v /= 10_000;
+        at -= 4;
+        buffer[at..at + 2].copy_from_slice(&PAIRS[(four / 100) as usize]);
+        buffer[at + 2..at + 4].copy_from_slice(&PAIRS[(four % 100) as usize]);
+    }
+    if v >= 100 {
         at -= 2;
         buffer[at..at + 2].copy_from_slice(&PAIRS[(v % 100) as usize]);
         v /= 100;
@@ -44,6 +51,45 @@ fn round_to_odd(power: u128, v: u64) -> u64 {
     (sum >> 64) as u64 | u64::from(sum as u64 > 1)
 }
 
+/// Il decimale più corto di `c * 2^q` con un prodotto solo, quando i numeri vicini sono
+/// alla stessa distanza dai due lati. `None` se è troppo vicino a un bordo o a una metà
+/// per dirlo con 64 bit di parte frazionaria: decide `decimal`, con i prodotti esatti.
+fn quick(c: u64, q: i32) -> Option<(u64, i32)> {
+    // Con questo `k` fra due numeri vicini passano da 1 a 10 unità di `10^k`, quindi al
+    // più una di `10^(k+1)`: i multipli di quella nell'intervallo sono al più uno.
+    let k = ((q * 1_262_611) >> 22) + 1;
+    let h = q + log2_power(-k) + 1;
+    let power = *POWERS.get(usize::try_from(-k - FIRST).ok()?)?;
+    // `c * 2^q / 10^k`, in 64 bit di parte intera e 64 di frazione. `h` va da -3 a 1, e i
+    // 4 bit in più si tolgono dopo. `power` è arrotondata per eccesso di meno di 1 e `v`
+    // sta in 2^58: l'errore, con ciò che si toglie, è meno di 2 nell'ultimo bit.
+    let v = c << (h + 4);
+    let low = (power & u128::from(u64::MAX)) * u128::from(v);
+    let sum = (power >> 64) * u128::from(v) + (low >> 64);
+    let (whole, part) = ((sum >> 68) as u64, (sum >> 4) as u64);
+    // Metà della distanza fra due numeri vicini, con lo stesso errore.
+    let half = (power >> (65 - h)) as u64;
+    const SLACK: u64 = 4;
+    let close = |a: u64, b: u64| a.wrapping_sub(b).wrapping_add(SLACK) <= 2 * SLACK;
+    if close(part, half) || close(part.wrapping_neg(), half) {
+        return None;
+    }
+    if part < half {
+        return Some((whole, k));
+    }
+    if part.wrapping_neg() < half {
+        return Some((whole + 1, k));
+    }
+    // Una cifra in più, la più vicina.
+    let ten = u128::from(part) * 10;
+    let rest = ten as u64;
+    if rest.wrapping_sub(1 << 63).wrapping_add(16 * SLACK) <= 32 * SLACK {
+        return None;
+    }
+    let digit = (ten >> 64) as u64 + (rest >> 63);
+    Some((whole * 10 + digit, k - 1))
+}
+
 /// Il decimale più corto `(d, k)`, cioè `d * 10^k`, di un numero finito e positivo.
 fn decimal(bits: u64) -> (u64, i32) {
     let fraction = bits & ((1 << 52) - 1);
@@ -56,6 +102,11 @@ fn decimal(bits: u64) -> (u64, i32) {
     // Un intero fino a 2^53 è già esatto.
     if (-52..=0).contains(&q) && c.trailing_zeros() as i32 >= -q {
         return (c >> -q, 0);
+    }
+    if fraction != 0 && exponent != 0 {
+        if let Some(found) = quick(c, q) {
+            return found;
+        }
     }
     // Sotto una potenza di due il numero precedente è più vicino.
     let closer = fraction == 0 && exponent > 1;
@@ -87,64 +138,82 @@ fn decimal(bits: u64) -> (u64, i32) {
     (s + u64::from(up), k)
 }
 
+/// Lo spazio che `shortest` vuole: più dei 24 byte del testo più lungo, perché scrive a
+/// blocchi di misura fissa.
+pub const ROOM: usize = 48;
+
 /// La forma più corta di `v` che si rilegge uguale, scritta in `buffer`: sempre con `.`
 /// o esponente, oppure `inf` e `NaN`.
-pub fn shortest(v: f64, buffer: &mut [u8; 32]) -> &[u8] {
-    let mut put = |at: usize, text: &[u8]| {
-        buffer[at..at + text.len()].copy_from_slice(text);
-        at + text.len()
-    };
+pub fn shortest(v: f64, buffer: &mut [u8; ROOM]) -> &[u8] {
     if v.is_nan() {
-        let end = put(0, b"NaN");
-        return &buffer[..end];
+        buffer[..3].copy_from_slice(b"NaN");
+        return &buffer[..3];
     }
-    let start = if v.is_sign_negative() {
-        put(0, b"-")
-    } else {
-        0
-    };
+    buffer[0] = b'-';
+    let start = usize::from(v.is_sign_negative());
     let v = v.abs();
     if v == 0.0 || v.is_infinite() {
-        let end = put(start, if v == 0.0 { b"0.0" } else { b"inf" });
-        return &buffer[..end];
+        let text = if v == 0.0 { b"0.0" } else { b"inf" };
+        buffer[start..start + 3].copy_from_slice(text);
+        return &buffer[..start + 3];
     }
     let (mut d, mut k) = decimal(v.to_bits());
-    while d % 10 == 0 {
-        d /= 10;
-        k += 1;
+    // Un `f64` ha al più 17 cifre: gli zeri in fondo sono meno di 32.
+    if d % 10 == 0 {
+        for (power, zeros) in [(100_000_000, 8), (10_000, 4), (100, 2), (10, 1)] {
+            while d % power == 0 {
+                d /= power;
+                k += zeros;
+            }
+        }
     }
-    // Un `f64` ha al più 17 cifre.
-    let mut text = [0; 20];
-    let first = digits(d, &mut text, 20);
-    let text = &text[first..];
-    let count = text.len() as i32;
+    // Le cifre dal primo posto di `text`, poi zeri: se ne copiano sempre `WIDE`.
+    const WIDE: usize = 20;
+    let mut text = [b'0'; 2 * WIDE];
+    let first = digits(d, &mut text, WIDE);
+    let count = WIDE - first;
+    let mut put = |at: usize, from: usize| {
+        if let (Some(to), Some(all)) = (
+            buffer[at..].first_chunk_mut::<WIDE>(),
+            text[first + from..].first_chunk::<WIDE>(),
+        ) {
+            *to = *all;
+        }
+    };
     // Il valore è 0,`text` * 10^point.
-    let point = count + k;
+    let point = count as i32 + k;
     let end = if (1e-4..1e16).contains(&v) {
         if point <= 0 {
-            let at = put(start, b"0.");
-            let at = put(at, &[b'0'; 8][..-point as usize]);
-            put(at, text)
-        } else if point < count {
-            let (whole, rest) = text.split_at(point as usize);
-            let at = put(start, whole);
-            let at = put(at, b".");
-            put(at, rest)
+            let zeros = -point as usize;
+            put(start + 2 + zeros, 0);
+            buffer[start..start + 2].copy_from_slice(b"0.");
+            buffer[start + 2..start + 2 + zeros].fill(b'0');
+            start + 2 + zeros + count
         } else {
-            let at = put(start, text);
-            let at = put(at, &[b'0'; 20][..k as usize]);
-            put(at, b".0")
+            // Se le cifre finiscono prima della virgola seguono gli zeri di `text`, già
+            // con il primo `put`: `point` è al più 16.
+            let point = point as usize;
+            put(start, 0);
+            put(start + point + 1, point);
+            buffer[start + point] = b'.';
+            start + (count + 1).max(point + 2)
         }
     } else {
-        let mut at = put(start, &text[..1]);
+        let mut at = start + 1;
+        put(start, 0);
         if count > 1 {
-            at = put(at, b".");
-            at = put(at, &text[1..]);
+            put(start + 2, 1);
+            buffer[start + 1] = b'.';
+            at = start + 1 + count;
         }
-        at = put(at, if point > 0 { b"e" } else { b"e-" });
+        let mark: &[u8] = if point > 0 { b"e" } else { b"e-" };
+        buffer[at..at + mark.len()].copy_from_slice(mark);
+        at += mark.len();
         let mut exponent = [0; 4];
         let first = digits(u64::from((point - 1).unsigned_abs()), &mut exponent, 4);
-        put(at, &exponent[first..])
+        let exponent = &exponent[first..];
+        buffer[at..at + exponent.len()].copy_from_slice(exponent);
+        at + exponent.len()
     };
     &buffer[..end]
 }
@@ -780,7 +849,7 @@ mod tests {
 
     fn same(v: f64) {
         assert_eq!(
-            std::str::from_utf8(shortest(v, &mut [0; 32])),
+            std::str::from_utf8(shortest(v, &mut [0; ROOM])),
             Ok(format!("{v:?}").as_str()),
             "{:016x}",
             v.to_bits()

@@ -5,6 +5,7 @@
 
 extern "koli" {
     fn native_seed() -> i64
+    fn native_hash(key: str, seed: i64) -> i64
 }
 
 // The index of a map: a slot holds 0 (free), or the high 32 bits of the hash of an entry
@@ -40,18 +41,6 @@ fn mix(x: i64) -> i64 {
     z = bit_xor(z, shr(z, 27))
     z = wrapping_mul(z, -7723592293110705685)
     return bit_xor(z, shr(z, 31))
-}
-
-// One multiplication by a seeded odd number for each byte. Without the shift the low bits
-// of `h` would never see the high ones, and few bits of the seed would decide collisions.
-fn hash_text(key: str, seed: i64) -> i64 {
-    let factor = bit_or(seed, 1)
-    var h = bit_xor(-3750763034362895579, seed)
-    for c in key {
-        h = wrapping_mul(bit_xor(h, c), factor)
-        h = bit_xor(h, shr(h, 32))
-    }
-    return mix(h)
 }
 
 // The entry number of a slot that is not free.
@@ -153,7 +142,7 @@ fn append_text(m: mut Text, key: str, h: i64, value: i64) {
 
 // Sets the value of `key`; a key that is already there keeps its position.
 fn set(m: mut Text, key: str, value: i64) {
-    let h = hash_text(key, m.table.seed)
+    let h = native_hash(key, m.table.seed)
     let slot = seek_text(m, key, h)
     if slot < 0 {
         append_text(mut m, key, h, value)
@@ -164,19 +153,19 @@ fn set(m: mut Text, key: str, value: i64) {
 
 // The value of `key`.
 fn get(m: Text, key: str) -> i64? {
-    let slot = seek_text(m, key, hash_text(key, m.table.seed))
+    let slot = seek_text(m, key, native_hash(key, m.table.seed))
     if slot < 0 { return none }
     return m.values[entry_of(m.table.slots[slot])]
 }
 
 // True if `key` is in the map.
 fn has(m: Text, key: str) -> bool {
-    return seek_text(m, key, hash_text(key, m.table.seed)) >= 0
+    return seek_text(m, key, native_hash(key, m.table.seed)) >= 0
 }
 
 // Adds `amount` to the value of `key`, or creates it with `amount`.
 fn add(m: mut Text, key: str, amount: i64) {
-    let h = hash_text(key, m.table.seed)
+    let h = native_hash(key, m.table.seed)
     let slot = seek_text(m, key, h)
     if slot < 0 {
         append_text(mut m, key, h, amount)
@@ -187,7 +176,7 @@ fn add(m: mut Text, key: str, amount: i64) {
 
 // Removes `key`; false if it was not there.
 fn remove(m: mut Text, key: str) -> bool {
-    let slot = seek_text(m, key, hash_text(key, m.table.seed))
+    let slot = seek_text(m, key, native_hash(key, m.table.seed))
     if slot < 0 { return false }
     let e = entry_of(m.table.slots[slot])
     vacate(mut m.table, slot)

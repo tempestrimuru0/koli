@@ -8,6 +8,7 @@ mod diag;
 mod elfexe;
 mod float;
 mod foreign;
+mod hardware;
 mod heap;
 mod image;
 mod lex;
@@ -20,6 +21,7 @@ mod parse;
 mod pe;
 mod runtime;
 mod shared;
+mod sort;
 mod strings;
 mod tast;
 

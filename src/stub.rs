@@ -11,12 +11,14 @@ mod builtins;
 mod diag;
 mod float;
 mod foreign;
+mod hardware;
 mod heap;
 mod native;
 mod pages;
 mod par;
 mod runtime;
 mod shared;
+mod sort;
 mod strings;
 
 use std::process::ExitCode;

@@ -31,21 +31,23 @@
 //! fn native_sha256(s: str) -> str      // i 32 byte
 //! fn native_crc32(s: str) -> i64
 //! fn native_seed() -> i64
+//! fn native_hash(s: str, seed: i64) -> i64   // va diretta a `koli_hash`
 //! fn sin(x: f64) -> f64                // cos tan asin acos atan exp ln log10
 //! fn atan2(y: f64, x: f64) -> f64      // log2 floor ceil round trunc; e pow
 //! ```
 
+use std::cell::RefCell;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
-use std::io::{BufRead, Write};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::io::{Read, Write};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use crate::builtins::each_match;
 use crate::foreign::{KoliValue, Value, BOOL, I64};
+use crate::hardware;
 use crate::runtime::{self, koli_trap, T_LENGTH};
-use crate::strings::{from_parts, piece, Str};
+use crate::strings::{from_parts, koli_hash, koli_release, piece, Building, Str};
 
 /// I nomi delle funzioni matematiche; il posto è il numero dell'operazione.
 const MATH: [&str; 16] = [
@@ -62,7 +64,7 @@ pub type Native = fn(&[KoliValue]) -> Value;
 
 /// Quelle che non toccano niente fuori dai loro argomenti, o solo il caso: le librerie
 /// incluse le chiamano anche dentro un `par for`.
-const PURE: [&str; 11] = [
+const PURE: [&str; 12] = [
     "native_replace",
     "native_count",
     "native_upper",
@@ -74,6 +76,7 @@ const PURE: [&str; 11] = [
     "native_sha256",
     "native_crc32",
     "native_seed",
+    "native_hash",
 ];
 
 /// Vero per le matematiche e per quelle di `PURE`.
@@ -82,7 +85,7 @@ pub fn pure(name: &str) -> bool {
 }
 
 /// Nome, firma come in una dichiarazione (vedi `check::ffi_code`) e funzione.
-const FUNCTIONS: [(&str, &str, Native); 26] = [
+const FUNCTIONS: [(&str, &str, Native); 27] = [
     ("read_file", "4>!4", read_file),
     ("write_file", "44>!", write_file),
     ("append_file", "44>!", append_file),
@@ -109,6 +112,7 @@ const FUNCTIONS: [(&str, &str, Native); 26] = [
     ("native_sha256", "4>4", sha256),
     ("native_crc32", "4>1", crc32),
     ("native_seed", ">1", seed),
+    ("native_hash", "41>1", hash),
 ];
 
 /// La firma che una dichiarazione di `name` deve avere.
@@ -263,62 +267,108 @@ fn sleep_ms(a: &[KoliValue]) -> Value {
     Value::Nothing
 }
 
+/// Byte dello standard input già chiesti al sistema: da leggere sono `data[at..end]`.
+struct Input {
+    data: Vec<u8>,
+    at: usize,
+    end: usize,
+}
+
+thread_local! {
+    // L'input lo legge solo il thread del programma: niente lucchetto a ogni riga.
+    static INPUT: RefCell<Input> = const {
+        RefCell::new(Input {
+            data: Vec::new(),
+            at: 0,
+            end: 0,
+        })
+    };
+}
+
+/// Quanti byte si chiedono per volta.
+const INPUT_SIZE: usize = 1 << 16;
+
+/// Ciò che `next_line` ha già chiesto al sistema e non ha usato: sta prima del resto
+/// dell'input.
+pub fn leftover() -> Vec<u8> {
+    INPUT.with_borrow_mut(|input| {
+        let rest = input.data.get(input.at..input.end).unwrap_or(&[]).to_vec();
+        input.at = input.end;
+        rest
+    })
+}
+
 /// La prossima riga senza il suo a capo; `None` alla fine o se non si può leggere. Ciò
 /// che il programma ha stampato esce prima di aspettare altro input, e solo allora:
 /// finché le righe sono già arrivate, leggerle non costa una scrittura ciascuna.
 pub fn next_line(pos: i64) -> Option<Str> {
-    /// I byte che il lettore di `stdin` ha ancora, senza chiederne al sistema.
-    static BUFFERED: AtomicUsize = AtomicUsize::new(0);
-    let mut input = std::io::stdin().lock();
-    // L'inizio di una riga che non sta tutta fra i byte già arrivati.
-    let mut before = Vec::new();
-    loop {
-        if BUFFERED.load(Relaxed) == 0 {
-            runtime::flush();
-        }
-        let ready = match input.fill_buf() {
-            Ok(ready) => ready,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => koli_trap(T_LENGTH, pos),
-            Err(_) => return None,
-        };
-        let mut end = None;
-        each_match(ready, b"\n", |i| {
-            end = Some(i);
-            false
-        });
-        let used = end.map_or(ready.len(), |i| i + 1);
-        let whole = end.filter(|_| before.is_empty()).map(|i| {
-            let line = ready[..i].strip_suffix(b"\r").unwrap_or(&ready[..i]);
-            piece(ready, 0, line.len(), pos)
-        });
-        if whole.is_none() {
+    INPUT.with_borrow_mut(|input| input.next_line(pos))
+}
+
+impl Input {
+    fn next_line(&mut self, pos: i64) -> Option<Str> {
+        // L'inizio di una riga che non sta tutta fra i byte già arrivati.
+        let mut before = Vec::new();
+        loop {
+            if self.at == self.end && !self.fill(pos)? {
+                break;
+            }
+            let ready = &self.data[self.at..self.end];
+            let mut end = None;
+            each_match(ready, b"\n", |i| {
+                end = Some(i);
+                false
+            });
+            let used = end.map_or(ready.len(), |i| i + 1);
+            self.at += used;
+            if let Some(end) = end.filter(|_| before.is_empty()) {
+                let len = end - usize::from(ready[..end].last() == Some(&b'\r'));
+                return Some(piece(ready, 0, len, pos));
+            }
             if before.try_reserve(used).is_err() {
                 koli_trap(T_LENGTH, pos);
             }
             before.extend_from_slice(&ready[..used]);
+            if end.is_some() {
+                break;
+            }
         }
-        BUFFERED.store(ready.len() - used, Relaxed);
-        input.consume(used);
-        if whole.is_some() {
-            return whole;
+        if before.is_empty() {
+            return None;
         }
-        if end.is_some() || used == 0 {
-            break;
+        let line = match before.strip_suffix(b"\n") {
+            Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
+            None => &before,
+        };
+        Some(from_parts(&[line], pos))
+    }
+
+    /// Chiede altri byte al sistema. Falso se sono finiti, `None` se non si può leggere.
+    fn fill(&mut self, pos: i64) -> Option<bool> {
+        runtime::flush();
+        if self.data.is_empty() {
+            if self.data.try_reserve_exact(INPUT_SIZE).is_err() {
+                koli_trap(T_LENGTH, pos);
+            }
+            self.data.resize(INPUT_SIZE, 0);
+        }
+        loop {
+            match std::io::stdin().lock().read(&mut self.data) {
+                Ok(n) => {
+                    (self.at, self.end) = (0, n);
+                    return Some(n > 0);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == std::io::ErrorKind::OutOfMemory => koli_trap(T_LENGTH, pos),
+                Err(_) => return None,
+            }
         }
     }
-    if before.is_empty() {
-        return None;
-    }
-    let line = match before.strip_suffix(b"\n") {
-        Some(line) => line.strip_suffix(b"\r").unwrap_or(line),
-        None => &before,
-    };
-    Some(from_parts(&[line], pos))
 }
 
+/// La chiama solo `foreign`, che per lei usa `next_line`: qui ne resta la firma.
 fn read_line(_: &[KoliValue]) -> Value {
-    Value::Line
+    Value::None
 }
 
 fn eprint(a: &[KoliValue]) -> Value {
@@ -330,45 +380,37 @@ fn eprint(a: &[KoliValue]) -> Value {
     Value::Nothing
 }
 
-/// Un `Vec` vuoto con posto per `len` byte, se la memoria c'è: l'errore di Rust
-/// chiuderebbe il processo senza dire dove.
-fn room(len: usize) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    out.try_reserve_exact(len).ok()?;
-    Some(out)
-}
-
 /// `f` di ogni byte di `s`.
-fn each(s: &[u8], f: impl Fn(&u8) -> u8) -> Value {
-    let Some(mut out) = room(s.len()) else {
+fn each(s: &[u8], f: impl Fn(u8) -> u8) -> Value {
+    let Some(mut out) = Building::new(s.len()) else {
         return Value::TooLarge;
     };
-    out.extend(s.iter().map(f));
-    Value::Str(out)
+    out.put_each(s, f);
+    Value::Text(out)
 }
 
 /// `from`, non vuoto, sostituito da `to` ovunque, da sinistra e senza sovrapposizioni.
 fn replace(a: &[KoliValue]) -> Value {
     let (s, from, to) = (bytes(&a[0]), bytes(&a[1]), bytes(&a[2]));
-    let Some(mut out) = room(s.len()) else {
+    let Some(mut out) = Building::new(s.len()) else {
         return Value::TooLarge;
     };
     let mut done = 0;
     let mut fits = true;
     each_match(s, from, |i| {
-        fits = out.try_reserve(i - done + to.len()).is_ok();
+        fits = out.reserve(i - done + to.len());
         if fits {
-            out.extend_from_slice(&s[done..i]);
-            out.extend_from_slice(to);
+            out.put(&s[done..i]);
+            out.put(to);
             done = i + from.len();
         }
         fits
     });
-    if !fits || out.try_reserve(s.len() - done).is_err() {
+    if !fits || !out.reserve(s.len() - done) {
         return Value::TooLarge;
     }
-    out.extend_from_slice(&s[done..]);
-    Value::Str(out)
+    out.put(&s[done..]);
+    Value::Text(out)
 }
 
 /// Quante volte `part`, non vuota, compare senza sovrapposizioni.
@@ -382,11 +424,11 @@ fn count(a: &[KoliValue]) -> Value {
 }
 
 fn upper(a: &[KoliValue]) -> Value {
-    each(bytes(&a[0]), u8::to_ascii_uppercase)
+    each(bytes(&a[0]), |b| b.to_ascii_uppercase())
 }
 
 fn lower(a: &[KoliValue]) -> Value {
-    each(bytes(&a[0]), u8::to_ascii_lowercase)
+    each(bytes(&a[0]), |b| b.to_ascii_lowercase())
 }
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -407,33 +449,34 @@ const fn values(alphabet: &[u8; 64]) -> [i8; 256] {
 fn base64_encode(a: &[KoliValue]) -> Value {
     let (s, url) = (bytes(&a[0]), a[1].a != 0);
     let table = if url { BASE64_URL } else { BASE64 };
-    let Some(mut out) = room(s.len().div_ceil(3) * 4) else {
+    let Some(mut out) = Building::new(s.len().div_ceil(3) * 4) else {
         return Value::TooLarge;
     };
     let symbol = |v: u32| table[(v & 63) as usize];
-    let (whole, rest) = s.as_chunks::<3>();
+    let done = hardware::base64_encode(s, url, &mut out);
+    let (whole, rest) = s[done..].as_chunks::<3>();
     for &[x, y, z] in whole {
         let v = u32::from(x) << 16 | u32::from(y) << 8 | u32::from(z);
-        out.extend_from_slice(&[symbol(v >> 18), symbol(v >> 12), symbol(v >> 6), symbol(v)]);
+        out.put(&[symbol(v >> 18), symbol(v >> 12), symbol(v >> 6), symbol(v)]);
     }
     match *rest {
         [x] => {
             let v = u32::from(x) << 16;
-            out.extend_from_slice(&[symbol(v >> 18), symbol(v >> 12)]);
+            out.put(&[symbol(v >> 18), symbol(v >> 12)]);
             if !url {
-                out.extend_from_slice(b"==");
+                out.put(b"==");
             }
         }
         [x, y] => {
             let v = u32::from(x) << 16 | u32::from(y) << 8;
-            out.extend_from_slice(&[symbol(v >> 18), symbol(v >> 12), symbol(v >> 6)]);
+            out.put(&[symbol(v >> 18), symbol(v >> 12), symbol(v >> 6)]);
             if !url {
-                out.push(b'=');
+                out.put(b"=");
             }
         }
         _ => {}
     }
-    Value::Str(out)
+    Value::Text(out)
 }
 
 /// Rigido: lunghezza, riempimento, alfabeto e bit in più a zero.
@@ -459,7 +502,7 @@ fn base64_decode(a: &[KoliValue]) -> Value {
             }
         }
     }
-    let Some(mut out) = room(n / 4 * 3 + 2) else {
+    let Some(mut out) = Building::new(n / 4 * 3 + 2) else {
         return Value::TooLarge;
     };
     let bad = |i: usize| {
@@ -469,23 +512,24 @@ fn base64_decode(a: &[KoliValue]) -> Value {
             fail("invalid character at byte", i)
         }
     };
-    let (whole, rest) = s[..n].as_chunks::<4>();
+    let done = hardware::base64_decode(&s[..n], url, &mut out);
+    let (whole, rest) = s[done..n].as_chunks::<4>();
     for (k, group) in whole.iter().enumerate() {
         let mut acc = 0u32;
         for (j, &c) in group.iter().enumerate() {
             let v = table[usize::from(c)];
             if v < 0 {
-                return bad(4 * k + j);
+                return bad(done + 4 * k + j);
             }
             acc = acc << 6 | v as u32;
         }
-        out.extend_from_slice(&[(acc >> 16) as u8, (acc >> 8) as u8, acc as u8]);
+        out.put(&[(acc >> 16) as u8, (acc >> 8) as u8, acc as u8]);
     }
     let mut acc = 0u32;
     for (j, &c) in rest.iter().enumerate() {
         let v = table[usize::from(c)];
         if v < 0 {
-            return bad(4 * whole.len() + j);
+            return bad(done + 4 * whole.len() + j);
         }
         acc = acc << 6 | v as u32;
     }
@@ -494,30 +538,30 @@ fn base64_decode(a: &[KoliValue]) -> Value {
             if !acc.is_multiple_of(16) {
                 return fail("non-zero trailing bits at byte", n - 1);
             }
-            out.push((acc >> 4) as u8);
+            out.put(&[(acc >> 4) as u8]);
         }
         3 => {
             if !acc.is_multiple_of(4) {
                 return fail("non-zero trailing bits at byte", n - 1);
             }
-            out.extend_from_slice(&[(acc >> 10) as u8, (acc >> 2) as u8]);
+            out.put(&[(acc >> 10) as u8, (acc >> 2) as u8]);
         }
         _ => {}
     }
-    Value::Str(out)
+    Value::Text(out)
 }
 
 fn hex_encode(a: &[KoliValue]) -> Value {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let s = bytes(&a[0]);
-    let Some(mut out) = room(2 * s.len()) else {
+    let Some(mut out) = Building::new(2 * s.len()) else {
         return Value::TooLarge;
     };
-    out.resize(2 * s.len(), 0);
-    for (pair, &c) in out.as_chunks_mut::<2>().0.iter_mut().zip(s) {
-        *pair = [DIGITS[usize::from(c >> 4)], DIGITS[usize::from(c & 15)]];
+    let done = hardware::hex_encode(s, &mut out);
+    for &c in &s[done..] {
+        out.put(&[DIGITS[usize::from(c >> 4)], DIGITS[usize::from(c & 15)]]);
     }
-    Value::Str(out)
+    Value::Text(out)
 }
 
 fn hex_decode(a: &[KoliValue]) -> Value {
@@ -531,34 +575,45 @@ fn hex_decode(a: &[KoliValue]) -> Value {
         b'A'..=b'F' => Some(c - b'A' + 10),
         _ => None,
     };
-    let Some(mut out) = room(s.len() / 2) else {
+    let Some(mut out) = Building::new(s.len() / 2) else {
         return Value::TooLarge;
     };
-    for (k, &[high, low]) in s.as_chunks::<2>().0.iter().enumerate() {
+    let done = hardware::hex_decode(s, &mut out);
+    for (k, &[high, low]) in s[done..].as_chunks::<2>().0.iter().enumerate() {
         match (nibble(high), nibble(low)) {
-            (Some(high), Some(low)) => out.push(high << 4 | low),
+            (Some(high), Some(low)) => out.put(&[high << 4 | low]),
             (high, _) => {
-                let at = 2 * k + usize::from(high.is_some());
+                let at = done + 2 * k + usize::from(high.is_some());
                 return Value::Fail(format!("invalid character at byte {at}").into_bytes());
             }
         }
     }
-    Value::Str(out)
+    Value::Text(out)
 }
 
-/// Mescola un blocco di 64 byte nello stato di SHA-256 (FIPS 180-4).
-fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
-    #[rustfmt::skip]
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-    ];
+/// Mescola i blocchi nello stato di SHA-256 (FIPS 180-4).
+fn compress(state: &mut [u32; 8], blocks: &[[u8; 64]]) {
+    if hardware::sha256(state, blocks, &SHA256_KEYS) {
+        return;
+    }
+    for block in blocks {
+        compress_one(state, block);
+    }
+}
+
+#[rustfmt::skip]
+static SHA256_KEYS: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+fn compress_one(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut w = [0u32; 64];
     for (word, bytes) in w.iter_mut().zip(block.as_chunks::<4>().0) {
         *word = u32::from_be_bytes(*bytes);
@@ -573,7 +628,7 @@ fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
             .wrapping_add(s1);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
-    for (k, word) in K.iter().zip(w) {
+    for (k, word) in SHA256_KEYS.iter().zip(w) {
         let big1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let big0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let choose = g ^ (e & (f ^ g));
@@ -605,22 +660,18 @@ fn sha256(a: &[KoliValue]) -> Value {
         0x5be0cd19,
     ];
     let (whole, rest) = s.as_chunks::<64>();
-    for block in whole {
-        compress(&mut state, block);
-    }
+    compress(&mut state, whole);
     // Gli ultimi byte, il segno 0x80, zeri e la lunghezza in bit: uno o due blocchi.
     let mut tail = [0u8; 128];
     tail[..rest.len()].copy_from_slice(rest);
     tail[rest.len()] = 0x80;
     let size = if rest.len() >= 56 { 128 } else { 64 };
     tail[size - 8..size].copy_from_slice(&(s.len() as u64).wrapping_mul(8).to_be_bytes());
-    for block in tail[..size].as_chunks::<64>().0 {
-        compress(&mut state, block);
-    }
+    compress(&mut state, tail[..size].as_chunks::<64>().0);
     Value::Str(state.iter().flat_map(|v| v.to_be_bytes()).collect())
 }
 
-/// CRC-32 di IEEE, otto byte per volta.
+/// CRC-32 di IEEE; dove non lo fa il processore, otto byte per volta.
 fn crc32(a: &[KoliValue]) -> Value {
     const TABLES: [[u32; 256]; 8] = {
         let mut t = [[0u32; 256]; 8];
@@ -648,7 +699,9 @@ fn crc32(a: &[KoliValue]) -> Value {
     };
     let at = |k: usize, v: u32| TABLES[k][(v & 255) as usize];
     let mut crc = !0u32;
-    let (words, rest) = bytes(&a[0]).as_chunks::<8>();
+    let s = bytes(&a[0]);
+    let done = hardware::crc32(&mut crc, s);
+    let (words, rest) = s[done..].as_chunks::<8>();
     for word in words {
         let word = u64::from_le_bytes(*word) ^ u64::from(crc);
         let (low, high) = (word as u32, (word >> 32) as u32);
@@ -669,6 +722,15 @@ fn crc32(a: &[KoliValue]) -> Value {
 
 /// Un numero a caso per processo, per i semi delle tabelle hash: quelli di
 /// `std::collections::HashMap`, dal sistema operativo.
+/// Il codice generato non passa di qui, ma da `koli_hash`.
+fn hash(a: &[KoliValue]) -> Value {
+    let s = from_parts(&[bytes(&a[0])], 0);
+    // SAFETY: `s` è viva fino alla riga dopo, e di nessun altro.
+    let h = unsafe { koli_hash(s.word, s.tail, a[1].a as i64) };
+    koli_release(s.word, s.tail);
+    Value::Word(I64, h as u64)
+}
+
 fn seed(_: &[KoliValue]) -> Value {
     Value::Word(I64, RandomState::new().build_hasher().finish())
 }

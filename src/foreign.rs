@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use crate::native;
 use crate::runtime::{self, T_EXTERN, T_LENGTH};
-use crate::strings::{bytes, from_parts, Str};
+use crate::strings::{bytes, from_parts, Building, Str};
 
 /// Un valore che attraversa l'ABI: un'etichetta e due parole.
 #[repr(C)]
@@ -41,8 +41,8 @@ pub enum Value {
     /// `i64`, `f64` (i suoi bit) o `bool`.
     Word(i64, u64),
     Str(Vec<u8>),
-    /// La prossima riga dell'input, che si legge scrivendola già al suo posto.
-    Line,
+    /// Una `str` già nel blocco dove resterà.
+    Text(Building),
     /// `[i64]` o `[f64]`.
     Words(i64, Vec<u64>),
     Strs(Vec<Vec<u8>>),
@@ -138,6 +138,8 @@ enum Code {
     Library(Function),
     /// Del runtime, `extern "koli"`.
     Koli(native::Native),
+    /// `read_line`, che scrive la risposta già al suo posto.
+    Line,
 }
 
 /// Il file di ogni libreria, per `koli run`.
@@ -252,7 +254,9 @@ fn resolve(decl: &[u8]) -> Result<Resolved, String> {
     let wrap = ret.bytes().next().filter(|&c| c == b'?' || c == b'!');
     let ret = ret.as_bytes().get(usize::from(wrap.is_some())).copied();
 
-    let code = if library == "koli" {
+    let code = if (library, name) == ("koli", "read_line") {
+        Code::Line
+    } else if library == "koli" {
         Code::Koli(native::function(name).ok_or_else(bad)?)
     } else {
         Code::Library(load(library, name)?)
@@ -386,6 +390,8 @@ unsafe fn call(f: &Resolved, args: *const i64) -> Reply {
             )
         }
         Code::Koli(function) => reply.value = Some(Ok(function(values))),
+        // `koli_extern` risponde da sé.
+        Code::Line => {}
     }
     reply
 }
@@ -398,6 +404,7 @@ unsafe fn store(value: Value, out: *mut i64, pos: i64) {
     match value {
         Value::Word(_, w) => out.write(w as i64),
         Value::Str(text) => out.cast::<Str>().write(from_parts(&[&text], pos)),
+        Value::Text(text) => out.cast::<Str>().write(text.done(pos)),
         Value::Words(_, words) => {
             let len = words.len() as i64;
             let data = runtime::koli_new(len, 8, pos);
@@ -414,12 +421,7 @@ unsafe fn store(value: Value, out: *mut i64, pos: i64) {
             out.write(data as i64);
             out.add(1).write(len);
         }
-        Value::Nothing
-        | Value::Line
-        | Value::None
-        | Value::Fail(_)
-        | Value::Panic(_)
-        | Value::TooLarge => {}
+        Value::Nothing | Value::None | Value::Fail(_) | Value::Panic(_) | Value::TooLarge => {}
     }
 }
 
@@ -445,7 +447,7 @@ unsafe fn write(f: &Resolved, value: Value, out: *mut i64, pos: i64) {
     let tag = match &value {
         Value::Nothing => NOTHING,
         Value::Word(tag, _) | Value::Words(tag, _) => *tag,
-        Value::Str(_) | Value::Line => STR,
+        Value::Str(_) | Value::Text(_) => STR,
         Value::Strs(_) => STRS,
         Value::None => NONE,
         Value::Fail(_) => FAIL,
@@ -458,12 +460,6 @@ unsafe fn write(f: &Resolved, value: Value, out: *mut i64, pos: i64) {
             stop(format!("`{}`: {text}", f.name), pos)
         }
         (Value::None, Some(b'?')) => {}
-        (Value::Line, Some(b'?')) => {
-            if let Some(line) = native::next_line(pos) {
-                out.write(1);
-                out.add(1).cast::<Str>().write(line);
-            }
-        }
         (Value::Fail(text), Some(b'!')) => {
             out.add(1).cast::<Str>().write(from_parts(&[&text], pos));
         }
@@ -512,6 +508,14 @@ pub unsafe extern "C" fn koli_extern(
         Ok(f) => f,
         Err(e) => stop(e, pos),
     };
+    if let Code::Line = f.function {
+        // Di `str?`: l'etichetta e il valore.
+        let line = native::next_line(pos);
+        out.write(i64::from(line.is_some()));
+        let line = line.unwrap_or(Str { word: 0, tail: 0 });
+        out.add(1).cast::<Str>().write(line);
+        return;
+    }
     let reply = call(f, args);
     if reply.twice {
         stop(format!("`{}` returned more than once", f.name), pos);

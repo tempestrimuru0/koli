@@ -149,6 +149,30 @@ pub fn alloc_counted(size: usize, pos: i64) -> *mut u8 {
     p
 }
 
+/// Come `alloc_counted`, ma senza contarlo e nullo se la memoria è finita.
+pub fn try_alloc(size: usize) -> *mut u8 {
+    match Layout::from_size_align(size.max(1), HEADER) {
+        // SAFETY: il layout non è vuoto.
+        Ok(layout) => unsafe { pages::alloc(layout, false) },
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Rende un blocco di `try_alloc`.
+///
+/// # Safety
+/// `p` viene da `try_alloc` con lo stesso `size`, e nessuno lo usa più.
+pub unsafe fn unalloc(p: *mut u8, size: usize) {
+    if let Ok(layout) = Layout::from_size_align(size.max(1), HEADER) {
+        pages::dealloc(p, layout);
+    }
+}
+
+/// Da ora un blocco di `try_alloc` è come uno di `alloc_counted`.
+pub fn adopt() {
+    count_alloc();
+}
+
 /// # Safety
 /// `p` viene da `alloc_counted` con lo stesso `size` e non è già stato liberato.
 pub unsafe fn free_counted(p: *mut u8, size: usize) {
@@ -431,8 +455,12 @@ pub unsafe extern "C" fn koli_count_true(p: *const u8, n: i64) -> i64 {
 const OUT_SIZE: usize = 1 << 16;
 const PATIENCE: Duration = Duration::from_millis(10);
 
-/// Righe intere: `data[..sent]` sono già uscite, `data[sent..len]` no. Scrive solo chi
-/// ha `OUTPUT`; il resto è atomico per chi le salva quando il processo muore.
+/// Righe intere: `data[..sent]` sono già uscite, `data[sent..len]` no.
+///
+/// Le accoda un thread solo, quello del programma (`print` non può stare in un `par
+/// for`): scrive oltre `len`, che poi allunga, senza lucchetto. Farle uscire e
+/// ricominciare da capo chiede `OUTPUT`, e ricomincia solo il thread del programma: chi
+/// svuota legge così byte che nessuno tocca più.
 struct Pending {
     data: UnsafeCell<[u8; OUT_SIZE]>,
     len: AtomicUsize,
@@ -441,7 +469,7 @@ struct Pending {
     writer: AtomicUsize,
 }
 
-// SAFETY: `data` si scrive solo con il lucchetto `OUTPUT`, e oltre `len`.
+// SAFETY: `data` la scrive un thread solo, oltre `len`; gli altri leggono prima di `len`.
 unsafe impl Sync for Pending {}
 
 static PENDING: Pending = Pending {
@@ -486,21 +514,25 @@ enum Mode {
 }
 
 static OUTPUT: Mutex<Mode> = Mutex::new(Mode::Unknown);
-/// `PENDING` non è più vuoto.
+/// In `PENDING` ci sono righe da far uscire.
 static FILLED: Condvar = Condvar::new();
+/// Vero se il modo è `Held`: le righe si accodano senza lucchetto.
+static HELD: AtomicBool = AtomicBool::new(false);
+/// Vero se chi svuota aspetta `FILLED`.
+static IDLE: AtomicBool = AtomicBool::new(false);
 
 fn output() -> MutexGuard<'static, Mode> {
     OUTPUT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Scrive ciò che resta. Solo con il lucchetto `OUTPUT`.
-fn drain() {
+fn send() {
     let mut out = std::io::stdout().lock();
     claim();
-    let len = PENDING.len.load(Relaxed);
-    // SAFETY: i primi `len` byte sono scritti, e nessun altro scrive ora.
+    let len = PENDING.len.load(Ordering::Acquire);
+    // SAFETY: i primi `len` byte sono scritti, e finché c'è il lucchetto restano così.
     let data = unsafe { std::slice::from_raw_parts(PENDING.data.get().cast::<u8>(), len) };
-    let mut sent = 0;
+    let mut sent = PENDING.sent.load(Relaxed);
     while sent < len {
         match out.write(&data[sent..]) {
             Ok(n) if n > 0 => sent += n,
@@ -511,6 +543,16 @@ fn drain() {
         PENDING.sent.store(sent, Ordering::Release);
     }
     let _ = out.flush();
+    // Ciò che non si è potuto scrivere non si riprova.
+    PENDING.sent.store(len, Ordering::Release);
+    unclaim();
+}
+
+/// Come `send`, e si ricomincia dall'inizio di `PENDING`. Solo con il lucchetto, e solo
+/// dal thread che stampa.
+fn drain() {
+    send();
+    claim();
     PENDING.len.store(0, Ordering::Release);
     PENDING.sent.store(0, Ordering::Release);
     unclaim();
@@ -519,7 +561,30 @@ fn drain() {
 /// Tutto ciò che il programma ha stampato esce ora.
 pub fn flush() {
     let _held = output();
-    drain();
+    send();
+}
+
+/// Il thread che fa uscire le righe rimaste in `PENDING` per `PATIENCE`.
+fn sweep() {
+    let waiting = || PENDING.len.load(Ordering::Acquire) != PENDING.sent.load(Relaxed);
+    let mut held = output();
+    loop {
+        if !waiting() {
+            IDLE.store(true, Ordering::SeqCst);
+            // Chi ha stampato nello stesso istante può non aver visto `IDLE`, e la sua riga
+            // non essere ancora arrivata qui: si riguarda una volta dopo un po'. Chi stampa
+            // più tardi lo vede e chiama.
+            held = (FILLED.wait_timeout(held, PATIENCE)).map_or_else(|e| e.into_inner().0, |w| w.0);
+            while !waiting() {
+                held = FILLED.wait(held).unwrap_or_else(PoisonError::into_inner);
+            }
+            IDLE.store(false, Relaxed);
+        }
+        drop(held);
+        std::thread::sleep(PATIENCE);
+        held = output();
+        send();
+    }
 }
 
 /// Una riga scritta subito, senza passare da `PENDING`.
@@ -537,25 +602,107 @@ fn start() -> Mode {
     if std::io::stdout().is_terminal() {
         return Mode::Terminal;
     }
-    let flusher = std::thread::Builder::new()
-        .stack_size(1 << 16)
-        .spawn(|| loop {
-            let mut held = output();
-            while PENDING.len.load(Relaxed) == 0 {
-                held = FILLED.wait(held).unwrap_or_else(PoisonError::into_inner);
-            }
-            drop(held);
-            std::thread::sleep(PATIENCE);
-            flush();
-        });
+    let flusher = std::thread::Builder::new().stack_size(1 << 16).spawn(sweep);
     if flusher.is_err() {
         return Mode::Direct;
     }
+    HELD.store(true, Relaxed);
     Mode::Held
 }
 
+/// Una riga che si scrive direttamente in `PENDING`.
+pub struct Line {
+    at: usize,
+}
+
+impl Line {
+    /// `None` se le righe non si raccolgono. Solo dal thread del programma.
+    #[inline]
+    pub fn start() -> Option<Line> {
+        HELD.load(Relaxed).then(|| Line {
+            at: PENDING.len.load(Relaxed),
+        })
+    }
+
+    /// Accoda `text`; falso se non ci sta, con il posto per l'a capo.
+    #[inline]
+    pub fn put(&mut self, text: &[u8]) -> bool {
+        if text.len() >= OUT_SIZE - self.at {
+            return false;
+        }
+        // SAFETY: `at + text.len() < OUT_SIZE`; oltre `len` scrive solo questo thread, e
+        // `text` non sta in `PENDING`.
+        unsafe { copy_short(text, PENDING.data.get().cast::<u8>().add(self.at)) };
+        self.at += text.len();
+        true
+    }
+
+    /// L'a capo: da ora la riga può uscire.
+    #[inline]
+    pub fn end(self) {
+        // SAFETY: `put` lascia sempre un posto, e `len` è minore di `OUT_SIZE` da `start`.
+        unsafe { PENDING.data.get().cast::<u8>().add(self.at).write(b'\n') };
+        PENDING.len.store(self.at + 1, Ordering::Release);
+        // Si guarda `IDLE` dopo aver scritto `len`: vedi `sweep`.
+        std::sync::atomic::compiler_fence(Ordering::SeqCst);
+        if IDLE.load(Relaxed) {
+            wake();
+        }
+    }
+}
+
+#[cold]
+fn wake() {
+    // `IDLE` lo toglie `sweep`: se prima passa un `flush`, torna ad aspettare senza uscire
+    // dal ciclo, e la riga dopo deve chiamarlo ancora.
+    let _held = output();
+    FILLED.notify_one();
+}
+
+/// Copia `text`, quasi sempre corto, senza chiamare `memcpy`.
+///
+/// # Safety
+/// `to` ha posto per `text`, che non si sovrappone.
+#[inline]
+unsafe fn copy_short(text: &[u8], to: *mut u8) {
+    let (n, from) = (text.len(), text.as_ptr());
+    // Due pezzi della stessa misura, uno all'inizio e uno alla fine.
+    if n > 16 {
+        std::ptr::copy_nonoverlapping(from, to, n);
+    } else if n >= 8 {
+        let (a, b) = (
+            from.cast::<u64>().read_unaligned(),
+            from.add(n - 8).cast::<u64>().read_unaligned(),
+        );
+        to.cast::<u64>().write_unaligned(a);
+        to.add(n - 8).cast::<u64>().write_unaligned(b);
+    } else if n >= 4 {
+        let (a, b) = (
+            from.cast::<u32>().read_unaligned(),
+            from.add(n - 4).cast::<u32>().read_unaligned(),
+        );
+        to.cast::<u32>().write_unaligned(a);
+        to.add(n - 4).cast::<u32>().write_unaligned(b);
+    } else {
+        for i in 0..n {
+            to.add(i).write(*from.add(i));
+        }
+    }
+}
+
 /// Una riga di `print`, senza l'a capo.
-pub fn print_line(line: &[u8]) {
+pub fn print_line(text: &[u8]) {
+    if let Some(mut line) = Line::start() {
+        if line.put(text) {
+            return line.end();
+        }
+    }
+    print_apart(text);
+}
+
+/// Come `print_line`, se non si può accodare subito.
+#[cold]
+fn print_apart(line: &[u8]) {
     let mut mode = output();
     if let Mode::Unknown = *mode {
         *mode = start();
@@ -567,24 +714,18 @@ pub fn print_line(line: &[u8]) {
         Mode::Terminal => return now(String::from_utf8_lossy(line).as_bytes()),
         _ => return now(line),
     }
-    let mut len = PENDING.len.load(Relaxed);
-    if line.len() >= OUT_SIZE - len {
+    if line.len() >= OUT_SIZE - PENDING.len.load(Relaxed) {
         drain();
-        len = 0;
         if line.len() >= OUT_SIZE {
             return now(line);
         }
     }
-    // SAFETY: `len + line.len() + 1 <= OUT_SIZE`, e scrive solo chi ha il lucchetto.
-    unsafe {
-        let at = PENDING.data.get().cast::<u8>().add(len);
-        std::ptr::copy_nonoverlapping(line.as_ptr(), at, line.len());
-        at.add(line.len()).write(b'\n');
-    }
-    PENDING.len.store(len + line.len() + 1, Ordering::Release);
-    if len == 0 {
-        FILLED.notify_one();
-    }
+    drop(mode);
+    let mut held = Line {
+        at: PENDING.len.load(Relaxed),
+    };
+    held.put(line);
+    held.end();
 }
 
 /// Quando il processo muore senza passare da `flush` (lo stack esaurito), le righe
@@ -698,7 +839,7 @@ pub extern "C" fn koli_print_i64(v: i64) {
 
 /// La forma più corta che si rilegge uguale, sempre con `.` o esponente (o `inf`, `NaN`).
 pub extern "C" fn koli_print_f64(v: f64) {
-    print_line(float::shortest(v, &mut [0; 32]));
+    print_line(float::shortest(v, &mut [0; float::ROOM]));
 }
 
 pub extern "C" fn koli_print_bool(v: i64) {

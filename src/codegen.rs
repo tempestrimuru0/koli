@@ -315,6 +315,7 @@ struct Runtime {
     print_many: FuncId,
     external: FuncId,
     math: FuncId,
+    hash: FuncId,
     is_i64: FuncId,
     is_f64: FuncId,
 }
@@ -730,6 +731,7 @@ fn bodies(
         print_many: import("koli_print_many", &[PTR, I], None),
         external: import("koli_extern", &[I, I, I, PTR, PTR, I], None),
         math: import("koli_math", &[I, F, F], Some(F)),
+        hash: import("koli_hash", &[I; 3], Some(I)),
         is_i64: import("koli_is_i64", &[I; 2], Some(I)),
         is_f64: import("koli_is_f64", &[I; 2], Some(I)),
     };
@@ -1983,6 +1985,10 @@ impl<'a, 'f> Gen<'a, 'f> {
             };
             let op = self.int(op as i64);
             return self.call(self.rt.math, &[op, first, second]);
+        }
+        if x.library == "koli" && x.name == "native_hash" {
+            let args: Vec<Value> = (0..self.f.params).flat_map(|p| self.use_var(p)).collect();
+            return self.call(self.rt.hash, &args);
         }
         let decl = format!("{}\0{}\0{}", x.library, x.name, x.signature);
         let params: Vec<Value> = (0..self.f.params).flat_map(|p| self.use_var(p)).collect();

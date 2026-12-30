@@ -2397,3 +2397,36 @@ fn printed_lines_reach_a_pipe() {
         }
     }
 }
+
+/// Una riga esce da sola dopo poco anche se il programma calcola ancora, pure quando la
+/// precedente è uscita prima del tempo, per un messaggio su stderr.
+#[test]
+fn a_line_does_not_wait_for_the_next_one() {
+    let source = "use io\n\nfn busy(n: i64) -> i64 {\n    var s = 1\n    \
+                  for i in 0..n { s = (s * 31 + i) % 1000003 }\n    return s\n}\nfn main() {\n    \
+                  var s = 0\n    for i in 0..50 {\n        print(\"a\")\n        \
+                  io.eprint(\"x\")\n        s += busy(3000000)\n    }\n    \
+                  print(\"b\")\n    print(s + busy(1000000000000))\n}\n";
+    let file = project("subito", &[("a.koli", source)]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_koli"))
+        .arg("run")
+        .arg(&file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("avvio");
+    let mut out = child.stdout.take().expect("stdout");
+    let (tell, told) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut lines = [0; 102];
+        let read = out.read_exact(&mut lines);
+        let _ = tell.send(read.map(|()| lines));
+    });
+    let found = told.recv_timeout(limit());
+    let _ = child.kill();
+    let _ = child.wait();
+    reader.join().expect("lettore");
+    let lines = found.expect("la riga non esce").expect("lettura");
+    assert_eq!(text(&lines), "a\n".repeat(50) + "b\n");
+}

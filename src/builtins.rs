@@ -5,7 +5,8 @@ use std::cell::Cell;
 use std::io::Write;
 
 use crate::float;
-use crate::runtime::{self, koli_trap, T_BYTE, T_LENGTH, T_PANIC, T_SEPARATOR};
+use crate::runtime::{self, koli_trap, Line, T_BYTE, T_LENGTH, T_PANIC, T_SEPARATOR};
+use crate::sort;
 use crate::strings::{
     bytes, from_parts, joined, koli_release, parse_f64, parse_i64, piece, try_retain, try_rewrite,
     Str,
@@ -16,22 +17,6 @@ pub const I64: i64 = 0;
 pub const F64: i64 = 1;
 pub const STR: i64 = 2;
 pub const BOOL: i64 = 3;
-
-/// Otto byte uguali a `b`.
-fn spread(b: u8) -> u64 {
-    u64::from_le_bytes([b; 8])
-}
-
-/// Gli otto byte di `s` da `at`.
-fn word_at(s: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(*s[at..].first_chunk::<8>().unwrap_or(&[0; 8]))
-}
-
-/// Il bit alto di ogni byte di `x` che è zero, e nessun altro: senza riporti.
-fn zeros(x: u64) -> u64 {
-    const LOW: u64 = u64::from_le_bytes([0x7f; 8]);
-    !(((x & LOW) + LOW) | x | LOW)
-}
 
 /// Un bit per ognuno dei 16 byte, a uno se è uguale a un byte di `any`.
 #[inline]
@@ -93,18 +78,22 @@ pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool)
     // I candidati hanno al loro posto il primo byte, quello di mezzo e l'ultimo: con al
     // più tre byte sono tutto `sep`.
     let (middle, last) = (m / 2, m - 1);
-    let want = [sep[0], sep[middle], sep[last]].map(spread);
     let starts = s.len() - last;
     let mut next = 0;
     let mut at = 0;
-    while at + 8 <= starts {
-        let mut found = zeros(
-            (word_at(s, at) ^ want[0])
-                | (word_at(s, at + middle) ^ want[1])
-                | (word_at(s, at + last) ^ want[2]),
-        );
+    while at < starts {
+        // L'ultimo giro riguarda anche posizioni già viste: si tolgono.
+        let Some(end) = starts.checked_sub(16) else {
+            break;
+        };
+        let from = at.min(end);
+        let near = |by: usize| s[from + by..].first_chunk::<16>().unwrap_or(&[0; 16]);
+        let mut found = mask(near(0), [sep[0]])
+            & mask(near(middle), [sep[middle]])
+            & mask(near(last), [sep[last]]);
+        found &= u32::MAX << (at - from);
         while found != 0 {
-            let i = at + found.trailing_zeros() as usize / 8;
+            let i = from + found.trailing_zeros() as usize;
             if i >= next && (m <= 3 || s[i..i + m] == *sep) {
                 if !f(i) {
                     return;
@@ -113,10 +102,10 @@ pub(crate) fn each_match(s: &[u8], sep: &[u8], mut f: impl FnMut(usize) -> bool)
             }
             found &= found - 1;
         }
-        at += 8;
+        at = from + 16;
     }
     for i in at..starts {
-        if i >= next && s[i..i + m] == *sep {
+        if i >= next && s[i] == sep[0] && s[i..i + m] == *sep {
             if !f(i) {
                 return;
             }
@@ -256,12 +245,11 @@ pub unsafe extern "C" fn koli_sort(data: *mut u8, len: i64, kind: i64) {
     let len = len as usize;
     // Elementi uguali sono indistinguibili: l'ordinamento può non essere stabile.
     match kind {
-        I64 => std::slice::from_raw_parts_mut(data.cast::<i64>(), len).sort_unstable(),
+        I64 => sort::ints(std::slice::from_raw_parts_mut(data.cast::<i64>(), len)),
         // Ogni NaN va in fondo, qualunque sia il segno: che il ciclo vettoriale
         // e quello normale ne diano di segno diverso non si può osservare.
         F64 => sort_floats(std::slice::from_raw_parts_mut(data.cast::<f64>(), len)),
-        _ => std::slice::from_raw_parts_mut(data.cast::<Str>(), len)
-            .sort_unstable_by(|a, b| bytes(a).cmp(bytes(b))),
+        _ => sort::texts(std::slice::from_raw_parts_mut(data.cast::<Str>(), len)),
     }
 }
 
@@ -285,7 +273,7 @@ fn sort_floats(a: &mut [f64]) {
     // Nei negativi si invertono i bit dopo il segno; rifarlo li rimette com'erano.
     let flip = |x: &mut i64| *x ^= ((*x >> 63) as u64 >> 1) as i64;
     keys.iter_mut().for_each(flip);
-    keys.sort_unstable();
+    sort::ints(keys);
     keys.iter_mut().for_each(flip);
 }
 
@@ -334,6 +322,24 @@ pub unsafe extern "C" fn koli_index_of(
 pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
     thread_local!(static LINE: Cell<Vec<u8>> = const { Cell::new(Vec::new()) });
     let list = std::slice::from_raw_parts(list, 3 * n as usize);
+    if let Some(mut line) = Line::start() {
+        let fits = list
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|&[kind, value, tail]| match kind {
+                I64 => line.put(runtime::decimal(value, &mut [0; 20])),
+                F64 => line.put(float::shortest(
+                    f64::from_bits(value as u64),
+                    &mut [0; float::ROOM],
+                )),
+                BOOL => line.put(if value != 0 { b"true" } else { b"false" }),
+                _ => line.put(bytes(&Str { word: value, tail })),
+            });
+        if fits {
+            return line.end();
+        }
+    }
     // La riga di prima presta il suo spazio a questa.
     let mut line = LINE.take();
     line.clear();
@@ -341,7 +347,10 @@ pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
         // Scrivere in un `Vec` non fallisce.
         let _ = match kind {
             I64 => line.write_all(runtime::decimal(value, &mut [0; 20])),
-            F64 => line.write_all(float::shortest(f64::from_bits(value as u64), &mut [0; 32])),
+            F64 => line.write_all(float::shortest(
+                f64::from_bits(value as u64),
+                &mut [0; float::ROOM],
+            )),
             BOOL => write!(line, "{}", value != 0),
             _ => {
                 let text = Str { word: value, tail };
@@ -713,7 +722,10 @@ pub unsafe extern "C" fn koli_join(
         let _ = match kind {
             BOOL => write!(text, "{}", data.add(i).read() != 0),
             I64 => text.write_all(runtime::decimal(word(), &mut [0; 20])),
-            _ => text.write_all(float::shortest(f64::from_bits(word() as u64), &mut [0; 32])),
+            _ => text.write_all(float::shortest(
+                f64::from_bits(word() as u64),
+                &mut [0; float::ROOM],
+            )),
         };
     }
     out.write(from_parts(&[&text], pos));

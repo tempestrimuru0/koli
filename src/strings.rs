@@ -259,6 +259,111 @@ fn new_block(capacity: usize, pos: i64) -> *mut Block {
     p
 }
 
+/// Una stringa che si sta scrivendo, già nel blocco dove resterà.
+pub struct Building {
+    block: *mut Block,
+}
+
+impl Building {
+    /// Vuota, con posto per `capacity` byte; `None` se la memoria è finita.
+    pub fn new(capacity: usize) -> Option<Building> {
+        if capacity > MAX_LEN {
+            return None;
+        }
+        let block = runtime::try_alloc(DATA + capacity).cast::<Block>();
+        if block.is_null() {
+            return None;
+        }
+        // SAFETY: il blocco è nuovo e grande almeno quanto l'intestazione.
+        unsafe {
+            block.write(Block {
+                count: AtomicI64::new(1),
+                len: 0,
+                capacity: capacity as i64,
+            });
+        }
+        Some(Building { block })
+    }
+
+    fn sizes(&self) -> (usize, usize) {
+        // SAFETY: il blocco è vivo quanto `self`.
+        unsafe { ((*self.block).len as usize, (*self.block).capacity as usize) }
+    }
+
+    /// Fa posto per altri `more` byte. Falso, e niente è cambiato, se la memoria è finita.
+    pub fn reserve(&mut self, more: usize) -> bool {
+        let (len, capacity) = self.sizes();
+        if more <= capacity - len {
+            return true;
+        }
+        let wanted = len.saturating_add(more).max(capacity.saturating_mul(2));
+        let Some(larger) = Building::new(wanted) else {
+            return false;
+        };
+        // SAFETY: il blocco nuovo ha posto per tutto il vecchio.
+        unsafe { append_part(larger.block, self.written()) };
+        *self = larger;
+        true
+    }
+
+    pub fn written(&self) -> &[u8] {
+        // SAFETY: i primi `len` byte dopo l'intestazione sono scritti.
+        unsafe {
+            std::slice::from_raw_parts(
+                self.block.cast::<u8>().add(DATA),
+                (*self.block).len as usize,
+            )
+        }
+    }
+
+    /// Accoda `part`; se lo spazio non è stato chiesto prima, la parte si perde.
+    #[inline]
+    pub fn put(&mut self, part: &[u8]) {
+        let (len, capacity) = self.sizes();
+        debug_assert!(part.len() <= capacity - len);
+        if part.len() <= capacity - len {
+            // SAFETY: c'è posto, e `part` non sta nella parte ancora da scrivere.
+            unsafe { append_part(self.block, part) };
+        }
+    }
+
+    /// Come `put`, di `f` di ogni byte di `part`.
+    pub fn put_each(&mut self, part: &[u8], f: impl Fn(u8) -> u8) {
+        let (len, capacity) = self.sizes();
+        debug_assert!(part.len() <= capacity - len);
+        if part.len() <= capacity - len {
+            // SAFETY: c'è posto, e `part` non sta nella parte ancora da scrivere.
+            unsafe {
+                let to = self.block.cast::<u8>().add(DATA + len);
+                for (i, &b) in part.iter().enumerate() {
+                    to.add(i).write(f(b));
+                }
+                (*self.block).len += part.len() as i64;
+            }
+        }
+    }
+
+    /// La stringa finita. Nelle parole se è corta, e in un blocco della sua misura se in
+    /// questo resterebbe vuoto più di metà.
+    pub fn done(self, pos: i64) -> Str {
+        let (len, capacity) = self.sizes();
+        if len <= SMALL || len < capacity / 2 {
+            return from_parts(&[self.written()], pos);
+        }
+        runtime::adopt();
+        // SAFETY: il blocco ha più di `SMALL` byte, e passa alla stringa.
+        unsafe { Str::long(std::mem::ManuallyDrop::new(self).block) }
+    }
+}
+
+impl Drop for Building {
+    fn drop(&mut self) {
+        let capacity = self.sizes().1;
+        // SAFETY: il blocco viene da `new`, e `done` non lo ha ceduto.
+        unsafe { runtime::unalloc(self.block.cast(), DATA + capacity) };
+    }
+}
+
 /// # Safety
 /// `s` ha capacità per `part` oltre la lunghezza attuale, e `part` non si
 /// sovrappone alla zona scritta.
@@ -519,6 +624,48 @@ pub unsafe extern "C" fn koli_str_cmp(word: i64, tail: i64, word_b: i64, tail_b:
     bytes(&Str { word, tail }).cmp(bytes(&b)) as i64
 }
 
+/// Il prodotto intero, con la metà alta mescolata nella bassa.
+fn fold(a: u64, b: u64) -> u64 {
+    let all = u128::from(a) * u128::from(b);
+    all as u64 ^ (all >> 64) as u64
+}
+
+/// L'impronta di una chiave di `map`, sedici byte alla volta. Ogni parola del testo si
+/// mescola con un valore che dipende dal seme: chi sceglie le chiavi non può sapere
+/// quali finiscono insieme, né annullare un prodotto.
+///
+/// # Safety
+/// Le parole sono di una stringa viva.
+pub unsafe extern "C" fn koli_hash(word: i64, tail: i64, seed: i64) -> i64 {
+    // Numeri dispari presi dalle cifre di pi greco.
+    const A: u64 = 0x243f_6a88_85a3_08d3;
+    const B: u64 = 0x1319_8a2e_0370_7345;
+    let first = seed as u64;
+    let second = fold(first ^ A, B);
+    let s = Str { word, tail };
+    let mut h = first;
+    if !s.is_small() {
+        h = h.wrapping_add((s.len() as u64).wrapping_mul(A));
+    }
+    let mut take = |a: u64, b: u64| h = fold(a ^ second, b ^ h);
+    if s.is_small() {
+        // Nella seconda parola c'è anche la lunghezza.
+        take(word as u64, tail as u64);
+    } else {
+        let all = bytes(&s);
+        let mut pair = |p: &[u8; 16]| {
+            let p = u128::from_le_bytes(*p);
+            take(p as u64, (p >> 64) as u64);
+        };
+        let (chunks, rest) = all.as_chunks::<16>();
+        chunks.iter().for_each(&mut pair);
+        if let (false, Some(last)) = (rest.is_empty(), all.last_chunk()) {
+            pair(last);
+        }
+    }
+    fold(h ^ second, A) as i64
+}
+
 /// # Safety
 /// Le parole sono di una stringa viva, `out` è scrivibile.
 pub unsafe extern "C" fn koli_slice(word: i64, tail: i64, a: i64, b: i64, pos: i64, out: *mut Str) {
@@ -532,13 +679,17 @@ pub unsafe extern "C" fn koli_slice(word: i64, tail: i64, a: i64, b: i64, pos: i
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_i64(v: i64, pos: i64, out: *mut Str) {
     // Le cifre dall'ultima, senza passare da un testo di Rust.
-    out.write(from_parts(&[runtime::decimal(v, &mut [0; 20])], pos));
+    let mut buffer = [0; 20];
+    let from = buffer.len() - runtime::decimal(v, &mut buffer).len();
+    out.write(piece(&buffer, from, buffer.len(), pos));
 }
 
 /// # Safety
 /// `out` è scrivibile.
 pub unsafe extern "C" fn koli_to_str_f64(v: f64, pos: i64, out: *mut Str) {
-    out.write(from_parts(&[float::shortest(v, &mut [0; 32])], pos));
+    let mut buffer = [0; float::ROOM];
+    let len = float::shortest(v, &mut buffer).len();
+    out.write(piece(&buffer, 0, len, pos));
 }
 
 /// # Safety
@@ -714,7 +865,10 @@ pub unsafe extern "C" fn koli_read_input(pos: i64, out: *mut Str) {
     let mut stdin = std::io::stdin().lock();
     // Direttamente nel blocco della stringa. Di un file si sa quanto è grande, e il byte
     // in più fa trovare la fine senza crescere.
-    let mut block = new_block(input_size().saturating_add(1).max(4096), pos);
+    let before = crate::native::leftover();
+    let size = input_size().saturating_add(1).max(4096);
+    let mut block = new_block(size.max(before.len()), pos);
+    append_part(block, &before);
     loop {
         let (len, capacity) = ((*block).len as usize, (*block).capacity as usize);
         if len == capacity {
@@ -966,5 +1120,37 @@ mod tests {
                 assert_eq!(back.to_bits(), b, "{v:?}");
             }
         }
+    }
+
+    #[test]
+    fn hashes_depend_on_every_byte_and_on_the_seed() {
+        let text: Vec<u8> = (0..200u8).collect();
+        let hash = |t: &[u8], seed: i64| {
+            let s = from_parts(&[t], 0);
+            // SAFETY: `s` è viva, e poi si rilascia una volta sola.
+            unsafe {
+                let h = koli_hash(s.word, s.tail, seed);
+                assert!(try_release(s));
+                h
+            }
+        };
+        for seed in [0, 1, -1, 0x1234_5678_9abc_def0] {
+            let mut seen = std::collections::HashSet::new();
+            let mut low = std::collections::HashSet::new();
+            for len in 0..text.len() {
+                assert_eq!(hash(&text[..len], seed), hash(&text[..len], seed));
+                assert!(seen.insert(hash(&text[..len], seed)), "{len}");
+                for i in 0..len {
+                    let mut other = text[..len].to_vec();
+                    other[i] ^= 1;
+                    let h = hash(&other, seed);
+                    assert!(seen.insert(h), "{len} {i}");
+                    low.insert(h & 0xffff);
+                }
+            }
+            // I bit bassi scelgono il posto: 19900 valori a caso ne toccano circa 17000.
+            assert!(low.len() > 16_500, "{}", low.len());
+        }
+        assert_ne!(hash(b"key", 1), hash(b"key", 2));
     }
 }
