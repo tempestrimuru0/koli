@@ -12,7 +12,7 @@ SHA-256, HMAC-SHA-256, CRC-32 and FNV-1a over the bytes of a `str`, the counterp
 
 These functions are not written to run in constant time. To store passwords use a dedicated password hashing function, which this library does not offer.
 
-Measured with `--llvm` on 16 MB, on one Windows x64 computer: SHA-256 about 145 MB/s, CRC-32 about 450 MB/s, FNV-1a about 520 MB/s. The native Rust crates, which use processor instructions, are faster.
+SHA-256 and CRC-32 use the instructions that the processor has for them. Measured with `--llvm` on 128 MB, on one Windows x64 computer: SHA-256 about 1 GB/s, CRC-32 about 7 GB/s, FNV-1a about 0.4 GB/s. On a processor without those instructions SHA-256 and CRC-32 give the same results, several times slower.
 
 ## Example
 
