@@ -311,6 +311,20 @@ fn runtime() -> Vec<(
             "",
         ),
         (
+            "koli_split_count",
+            koli_split_count as *const u8,
+            "i64",
+            "i64, i64, i64, i64, i64",
+            "",
+        ),
+        (
+            "koli_fields_count",
+            koli_fields_count as *const u8,
+            "i64",
+            "i64, i64",
+            "",
+        ),
+        (
             "koli_split_next",
             koli_split_next as *const u8,
             "i64",

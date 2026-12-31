@@ -298,6 +298,8 @@ struct Runtime {
     split_start: FuncId,
     fields_start: FuncId,
     split_next: FuncId,
+    split_count: FuncId,
+    fields_count: FuncId,
     fields_next: FuncId,
     fields_into: FuncId,
     fields_free: FuncId,
@@ -713,6 +715,8 @@ fn bodies(
         fields: import("koli_fields", &[I, I, PTR, I], Some(PTR)),
         split_start: import("koli_split_start", &[I, I, I, I, I], Some(PTR)),
         fields_start: import("koli_fields_start", &[I, I, I], Some(PTR)),
+        split_count: import("koli_split_count", &[I; 5], Some(I)),
+        fields_count: import("koli_fields_count", &[I; 2], Some(I)),
         split_next: import("koli_split_next", &[PTR, I, I], Some(I)),
         fields_next: import("koli_fields_next", &[PTR, I, I], Some(I)),
         fields_into: import("koli_fields_into", &[I, I, PTR, PTR, I], Some(PTR)),
@@ -2358,7 +2362,19 @@ impl<'a, 'f> Gen<'a, 'f> {
                 let s = self.text(&args[0]);
                 vec![self.str_len(s)]
             }
-            Builtin::Len => vec![self.borrow(&args[0])[1]],
+            Builtin::Len => match &args[0].kind {
+                // Per sapere quanti sono i pezzi non serve farli.
+                TKind::Builtin(Builtin::Split, of) => {
+                    let ([a, b], [c, d]) = (self.text(&of[0]), self.text(&of[1]));
+                    let pos = self.int(i64::from(args[0].pos));
+                    self.call(self.rt.split_count, &[a, b, c, d, pos])
+                }
+                TKind::Builtin(Builtin::Fields, of) => {
+                    let text = self.text(&of[0]);
+                    self.call(self.rt.fields_count, &text)
+                }
+                _ => vec![self.borrow(&args[0])[1]],
+            },
             Builtin::Copy => {
                 let v = self.borrow(&args[0]);
                 self.deep_copy(v, e.ty.expect("tipo"), e.pos)

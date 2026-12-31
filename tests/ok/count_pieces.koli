@@ -1,0 +1,37 @@
+// `len(split(...))` and `len(fields(...))` count the pieces without making them.
+fn both(s: str, sep: str) {
+    let pieces = split(s, sep)
+    let words = fields(s)
+    if len(pieces) != len(split(s, sep)) or len(words) != len(fields(s)) { print("wrong") }
+    print(len(split(s, sep)), " ", len(fields(s)))
+}
+
+fn noisy(s: str) -> str {
+    print("noisy ", s)
+    return s + s
+}
+
+fn main() {
+    both("", ",")
+    both(",", ",")
+    both("a,b,,c,", ",")
+    both(" a  b\tc \r\n d ", " ")
+    both("aaaaa", "aa")
+    both("one two three four five six seven eight nine", " t")
+    var long = ""
+    for i in 0..3000 {
+        long += to_str(i % 13)
+        if i % 7 == 0 { long += " , " }
+        if i % 50 == 0 { long += "\n" }
+    }
+    both(long, ",")
+    both(long, "12")
+    both(long, " , 5")
+    // The arguments are evaluated once, in order.
+    print(len(split(noisy("a-b"), noisy("-"))), " ", len(fields(noisy("x y"))))
+    for n in [0, 9, 10, 99, 100, 999999999999999999, 1000000000000000000, 9223372036854775807] {
+        print(n)
+        print(-n, " ", n, "|")
+    }
+    print(-9223372036854775807 - 1)
+}

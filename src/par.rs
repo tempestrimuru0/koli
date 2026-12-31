@@ -8,7 +8,7 @@
 //! assegnato è già assegnato, quindi il risultato non dipende dal numero di thread.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -65,6 +65,12 @@ static SPIN: AtomicBool = AtomicBool::new(false);
 /// Per quanto si aspetta svegli, prima di dormire: svegliare un thread costa più di
 /// molti `par for` piccoli.
 const AWAKE: Duration = Duration::from_micros(50);
+/// Quanti blocchi per thread: molti, perché chi va più piano ne faccia meno; pochi se il
+/// `par for` precedente è durato meno di `SHORT`, perché prenderne uno costa.
+const MANY: u64 = 8;
+const FEW: u64 = 3;
+const SHORT: Duration = Duration::from_micros(200);
+static BRIEF: AtomicBool = AtomicBool::new(false);
 static STACK: AtomicUsize = AtomicUsize::new(0);
 static POOL: OnceLock<usize> = OnceLock::new();
 
@@ -167,29 +173,32 @@ fn worker(index: usize) {
             s.job
         };
         if let Some(job) = job {
-            while let Some(block) = take(index, job.blocks) {
+            let mut next = take(index, job.blocks);
+            while let Some(block) = next {
                 // Un blocco assegnato si esegue sempre, anche se intanto c'è un trap.
                 BLOCK.set(Some((index, block)));
                 let lo = block * job.chunk;
                 let hi = job.count.min(lo + job.chunk);
                 (job.body)(lo as i64, hi as i64, job.env as *const u8);
                 BLOCK.set(None);
-                let mut s = lock();
-                s.active[index] = None;
-                // Il principale può aspettare proprio questo blocco.
-                if s.trap.is_some() {
-                    DONE.notify_all();
-                }
+                next = take(index, job.blocks);
             }
         }
         leave(&mut lock());
     }
 }
 
-/// Assegna al thread il blocco successivo e lo registra come attivo.
+/// Il thread ha finito il blocco che aveva, se ne aveva uno: gli assegna il successivo e
+/// lo registra come attivo.
 fn take(index: usize, blocks: u64) -> Option<u64> {
     let mut s = lock();
-    if s.trap.is_some() || s.next >= blocks {
+    s.active[index] = None;
+    if s.trap.is_some() {
+        // Il principale può aspettare proprio il blocco finito.
+        DONE.notify_all();
+        return None;
+    }
+    if s.next >= blocks {
         return None;
     }
     let block = s.next;
@@ -269,7 +278,9 @@ pub extern "C" fn koli_par(body: Body, count: i64, env: *const u8) {
         return;
     }
     let count = count as u64;
-    let chunk = count.div_ceil(workers as u64 * 8).max(1);
+    let each = if BRIEF.load(Relaxed) { FEW } else { MANY };
+    let chunk = count.div_ceil(workers as u64 * each).max(1);
+    let start = Instant::now();
     let trap = {
         let mut s = lock();
         s.next = 0;
@@ -295,6 +306,7 @@ pub extern "C" fn koli_par(body: Body, count: i64, env: *const u8) {
         }
         s.trap
     };
+    BRIEF.store(start.elapsed() < SHORT, Relaxed);
     // Qui altri blocchi possono essere ancora in esecuzione: `die` non ritorna,
     // quindi `env` resta valido fino all'uscita del processo.
     if let Some((_, code, pos)) = trap {

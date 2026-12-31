@@ -364,7 +364,7 @@ pub unsafe extern "C" fn koli_print_many(list: *const i64, n: i64) {
             .0
             .iter()
             .all(|&[kind, value, tail]| match kind {
-                I64 => line.put(runtime::decimal(value, &mut [0; 20])),
+                I64 => line.put_i64(value),
                 F64 => line.put_f64(f64::from_bits(value as u64)),
                 BOOL => line.put(if value != 0 { b"true" } else { b"false" }),
                 _ => line.put(bytes(&Str { word: value, tail })),
@@ -452,6 +452,15 @@ fn seek(s: &[u8], mut at: usize, wanted: bool) -> usize {
     }
 }
 
+/// Quanti pezzi dà `fields`: uno comincia a ogni byte che non è spazio dopo uno che lo è.
+fn count_fields(s: &[u8]) -> usize {
+    let first = usize::from(s.first().is_some_and(|b| !blank(b)));
+    first
+        + s.windows(2)
+            .filter(|w| blank(&w[0]) && !blank(&w[1]))
+            .count()
+}
+
 /// I pezzi di `s` separati da spazi, tab e `\r`, senza pezzi vuoti.
 ///
 /// # Safety
@@ -459,13 +468,7 @@ fn seek(s: &[u8], mut at: usize, wanted: bool) -> usize {
 pub unsafe extern "C" fn koli_fields(word: i64, tail: i64, len: *mut i64, pos: i64) -> *mut u8 {
     let s = Str { word, tail };
     let s = bytes(&s);
-    // Un pezzo comincia a un byte che non è spazio dopo uno che lo è.
-    let first = usize::from(s.first().is_some_and(|b| !blank(b)));
-    let count = first
-        + s.windows(2)
-            .filter(|w| blank(&w[0]) && !blank(&w[1]))
-            .count();
-    let mut out = Pieces::new(s, count, pos);
+    let mut out = Pieces::new(s, count_fields(s), pos);
     let mut from = 0;
     for (i, b) in s.iter().enumerate() {
         if blank(b) {
@@ -601,6 +604,41 @@ pub unsafe extern "C" fn koli_split_start(
 /// Le parole sono di una stringa viva.
 pub unsafe extern "C" fn koli_fields_start(word: i64, tail: i64, pos: i64) -> *mut u8 {
     walk_start(Str { word, tail }, from_parts(&[], pos), pos)
+}
+
+/// `len(split(s, sep))`, senza fare i pezzi.
+///
+/// # Safety
+/// Le parole sono di due stringhe vive.
+pub unsafe extern "C" fn koli_split_count(
+    word: i64,
+    tail: i64,
+    sep_word: i64,
+    sep_tail: i64,
+    pos: i64,
+) -> i64 {
+    let sep = Str {
+        word: sep_word,
+        tail: sep_tail,
+    };
+    let sep = bytes(&sep);
+    if sep.is_empty() {
+        koli_trap(T_SEPARATOR, pos);
+    }
+    let mut count = 1;
+    each_match(bytes(&Str { word, tail }), sep, |_| {
+        count += 1;
+        true
+    });
+    count
+}
+
+/// `len(fields(s))`, senza fare i pezzi.
+///
+/// # Safety
+/// Le parole sono di una stringa viva.
+pub unsafe extern "C" fn koli_fields_count(word: i64, tail: i64) -> i64 {
+    count_fields(bytes(&Str { word, tail })) as i64
 }
 
 /// Il pezzo `all[from..to]` al posto di quello nel primo posto.

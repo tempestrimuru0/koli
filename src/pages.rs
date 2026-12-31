@@ -1,6 +1,8 @@
 //! Da dove vengono i blocchi di memoria del runtime. I piccoli dalla libreria di
 //! sistema. Su Linux i grandi dal nucleo, a pagine da 2 MB: il processore cerca meno
 //! traduzioni di indirizzi e il nucleo risponde a una richiesta dove prima erano 512.
+//! Dei medi, `small` ne tiene da parte alcuni: Windows a ogni richiesta dà pagine nuove,
+//! e la prima scrittura in ognuna costa più che riempirla.
 
 #[cfg(any(test, target_os = "linux"))]
 use std::alloc::Layout;
@@ -13,6 +15,7 @@ pub use small::{alloc, dealloc, grow};
 mod small {
     use std::alloc::Layout;
     use std::cell::UnsafeCell;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
 
     /// I blocchi fino a `CLASSES * STEP` byte liberati da un thread restano suoi, in una
     /// lista per misura, e il prossimo della stessa misura li riusa senza `malloc`.
@@ -53,6 +56,66 @@ mod small {
         Some((class, real))
     }
 
+    /// Da qui in su i blocchi liberati si tengono da parte, al più `SPARES` e in tutto
+    /// `SPARE_LIMIT` byte.
+    const MEDIUM: usize = 256 << 10;
+    const SPARES: usize = 4;
+    const SPARE_LIMIT: usize = 64 << 20;
+
+    /// Indirizzo e misura vera, dal più vecchio; zero dove non c'è un blocco.
+    static KEPT: Mutex<[(usize, usize); SPARES]> = Mutex::new([(0, 0); SPARES]);
+
+    fn kept() -> MutexGuard<'static, [(usize, usize); SPARES]> {
+        KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// La misura vera di un blocco medio: arrotondata, perché blocchi quasi uguali si
+    /// scambino il posto, di un quarto al più.
+    fn medium(layout: Layout) -> Option<Layout> {
+        let size = layout.size();
+        if !(MEDIUM..=SPARE_LIMIT / 2).contains(&size) || layout.align() > STEP {
+            return None;
+        }
+        let real = size.next_multiple_of(1 << (size.ilog2() - 2));
+        Layout::from_size_align(real, STEP).ok()
+    }
+
+    /// Un blocco tenuto da parte di quella misura, con i byte di prima.
+    fn take(real: Layout) -> Option<*mut u8> {
+        let mut kept = kept();
+        let at = kept.iter().position(|&(_, size)| size == real.size())?;
+        let (p, _) = std::mem::take(&mut kept[at]);
+        Some(p as *mut u8)
+    }
+
+    /// Tiene da parte un blocco medio, e rende al sistema i più vecchi se sono troppi.
+    ///
+    /// # Safety
+    /// Come `dealloc`, con la misura vera.
+    unsafe fn keep(p: *mut u8, real: Layout) {
+        let mut out = [(0, 0); SPARES];
+        let mut kept = kept();
+        let mut total: usize = real.size() + kept.iter().map(|&(_, size)| size).sum::<usize>();
+        // Il primo posto serve al nuovo: se nessuno è libero va via il più vecchio.
+        let full = kept.iter().all(|&(p, _)| p != 0);
+        for (i, (old, out)) in kept.iter_mut().zip(&mut out).enumerate() {
+            if old.0 != 0 && (total > SPARE_LIMIT || full && i == 0) {
+                total -= old.1;
+                *out = std::mem::take(old);
+            }
+        }
+        // I liberi davanti, gli altri nell'ordine di prima, poi il nuovo in fondo.
+        kept.sort_by_key(|&(p, _)| p != 0);
+        kept[0] = (p as usize, real.size());
+        kept.rotate_left(1);
+        drop(kept);
+        for (p, size) in out {
+            if p != 0 {
+                std::alloc::dealloc(p as *mut u8, Layout::from_size_align_unchecked(size, STEP));
+            }
+        }
+    }
+
     /// Un blocco nuovo, a zero se `zeroed`; nullo se la memoria è finita.
     ///
     /// # Safety
@@ -60,7 +123,7 @@ mod small {
     #[inline]
     pub unsafe fn alloc(layout: Layout, zeroed: bool) -> *mut u8 {
         let Some((class, real)) = class(layout) else {
-            return system(layout, zeroed);
+            return larger(layout, zeroed);
         };
         let kept = LISTS.with(|lists| {
             // SAFETY: le liste sono di questo thread, e qui nessun altro le guarda.
@@ -82,6 +145,32 @@ mod small {
         kept
     }
 
+    /// # Safety
+    /// Come `dealloc`.
+    #[inline(never)]
+    unsafe fn free_larger(p: *mut u8, layout: Layout) {
+        match medium(layout) {
+            Some(real) => keep(p, real),
+            None => std::alloc::dealloc(p, layout),
+        }
+    }
+
+    /// # Safety
+    /// Come `alloc`.
+    #[inline(never)]
+    unsafe fn larger(layout: Layout, zeroed: bool) -> *mut u8 {
+        let Some(real) = medium(layout) else {
+            return system(layout, zeroed);
+        };
+        let Some(p) = take(real) else {
+            return system(real, zeroed);
+        };
+        if zeroed {
+            p.write_bytes(0, layout.size());
+        }
+        p
+    }
+
     unsafe fn system(layout: Layout, zeroed: bool) -> *mut u8 {
         if zeroed {
             std::alloc::alloc_zeroed(layout)
@@ -95,8 +184,7 @@ mod small {
     #[inline]
     pub unsafe fn dealloc(p: *mut u8, layout: Layout) {
         let Some((class, real)) = class(layout) else {
-            std::alloc::dealloc(p, layout);
-            return;
+            return free_larger(p, layout);
         };
         let full = LISTS.with(|lists| {
             // SAFETY: come in `alloc`.
@@ -129,10 +217,21 @@ mod small {
             }
             return new;
         }
+        let bigger = medium(to);
+        if let Some(bigger) = bigger {
+            if medium(from) == Some(bigger) {
+                return p;
+            }
+            if let Some(new) = take(bigger) {
+                std::ptr::copy_nonoverlapping(p, new, from.size());
+                dealloc(p, from);
+                return new;
+            }
+        }
         // Spesso il blocco si allunga dov'è, o il sistema ne sposta le pagine
         // senza copiare i byte.
-        let real = class(from).map_or(from, |(_, real)| real);
-        std::alloc::realloc(p, real, to.size())
+        let real = class(from).map_or(medium(from).unwrap_or(from), |(_, real)| real);
+        std::alloc::realloc(p, real, bigger.unwrap_or(to).size())
     }
 }
 
@@ -394,6 +493,59 @@ mod tests {
                 dealloc(p, layout(2 * size));
             }
         }
+    }
+
+    /// I blocchi medi si tengono da parte e passano da un thread all'altro: mai lo stesso
+    /// a due vivi, a zero quando si chiede, e intatti dopo essere cresciuti.
+    #[test]
+    fn medium_blocks_are_reused_and_stay_apart() {
+        let layout = |size| Layout::from_size_align(size, 16).expect("layout");
+        let work = |thread: usize| {
+            let mut live: Vec<(*mut u8, usize, u8)> = Vec::new();
+            let mut state = thread * 7919 + 1;
+            for round in 0..300usize {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1);
+                let random = state >> 33;
+                let size = (200 << 10) + random % (1 << 20);
+                let tag = (thread * 50 + round % 50) as u8;
+                // SAFETY: ogni blocco si scrive nei suoi limiti e si libera una volta.
+                unsafe {
+                    let all = |p: *mut u8, n: usize, tag: u8| {
+                        std::slice::from_raw_parts(p, n).iter().all(|&b| b == tag)
+                    };
+                    let p = alloc(layout(size), round % 2 == 0);
+                    assert!(!p.is_null() && p.align_offset(16) == 0);
+                    assert!(round % 2 == 1 || all(p, size, 0));
+                    p.write_bytes(tag, size);
+                    live.push((p, size, tag));
+                    if live.len() < 6 {
+                        continue;
+                    }
+                    let (p, n, tag) = live.swap_remove(random % live.len());
+                    assert!(all(p, n, tag));
+                    if round % 3 == 0 {
+                        let more = n + random % n;
+                        let p = grow(p, layout(n), layout(more));
+                        assert!(all(p, n, tag));
+                        p.write_bytes(tag, more);
+                        dealloc(p, layout(more));
+                    } else {
+                        dealloc(p, layout(n));
+                    }
+                }
+            }
+            for (p, n, _) in live {
+                // SAFETY: come sopra.
+                unsafe { dealloc(p, layout(n)) }
+            }
+        };
+        std::thread::scope(|s| {
+            for thread in 0..4 {
+                s.spawn(move || work(thread));
+            }
+        });
     }
 
     /// Più blocchi vivi insieme: nessuno tocca i byte di un altro.

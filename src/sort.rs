@@ -2,6 +2,9 @@
 //! array piccoli, gli interi in un intervallo stretto e i testi.
 //! Nessuna di queste funzioni può andare in panic.
 
+use std::alloc::Layout;
+
+use crate::pages;
 use crate::strings::{bytes, Str};
 
 /// Fino a questa lunghezza una rete di confronti costa meno di un ordinamento con salti.
@@ -86,18 +89,106 @@ const WIDE_FROM: usize = 1 << 12;
 /// Oltre, il secondo array peserebbe troppo sulla memoria.
 const MOST: usize = 1 << 25;
 
+/// Lo spazio per altri `n` numeri, da `pages` come gli array del programma.
+struct Room {
+    at: *mut i64,
+    layout: Layout,
+}
+
+impl Room {
+    /// Niente se la memoria è finita. `n` non è zero.
+    fn new(n: usize) -> Option<Room> {
+        let layout = Layout::array::<i64>(n).ok()?;
+        // SAFETY: `layout` non è vuoto.
+        let at = unsafe { pages::alloc(layout, false) }.cast::<i64>();
+        (!at.is_null()).then_some(Room { at, layout })
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        // SAFETY: viene da `alloc` con questo `layout`.
+        unsafe { pages::dealloc(self.at.cast(), self.layout) }
+    }
+}
+
 /// In ordine crescente.
 pub fn ints(a: &mut [i64]) {
     let n = a.len();
     if n <= SMALL {
         return few(a);
     }
-    if a.is_sorted() {
+    let sorted = a.windows(2).take_while(|w| w[0] <= w[1]).count() + 1;
+    if sorted == n || nearly(a, sorted) {
         return;
     }
     if !(256..=MOST).contains(&n) || !by_digits(a) {
         a.sort_unstable();
     }
+}
+
+/// Se molti di fila sono fuori posto, lo è invece quello prima di loro.
+const IN_A_ROW: usize = 8;
+
+/// Se quasi tutti sono già in ordine, toglie quelli fuori posto, li ordina e li rimette.
+/// `sorted` è quanti lo sono all'inizio. Falso se non conviene: `a` ha gli stessi valori,
+/// forse in un altro ordine.
+fn nearly(a: &mut [i64], sorted: usize) -> bool {
+    let n = a.len();
+    let start = &a[sorted - 1..n.min(sorted + 63)];
+    if n < 128 || start.windows(2).filter(|w| w[0] > w[1]).count() > 8 {
+        return false;
+    }
+    let mut out: Vec<i64> = Vec::new();
+    if out.try_reserve_exact(n / 8 + 2 * IN_A_ROW).is_err() {
+        return false;
+    }
+    // `a[..kept]` è in ordine; con `out` sono i primi `at` valori.
+    let (mut kept, mut at, mut row) = (sorted, sorted, 0);
+    while at < n {
+        if out.len() > at / 8 + IN_A_ROW {
+            a[kept..at].copy_from_slice(&out);
+            return false;
+        }
+        let x = a[at];
+        if kept == 0 || a[kept - 1] <= x {
+            a[kept] = x;
+            kept += 1;
+            row = 0;
+        } else if kept > 1 && a[kept - 2] <= x {
+            // Fuori posto era il precedente, troppo grande.
+            out.push(std::mem::replace(&mut a[kept - 1], x));
+            row = 0;
+        } else {
+            out.push(x);
+            row += 1;
+            if row == IN_A_ROW {
+                // Questi tornano da leggere: sono ancora dove erano, dopo `a[..kept]`.
+                out.truncate(out.len() - row);
+                at -= row;
+                row = 0;
+                let most = a[at + 1..=at + IN_A_ROW].iter().fold(x, |m, &y| m.max(y));
+                // Se sono troppi il prossimo giro rinuncia.
+                while kept > 0 && a[kept - 1] > most && out.len() <= at / 8 + IN_A_ROW {
+                    kept -= 1;
+                    out.push(a[kept]);
+                }
+            }
+        }
+        at += 1;
+    }
+    ints(&mut out);
+    let mut end = n;
+    for &x in out.iter().rev() {
+        while kept > 0 && a[kept - 1] > x {
+            end -= 1;
+            kept -= 1;
+            a[end] = a[kept];
+        }
+        end -= 1;
+        a[end] = x;
+    }
+    true
 }
 
 /// Il minimo, e quanti bit bastano per la distanza di ogni valore da lui.
@@ -129,13 +220,13 @@ fn by_digits(a: &mut [i64]) -> bool {
     }
     let digit = bits.div_ceil(passes);
     let values = 1usize << digit;
-    let mut other: Vec<i64> = Vec::new();
     let mut counts: Vec<u32> = Vec::new();
-    if other.try_reserve_exact(n).is_err()
-        || counts.try_reserve_exact(passes as usize * values).is_err()
-    {
+    if counts.try_reserve_exact(passes as usize * values).is_err() {
         return false;
     }
+    let Some(other) = Room::new(n) else {
+        return false;
+    };
     counts.resize(passes as usize * values, 0);
     for &x in a.iter() {
         let mut key = x.wrapping_sub(low) as u64;
@@ -145,7 +236,7 @@ fn by_digits(a: &mut [i64]) -> bool {
         }
     }
     let mut from = a.as_mut_ptr();
-    let mut to = other.as_mut_ptr();
+    let mut to = other.at;
     for (pass, count) in counts.chunks_exact_mut(values).enumerate() {
         let shift = pass as u32 * digit;
         let mut at = 0;
@@ -304,7 +395,7 @@ mod tests {
                 1 => 200 + round % 400,
                 _ => round * 2,
             };
-            let kind = round / 3 % 7;
+            let kind = round / 3 % 11;
             let mut a: Vec<i64> = (0..n)
                 .map(|i| match kind {
                     0 => next() as i64,
@@ -313,7 +404,14 @@ mod tests {
                     3 => n as i64 - i as i64,
                     4 => [i64::MIN, i64::MAX, 0, -1][(next() % 4) as usize],
                     5 => (next() >> (next() % 64)) as i64,
-                    _ => i64::MIN + (next() % 70000) as i64,
+                    6 => i64::MIN + (next() % 70000) as i64,
+                    // Quasi in ordine: pochi fuori posto, da soli, in gruppi, tutti troppo
+                    // grandi, o un tratto intero spostato.
+                    7 if next().is_multiple_of(30) => next() as i64,
+                    8 if i % 200 < 12 => 1 << 40,
+                    9 if i % 300 < 20 => next() as i64 >> 8,
+                    10 if i < n / 20 => (n + i) as i64,
+                    _ => i as i64 / 3,
                 })
                 .collect();
             let mut want = a.clone();

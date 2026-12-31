@@ -652,6 +652,27 @@ impl Line {
         true
     }
 
+    /// Le cifre vanno subito al loro posto: scritte altrove, copiarle vuol dire aspettarle.
+    #[inline]
+    pub fn put_i64(&mut self, v: i64) -> bool {
+        if 20 >= OUT_SIZE - self.at {
+            return false;
+        }
+        let digits = v.unsigned_abs();
+        let sign = usize::from(v < 0);
+        let len = float::count(digits);
+        // SAFETY: segno e cifre sono al più 20 byte, e come in `put` stanno in `PENDING`,
+        // dove oltre `len` scrive solo questo thread.
+        let room = unsafe {
+            let to = PENDING.data.get().cast::<u8>().add(self.at);
+            to.write(b'-');
+            std::slice::from_raw_parts_mut(to.add(sign), len)
+        };
+        float::digits(digits, room, len);
+        self.at += sign + len;
+        true
+    }
+
     #[inline]
     pub fn put_f64(&mut self, v: f64) -> bool {
         match float::shortest(v, &mut [0; float::ROOM]) {
@@ -883,6 +904,11 @@ pub fn decimal(v: i64, buffer: &mut [u8; 20]) -> &[u8] {
 }
 
 pub extern "C" fn koli_print_i64(v: i64) {
+    if let Some(mut line) = Line::start() {
+        if line.put_i64(v) {
+            return line.end();
+        }
+    }
     print_line(decimal(v, &mut [0; 20]));
 }
 

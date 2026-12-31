@@ -39,6 +39,25 @@ pub fn digits(mut v: u64, buffer: &mut [u8], end: usize) -> usize {
     at
 }
 
+/// Quante cifre ha `v`; una per lo zero.
+#[inline]
+pub fn count(v: u64) -> usize {
+    const POWERS: [u64; 20] = {
+        let mut powers = [1; 20];
+        let mut i = 1;
+        while i < 20 {
+            powers[i] = powers[i - 1] * 10;
+            i += 1;
+        }
+        // Lo zero ha una cifra come se ci fosse un 1.
+        powers[0] = 0;
+        powers
+    };
+    // I bit per log10(2), arrotondato per difetto: giusto, o una cifra in meno.
+    let least = (((64 - (v | 1).leading_zeros()) * 1233) >> 12) as usize;
+    least + usize::from(v >= POWERS[least])
+}
+
 /// Con `|` sedici cifre diventano testo.
 pub const ZEROS: u128 = u128::from_ne_bytes([b'0'; 16]);
 
@@ -942,6 +961,23 @@ mod tests {
             "{:016x}",
             v.to_bits()
         );
+    }
+
+    #[test]
+    fn digits_are_counted() {
+        let mut power = 1u64;
+        for len in 1..=20 {
+            for v in [power, power + 1, power.saturating_mul(10).saturating_sub(1)] {
+                assert_eq!(count(v), v.to_string().len(), "{len}: {v}");
+            }
+            power = power.saturating_mul(10);
+        }
+        for shift in 0..64 {
+            for v in [u64::MAX >> shift, 1 << shift] {
+                assert_eq!(count(v), v.to_string().len(), "{v}");
+            }
+        }
+        assert_eq!(count(0), 1);
     }
 
     #[test]

@@ -1,0 +1,4 @@
+// T03 3:15
+fn main() {
+    print(len(split("a", "")))
+}
